@@ -1,17 +1,19 @@
 import { Platform } from 'react-native';
 
+/** LA-Beach: türkis wie das Wasser, beige wie der Strand, zartes Rosa wie der Sonnenuntergang. */
 export const C = {
-  sand: '#F4ECDF', // warmes Sandbeige – Hintergrund
-  sandDeep: '#EADFCC',
-  card: '#FFFCF7',
-  coast: '#DCEBF2', // helles Küstenblau – Flächen
-  coastStrong: '#BBD7E5',
-  navy: '#15314B', // dunkles Blau – Text & Hauptaktionen
-  navySoft: '#2C4A66',
-  muted: '#4B5F73',
-  line: '#E2D5C1',
-  pink: '#C72C66', // pinker Akzent (weißer Text erreicht ≥ 4,5:1)
-  pinkSoft: '#FADCE7',
+  sand: '#FCF3E4', // heller Strandsand – Hintergrund
+  sandDeep: '#F3E3C7',
+  card: '#FFFCF6',
+  coast: '#BFEFEA', // helles Lagunen-Türkis – Flächen
+  coastStrong: '#86DDD5',
+  sea: '#0A7C82', // tiefes Meer-Türkis – Hauptaktionen (weißer Text ≈ 5:1)
+  navy: '#0B3A44', // dunkles Ozeanblau – Text
+  navySoft: '#155866',
+  muted: '#3D6470',
+  line: '#EEDCC0',
+  pink: '#CF316C', // Rosa-Akzent (weißer Text ≥ 4,5:1)
+  pinkSoft: '#FFE0EA', // zartes Rosa – Flächen
   white: '#FFFFFF',
   warnBg: '#FFF1D6',
   warnInk: '#6B4A00',
@@ -31,9 +33,9 @@ export const F = {
 };
 
 export const shadow = Platform.select({
-  ios: { shadowColor: '#15314B', shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
+  ios: { shadowColor: '#0A7C82', shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
   android: { elevation: 2 },
-  default: { boxShadow: '0 4px 16px rgba(21,49,75,0.08)' } as object,
+  default: { boxShadow: '0 4px 16px rgba(10,124,130,0.10)' } as object,
 });
 
 export const TABLET_MIN = 768;

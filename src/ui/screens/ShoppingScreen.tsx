@@ -166,7 +166,7 @@ function ItemRow({ it, done, open, onOpen, onToggle, covered }: { it: ShoppingIt
             onPress={onToggle}
             style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
           >
-            <Ionicons name={done ? 'checkbox' : 'square-outline'} size={28} color={done ? C.navy : C.muted} />
+            <Ionicons name={done ? 'checkbox' : 'square-outline'} size={28} color={done ? C.sea : C.muted} />
           </Pressable>
         ) : (
           <View style={{ width: 44, alignItems: 'center' }}>

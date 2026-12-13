@@ -41,7 +41,7 @@ export function Button({
   testID?: string;
   a11y?: string;
 }) {
-  const bg = { primary: C.navy, accent: C.pink, soft: C.coast, ghost: 'transparent', danger: C.pinkSoft }[kind];
+  const bg = { primary: C.sea, accent: C.pink, soft: C.coast, ghost: 'transparent', danger: C.pinkSoft }[kind];
   const fg = { primary: C.white, accent: C.white, soft: C.navy, ghost: C.navy, danger: C.pink }[kind];
   return (
     <Pressable
@@ -198,11 +198,11 @@ export function Meter({
         <Text style={[compact ? F.tiny : F.small, F.num, { color: C.navy }]}>{text}</Text>
       </View>
       <View style={[st.meterTrack, compact && { height: 8 }]}>
-        <View style={[st.meterFill, { width: `${pct * 100}%`, backgroundColor: reached ? C.navy : C.pink }]} />
+        <View style={[st.meterFill, { width: `${pct * 100}%`, backgroundColor: reached ? C.sea : C.pink }]} />
       </View>
       {!compact && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <Ionicons name={reached ? 'checkmark-circle' : 'alert-circle-outline'} size={15} color={reached ? C.navy : C.pink} />
+          <Ionicons name={reached ? 'checkmark-circle' : 'alert-circle-outline'} size={15} color={reached ? C.sea : C.pink} />
           <Text style={[F.tiny, { color: reached ? C.navy : C.pink, fontWeight: '600' }]}>
             {status}
             {provisional ? ' · vorläufig' : ''}
@@ -401,7 +401,7 @@ export const st = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  chipOn: { backgroundColor: C.navy, borderColor: C.navy },
+  chipOn: { backgroundColor: C.sea, borderColor: C.sea },
   chipText: { fontSize: 15, fontWeight: '600', color: C.navy },
   tag: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: R.pill },
   tagText: { fontSize: 13, fontWeight: '700' },
@@ -423,12 +423,12 @@ export const st = StyleSheet.create({
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   segment: { flexDirection: 'row', backgroundColor: C.coast, borderRadius: R.pill, padding: 4, gap: 4 },
   segItem: { flex: 1, minHeight: 40, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
-  segOn: { backgroundColor: C.navy },
+  segOn: { backgroundColor: C.sea },
   notice: { flexDirection: 'row', gap: 10, padding: S.md, borderRadius: R.md },
   empty: { alignItems: 'center', gap: S.md, padding: S.xxl },
   emptyIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: C.coast, alignItems: 'center', justifyContent: 'center' },
   sheetWrap: { flex: 1, backgroundColor: C.sand },
-  sheetWeb: { backgroundColor: 'rgba(21,49,75,0.35)', alignItems: 'center', justifyContent: 'flex-end' },
+  sheetWeb: { backgroundColor: 'rgba(11,58,68,0.35)', alignItems: 'center', justifyContent: 'flex-end' },
   sheetWebInner: { width: '100%', maxWidth: 720, height: '94%', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' },
   sheet: { flex: 1, backgroundColor: C.sand },
   sheetHead: {

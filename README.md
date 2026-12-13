@@ -1,6 +1,6 @@
 # Prepmeup
 
-Prepmeup ist eine App für Meal Prep, Rezepte und Wochenplanung für iPhone, iPad und Android (eine Codebasis: Expo SDK 58, React Native, TypeScript). Alles läuft lokal und offline, ein Konto braucht es nicht.
+Prepmeup ist eine fröhliche App im LA-Beach-Look (Meer-Türkis, Strand-Beige, zartes Rosa) für Meal Prep, Rezepte und Wochenplanung für iPhone, iPad und Android (eine Codebasis: Expo SDK 58, React Native, TypeScript). Alles läuft lokal und offline, ein Konto braucht es nicht.
 
 | Smartphone | iPad (quer) |
 | --- | --- |

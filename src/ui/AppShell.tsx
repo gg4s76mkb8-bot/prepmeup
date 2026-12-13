@@ -184,7 +184,7 @@ function Sidebar() {
       aria-selected={id ? on : undefined}
       accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 14, borderRadius: R.md, backgroundColor: on ? C.navy : pressed ? C.coastStrong : 'transparent' })}
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 14, borderRadius: R.md, backgroundColor: on ? C.sea : pressed ? C.coastStrong : 'transparent' })}
     >
       <Ionicons name={icon} size={22} color={on ? C.white : C.navy} />
       <Text style={[F.body, { fontWeight: '700', color: on ? C.white : C.navy }]}>{label}</Text>
@@ -194,7 +194,7 @@ function Sidebar() {
     <View style={{ width: 250, backgroundColor: C.coast, paddingTop: insets.top + S.lg, paddingBottom: insets.bottom + S.lg, paddingHorizontal: S.md, gap: S.xs }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 8, marginBottom: S.lg }}>
         <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: C.pink, alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="nutrition" size={20} color={C.white} />
+          <Ionicons name="sunny" size={22} color={C.white} />
         </View>
         <Text style={[F.h2, { fontSize: 22 }]}>Prepmeup</Text>
       </View>

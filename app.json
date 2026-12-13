@@ -7,9 +7,9 @@
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#F4ECDF",
+    "backgroundColor": "#FCF3E4",
     "splash": {
-      "backgroundColor": "#F4ECDF"
+      "backgroundColor": "#FCF3E4"
     },
     "ios": {
       "supportsTablet": true,
@@ -23,7 +23,7 @@
     "android": {
       "package": "app.prepmeup",
       "adaptiveIcon": {
-        "backgroundColor": "#DCEBF2",
+        "backgroundColor": "#BFEFEA",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"

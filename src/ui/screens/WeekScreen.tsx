@@ -43,7 +43,10 @@ export function WeekHeader() {
       )}
       <Row style={{ justifyContent: 'space-between' }}>
         <View style={{ gap: 2, flexShrink: 1 }}>
-          <Text style={[F.small, { color: C.pink, fontWeight: '800' }]}>Prepmeup</Text>
+          <Row gap={6}>
+            <Ionicons name="sunny" size={18} color={C.pink} />
+            <Text style={[F.small, { color: C.pink, fontWeight: '800' }]}>Prepmeup · Hello Sunshine!</Text>
+          </Row>
           <Text style={F.title} accessibilityRole="header">
             Deine Woche
           </Text>
@@ -71,12 +74,14 @@ export function WeekHeader() {
         />
       </Row>
       {kind === 'draft' ? (
-        <View style={[{ backgroundColor: C.navy, borderRadius: R.lg, padding: S.lg, gap: S.md }, shadow]} testID="draft-banner">
+        <View style={[{ backgroundColor: C.sea, borderRadius: R.lg, padding: S.lg, gap: S.md, overflow: 'hidden' }, shadow]} testID="draft-banner">
+          <View pointerEvents="none" style={{ position: 'absolute', right: -34, top: -34, width: 110, height: 110, borderRadius: 55, backgroundColor: '#FFC7D7' }} />
+          <View pointerEvents="none" style={{ position: 'absolute', right: 30, bottom: -60, width: 220, height: 90, borderRadius: 45, backgroundColor: '#1F9A9C' }} />
           <Row>
-            <Ionicons name="sparkles" size={20} color={C.pinkSoft} />
-            <Text style={[F.h3, { color: C.white, flex: 1 }]}>Entwurf: automatischer Wochenvorschlag</Text>
+            <Ionicons name="sunny" size={22} color={C.pinkSoft} />
+            <Text style={[F.h3, { color: C.white, flex: 1, marginRight: 64 }]}>Entwurf: automatischer Wochenvorschlag</Text>
           </Row>
-          <Text style={[F.small, { color: '#DCE6EF' }]}>
+          <Text style={[F.small, { color: '#E9FBF8' }]}>
             {hasAccepted
               ? 'Dein übernommener Plan bleibt gültig, bis du diesen Entwurf übernimmst.'
               : 'Passe Mahlzeiten an, fixiere Favoriten und übernimm den Plan, wenn er passt.'}
@@ -84,7 +89,7 @@ export function WeekHeader() {
           <Row>
             <Button testID="accept-draft" icon="checkmark-circle" label="Plan übernehmen" kind="accent" small onPress={() => { store.acceptDraft(week); ui.setView('accepted'); ui.showToast('Wochenplan übernommen'); }} />
             <Button testID="propose-week" icon="refresh" label="Woche neu vorschlagen" kind="soft" small onPress={() => { store.proposeWeek(week); ui.setView('draft'); ui.showToast('Neuer Vorschlag – fixierte Mahlzeiten bleiben'); }} />
-            {hasAccepted && <Button icon="trash-outline" label="Entwurf verwerfen" kind="ghost" small style={{ borderColor: '#4C6680' }} onPress={() => { store.discardDraft(week); ui.setView('accepted'); }} />}
+            {hasAccepted && <Button icon="trash-outline" label="Entwurf verwerfen" kind="ghost" small style={{ borderColor: '#7FCFCB' }} onPress={() => { store.discardDraft(week); ui.setView('accepted'); }} />}
           </Row>
         </View>
       ) : (
@@ -139,18 +144,18 @@ export function DayStrip({ vertical }: { vertical?: boolean }) {
         onPress={() => setDay(d)}
         style={[
           vertical ? { flexDirection: 'row', alignItems: 'center', gap: S.md, padding: S.md, borderRadius: R.md } : { width: 74, padding: S.sm, borderRadius: R.md, alignItems: 'center', gap: 4 },
-          { backgroundColor: sel ? C.navy : C.card },
+          { backgroundColor: sel ? C.sea : C.card },
           !sel && { borderWidth: 1, borderColor: C.line },
         ]}
       >
         <View style={vertical ? { width: 48 } : { alignItems: 'center' }}>
           <Text style={[F.h3, { color: sel ? C.white : C.navy }]}>{DAY_SHORT[d]}</Text>
-          <Text style={[F.tiny, { color: sel ? '#C9D7E3' : C.muted }]}>{fmtDate(addDays(week, d))}</Text>
+          <Text style={[F.tiny, { color: sel ? '#D8F6F2' : C.muted }]}>{fmtDate(addDays(week, d))}</Text>
         </View>
         {vertical ? (
           <View style={{ flex: 1, gap: 4 }}>
-            <View style={{ height: 8, borderRadius: 4, backgroundColor: sel ? '#3A5672' : C.sandDeep, overflow: 'hidden' }}>
-              <View style={{ width: `${Math.min(100, (b.nutr.protein / Math.max(1, b.target)) * 100)}%`, height: '100%', backgroundColor: ok ? (sel ? C.white : C.navy) : C.pink }} />
+            <View style={{ height: 8, borderRadius: 4, backgroundColor: sel ? '#3E9BA0' : C.sandDeep, overflow: 'hidden' }}>
+              <View style={{ width: `${Math.min(100, (b.nutr.protein / Math.max(1, b.target)) * 100)}%`, height: '100%', backgroundColor: ok ? (sel ? C.white : C.sea) : C.pink }} />
             </View>
             <Text style={[F.tiny, F.num, { color: sel ? C.white : C.navy }]}>
               {b.provisional ? 'ca. ' : ''}
@@ -159,11 +164,11 @@ export function DayStrip({ vertical }: { vertical?: boolean }) {
           </View>
         ) : (
           <Row gap={2} style={{ justifyContent: 'center' }}>
-            <Ionicons name={ok ? 'checkmark-circle' : 'ellipse-outline'} size={14} color={sel ? C.white : ok ? C.navy : C.pink} />
+            <Ionicons name={ok ? 'checkmark-circle' : 'ellipse-outline'} size={14} color={sel ? C.white : ok ? C.sea : C.pink} />
             <Text style={[F.tiny, F.num, { color: sel ? C.white : C.navy, fontWeight: '700' }]}>{Math.round(b.nutr.protein)} g</Text>
           </Row>
         )}
-        {vertical && <Ionicons name={ok ? 'checkmark-circle' : 'alert-circle-outline'} size={20} color={sel ? C.white : ok ? C.navy : C.pink} accessibilityLabel={ok ? 'Ziel erreicht' : 'Ziel offen'} />}
+        {vertical && <Ionicons name={ok ? 'checkmark-circle' : 'alert-circle-outline'} size={20} color={sel ? C.white : ok ? C.sea : C.pink} accessibilityLabel={ok ? 'Ziel erreicht' : 'Ziel offen'} />}
       </Pressable>
     );
   });

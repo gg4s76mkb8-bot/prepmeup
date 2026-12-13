@@ -22,7 +22,7 @@ function RecipeCard({ r, selected, onPress }: { r: Recipe; selected?: boolean; o
       accessibilityLabel={`${r.title}${r.isIdea ? ', Rezeptidee' : ''}, ${fmtNum(n.perServing.protein)} Gramm Protein pro Portion`}
       onPress={onPress}
       style={({ pressed }) => [
-        { backgroundColor: C.card, borderRadius: R.lg, padding: S.md, flexDirection: 'row', gap: S.md, alignItems: 'center', borderWidth: 2, borderColor: selected ? C.navy : 'transparent' },
+        { backgroundColor: C.card, borderRadius: R.lg, padding: S.md, flexDirection: 'row', gap: S.md, alignItems: 'center', borderWidth: 2, borderColor: selected ? C.sea : 'transparent' },
         shadow,
         pressed && { opacity: 0.85 },
       ]}
@@ -78,7 +78,7 @@ export function RecipeList() {
           Rezepte
         </Text>
         <Row gap={6}>
-          <IconButton testID="new-recipe" icon="add" label="Neues Rezept anlegen" bg={C.navy} color={C.white} onPress={() => ui.open({ type: 'editor' })} />
+          <IconButton testID="new-recipe" icon="add" label="Neues Rezept anlegen" bg={C.sea} color={C.white} onPress={() => ui.open({ type: 'editor' })} />
           <IconButton testID="import-recipe" icon="logo-instagram" label="Rezept aus Instagram importieren" bg={C.pink} color={C.white} onPress={() => ui.open({ type: 'import' })} />
         </Row>
       </Row>
