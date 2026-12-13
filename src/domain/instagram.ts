@@ -1,0 +1,278 @@
+import { matchFood } from './foods';
+import { uid } from './dates';
+import { Ingredient, Recipe, Slot, UNITS, Unit } from './types';
+
+const IG_RE = /https?:\/\/(?:www\.)?(?:instagram\.com|instagr\.am)\/(?:[A-Za-z0-9_.]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)[^\s]*/i;
+
+/** Findet einen Instagram-Post- oder Reel-Link in beliebigem Text (z. B. aus dem Teilen-Menü). */
+export function extractInstagramUrl(text: string): string | undefined {
+  const m = text.match(IG_RE);
+  if (!m) return undefined;
+  const kind = m[1].toLowerCase() === 'reels' ? 'reel' : m[1].toLowerCase();
+  return `https://www.instagram.com/${kind}/${m[2]}/`;
+}
+
+export const isInstagramUrl = (s: string) => !!extractInstagramUrl(s);
+
+export interface DraftIngredient extends Ingredient {
+  /** Hinweise, die in der Vorschau markiert werden */
+  issues: string[];
+  raw: string;
+}
+
+export interface RecipeDraft {
+  title: string;
+  titleFromSource: boolean;
+  servings?: number;
+  minutes?: number;
+  ingredients: DraftIngredient[];
+  steps: string[];
+  sourceUrl?: string;
+  /** Was aus der Quelle übernommen werden konnte */
+  taken: string[];
+  /** Was fehlt oder unklar ist */
+  missing: string[];
+  mealTypes: Slot[];
+  tags: string[];
+}
+
+const UNIT_WORDS: [RegExp, Unit][] = [
+  [/^(kg|kilo(gramm)?)$/i, 'kg'],
+  [/^(g|gr|gramm)$/i, 'g'],
+  [/^(ml|milliliter)$/i, 'ml'],
+  [/^(l|liter)$/i, 'l'],
+  [/^(el|essl(ö|oe)ffel|tbsp|tablespoons?)$/i, 'EL'],
+  [/^(tl|teel(ö|oe)ffel|tsp|teaspoons?)$/i, 'TL'],
+  [/^(prise|prisen|pinch)$/i, 'Prise'],
+  [/^(bund)$/i, 'Bund'],
+  [/^(zehen?)$/i, 'Zehe'],
+  [/^(stk\.?|stück|st\.?|pcs)$/i, 'Stück'],
+  [/^(dose|dosen|can|cans)$/i, 'Stück'],
+  [/^(cups?|tassen?)$/i, 'ml'],
+];
+const CUP_ML = 240;
+
+const FRACTIONS: Record<string, number> = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
+
+function parseNumber(s: string): number | undefined {
+  s = s.trim();
+  if (FRACTIONS[s] !== undefined) return FRACTIONS[s];
+  const mixed = s.match(/^(\d+)\s*([½¼¾⅓⅔])$/);
+  if (mixed) return Number(mixed[1]) + FRACTIONS[mixed[2]];
+  const frac = s.match(/^(\d+)\s*\/\s*(\d+)$/);
+  if (frac) return Number(frac[1]) / Number(frac[2]);
+  const range = s.match(/^(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)$/);
+  if (range) return undefined; // Spanne → unklar, nicht raten
+  const n = Number(s.replace(',', '.'));
+  return Number.isFinite(n) ? n : undefined;
+}
+
+const NUM = String.raw`(\d+\s*[½¼¾⅓⅔]|\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?\s*[-–]\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?|[½¼¾⅓⅔])`;
+const LINE_RE = new RegExp(`^${NUM}\\s*([A-Za-zäöüÄÖÜß.]+)?\\.?\\s+(.+)$`);
+const NUM_UNIT_GLUED = new RegExp(`^${NUM}(g|kg|ml|l|el|tl)\\b\\.?\\s*(.+)$`, 'i');
+
+const clean = (s: string) =>
+  s
+    .replace(/^[\s\-–•*·▪️✔️✅➡️👉🔸🔹⭐️]+/u, '')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+    .trim();
+
+/** Wandelt eine Zutatenzeile in eine Zutat um – ohne Mengen zu erfinden. */
+export function parseIngredientLine(line: string): DraftIngredient {
+  const raw = clean(line);
+  const issues: string[] = [];
+  let amount: number | undefined;
+  let unit: Unit = 'Stück';
+  let name = raw;
+  const m = raw.match(NUM_UNIT_GLUED) ?? raw.match(LINE_RE);
+  if (m) {
+    const n = parseNumber(m[1]);
+    const unitWord = m[2];
+    const rest = m[3];
+    const mapped = unitWord ? UNIT_WORDS.find(([re]) => re.test(unitWord.replace(/\.$/, ''))) : undefined;
+    if (mapped) {
+      unit = mapped[1];
+      name = rest;
+      if (/^(cups?|tassen?)$/i.test(unitWord)) {
+        if (n !== undefined) amount = n * CUP_ML;
+        issues.push('Tassen in ml umgerechnet – bitte prüfen');
+      } else amount = n;
+      if (/^(dose|dosen|can|cans)$/i.test(unitWord)) issues.push('Menge als Dose angegeben – Gewicht bitte prüfen');
+    } else {
+      // Zahl ohne Einheit: „2 Eier“
+      amount = n;
+      unit = 'Stück';
+      name = unitWord ? `${unitWord} ${rest}` : rest;
+    }
+    if (n === undefined) issues.push('Mengenangabe unklar (z. B. Spanne) – bitte ergänzen');
+  } else {
+    // Zahl am Ende: „Haferflocken 50g“
+    const tail = raw.match(new RegExp(`^(.+?)[:\\s]+${NUM}\\s*(g|kg|ml|l|el|tl|stück|stk)?\\.?$`, 'i'));
+    if (tail) {
+      name = tail[1];
+      amount = parseNumber(tail[2]);
+      const mapped = tail[3] ? UNIT_WORDS.find(([re]) => re.test(tail[3])) : undefined;
+      unit = mapped ? mapped[1] : 'Stück';
+      if (amount === undefined) issues.push('Mengenangabe unklar – bitte ergänzen');
+    } else if (/nach (belieben|geschmack)|etwas|optional|to taste/i.test(raw)) {
+      issues.push('Keine feste Menge („nach Belieben“)');
+    } else {
+      issues.push('Menge fehlt');
+    }
+  }
+  name = name.replace(/^(von|of)\s+/i, '').replace(/[,;]\s*$/, '').trim();
+  const food = matchFood(name);
+  if (!food) issues.push('Keine Nährwerte gefunden – bitte zuordnen oder korrigieren');
+  return { id: uid('i'), name: name.charAt(0).toUpperCase() + name.slice(1), amount, unit, foodId: food?.id, issues, raw };
+}
+
+const ING_HEAD = /^(zutaten|ingredients|du brauchst|ihr braucht|für den teig|für das topping|für die sauce|einkaufsliste)\b/i;
+const STEP_HEAD = /^(zubereitung|anleitung|so geht'?s|so gehts|instructions|method|directions|schritte|steps|und so geht'?s)\b/i;
+
+const looksLikeIngredient = (l: string) =>
+  new RegExp(`^${NUM}\\s*(g|kg|ml|l|el|tl|stk|stück|prise|bund|zehen?|dosen?|cups?|tassen?)?\\b`, 'i').test(l) && l.length < 90;
+
+/** Überführt eine Caption oder ein Transkript in einen Rezeptentwurf. */
+export function parseCaption(text: string, sourceUrl?: string): RecipeDraft {
+  const lines = text
+    .replace(/\r/g, '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const ingredients: DraftIngredient[] = [];
+  const steps: string[] = [];
+  let title = '';
+  let mode: 'intro' | 'ing' | 'steps' = 'intro';
+  let servings: number | undefined;
+  let minutes: number | undefined;
+
+  for (const rawLine of lines) {
+    const line = clean(rawLine);
+    if (!line) continue;
+    if (/^#/.test(line) || /^(#\w+\s*)+$/.test(line)) continue; // Hashtag-Zeilen
+    const sv = line.match(/(?:für|for|ergibt|makes|serves)\s+(\d+)\s*(portionen|personen|servings|portions|stück)/i) ?? line.match(/(\d+)\s*(portionen|servings)/i);
+    if (sv && servings === undefined) servings = Number(sv[1]);
+    const tm = line.match(/(\d+)\s*(min|minuten|minutes)\b/i);
+    if (tm && minutes === undefined && mode !== 'steps') minutes = Number(tm[1]);
+    if (ING_HEAD.test(line)) {
+      mode = 'ing';
+      const after = line.replace(ING_HEAD, '').replace(/^[^A-Za-z0-9äöüÄÖÜ½¼¾]*(\(.*?\))?[:\s]*/, '').trim();
+      if (after && looksLikeIngredient(after)) ingredients.push(parseIngredientLine(after));
+      continue;
+    }
+    if (STEP_HEAD.test(line)) {
+      mode = 'steps';
+      const after = line.replace(STEP_HEAD, '').replace(/^[:\s]+/, '').trim();
+      if (after.length > 3) steps.push(after);
+      continue;
+    }
+    const numbered = line.match(/^(\d+)[.)]\s+(.+)$/);
+    if (mode === 'steps' || (numbered && !looksLikeIngredient(numbered[2]) && numbered[2].length > 25)) {
+      mode = 'steps';
+      steps.push(numbered ? numbered[2] : line);
+      continue;
+    }
+    if (mode === 'ing' || looksLikeIngredient(line)) {
+      if (mode !== 'ing' && !looksLikeIngredient(line)) continue;
+      if (line.length > 90) {
+        mode = 'steps';
+        steps.push(line);
+        continue;
+      }
+      mode = 'ing';
+      ingredients.push(parseIngredientLine(line));
+      continue;
+    }
+    if (!title && line.length <= 80 && !/^https?:/.test(line)) title = line.replace(/[!.:]+$/, '');
+  }
+
+  const taken: string[] = [];
+  const missing: string[] = [];
+  if (title) taken.push('Titel');
+  else missing.push('Titel');
+  if (ingredients.length) taken.push(`${ingredients.length} Zutaten`);
+  else missing.push('Zutaten');
+  const noAmount = ingredients.filter((i) => i.amount === undefined).length;
+  if (noAmount) missing.push(`Mengen bei ${noAmount} Zutat${noAmount > 1 ? 'en' : ''}`);
+  if (steps.length) taken.push(`${steps.length} Zubereitungsschritte`);
+  else missing.push('Zubereitungsschritte');
+  if (servings) taken.push('Portionen');
+  else missing.push('Portionszahl');
+  if (minutes) taken.push('Zeitaufwand');
+  if (sourceUrl) taken.push('Quellenlink');
+
+  return {
+    title,
+    titleFromSource: !!title,
+    servings,
+    minutes,
+    ingredients,
+    steps,
+    sourceUrl,
+    taken,
+    missing,
+    mealTypes: [],
+    tags: [],
+  };
+}
+
+/** Entwurf → Rezept. Fehlende Portionen werden bewusst nicht geraten, sondern müssen bestätigt werden. */
+export function draftToRecipe(d: RecipeDraft, servings: number, now = Date.now()): Recipe {
+  return {
+    id: uid('r'),
+    title: d.title.trim() || 'Rezept aus Instagram',
+    servings,
+    ingredients: d.ingredients.map(({ issues: _i, raw: _r, ...rest }) => rest),
+    steps: d.steps,
+    minutes: d.minutes,
+    category: 'Sonstiges',
+    mealTypes: d.mealTypes,
+    tags: d.tags,
+    favorite: false,
+    sourceUrl: d.sourceUrl,
+    isIdea: d.ingredients.length === 0 && d.steps.length === 0,
+    importInfo: { from: 'instagram', taken: d.taken, missing: d.missing },
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function ideaFromLink(url: string, title?: string, now = Date.now()): Recipe {
+  return {
+    id: uid('r'),
+    title: title?.trim() || 'Rezeptidee aus Instagram',
+    servings: 1,
+    ingredients: [],
+    steps: [],
+    category: 'Sonstiges',
+    mealTypes: [],
+    tags: [],
+    favorite: false,
+    sourceUrl: url,
+    isIdea: true,
+    importInfo: { from: 'instagram', taken: ['Quellenlink'], missing: ['Titel', 'Zutaten', 'Mengen', 'Zubereitungsschritte', 'Portionszahl'] },
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/**
+ * Optionaler, zulässiger Plattformzugriff über die Meta-oEmbed-API.
+ * Funktioniert nur mit einem eigenen, von Meta freigegebenen App-Token
+ * (EXPO_PUBLIC_IG_OEMBED_TOKEN). Ohne Token wird nichts abgerufen.
+ */
+export async function fetchInstagramOEmbed(url: string, token?: string): Promise<{ title?: string; author?: string } | undefined> {
+  if (!token) return undefined;
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/v21.0/instagram_oembed?url=${encodeURIComponent(url)}&access_token=${encodeURIComponent(token)}&omitscript=true`,
+    );
+    if (!res.ok) return undefined;
+    const j = await res.json();
+    return { title: typeof j.title === 'string' ? j.title : undefined, author: typeof j.author_name === 'string' ? j.author_name : undefined };
+  } catch {
+    return undefined;
+  }
+}
+
+export const unitOptions = UNITS;

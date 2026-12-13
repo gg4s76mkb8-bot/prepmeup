@@ -1,0 +1,249 @@
+import { AISLES, Aisle, FOOD_BY_ID, Food, foodKeyOf } from './foods';
+import { toBase, fmtQty } from './units';
+import { PackSize, PantryItem, Recipe, WeekPlan } from './types';
+
+/** Menge als Summe je Basiseinheit: { g: 300, Stück: 2 } */
+export type Qty = Record<string, number>;
+
+export interface Requirement {
+  key: string;
+  name: string;
+  food?: Food;
+  qty: Qty;
+  amountMissing: boolean;
+  usedIn: string[];
+}
+
+const addQty = (q: Qty, unit: string, v: number) => {
+  q[unit] = (q[unit] ?? 0) + v;
+};
+
+/**
+ * Führt Einheiten zusammen: g/kg und ml/l immer; Stück → g nur mit hinterlegtem
+ * Stückgewicht; ml → g nur mit hinterlegter Dichte – jeweils nur, wenn bereits Gramm vorkommen.
+ */
+export function normalizeQty(q: Qty, food?: Food): Qty {
+  const out: Qty = { ...q };
+  if (out.g !== undefined) {
+    if (out['Stück'] !== undefined && food?.pieceG) {
+      out.g += out['Stück'] * food.pieceG;
+      delete out['Stück'];
+    }
+    if (out.ml !== undefined && food?.density) {
+      out.g += out.ml * food.density;
+      delete out.ml;
+    }
+  }
+  for (const k of Object.keys(out)) if (out[k] <= 1e-9) delete out[k];
+  return out;
+}
+
+/** Wieviele Rezept-Mengen-Einheiten werden im Plan gekocht? Meal-Prep-Chargen zählen einmal mit der gesamten Kochmenge. */
+export function cookedPortions(plan: WeekPlan): { recipeId: string; servings: number }[] {
+  const out: { recipeId: string; servings: number }[] = [];
+  const batchIds = new Set(plan.batches.map((b) => b.id));
+  for (const e of plan.entries) {
+    if (e.batchId && batchIds.has(e.batchId)) continue;
+    out.push({ recipeId: e.recipeId, servings: e.servings });
+  }
+  for (const b of plan.batches) out.push({ recipeId: b.recipeId, servings: b.totalServings });
+  return out;
+}
+
+export function requirements(plan: WeekPlan, recipes: Record<string, Recipe>): Requirement[] {
+  const map = new Map<string, Requirement>();
+  for (const { recipeId, servings } of cookedPortions(plan)) {
+    const r = recipes[recipeId];
+    if (!r) continue;
+    const k = servings / Math.max(1, r.servings);
+    for (const ing of r.ingredients) {
+      if (ing.foodId === 'wasser') continue;
+      const key = foodKeyOf(ing);
+      const food = ing.foodId ? FOOD_BY_ID[ing.foodId] : undefined;
+      let req = map.get(key);
+      if (!req) {
+        req = { key, name: food && !food.generic ? food.name : ing.name, food, qty: {}, amountMissing: false, usedIn: [] };
+        map.set(key, req);
+      }
+      if (!req.usedIn.includes(r.title)) req.usedIn.push(r.title);
+      if (ing.amount === undefined) {
+        req.amountMissing = true;
+        continue;
+      }
+      const b = toBase(ing.amount * k, ing.unit);
+      addQty(req.qty, b.unit, b.value);
+    }
+  }
+  for (const req of map.values()) req.qty = normalizeQty(req.qty, req.food);
+  return [...map.values()];
+}
+
+/** Rechnet eine Menge in die Einheit `unit` um, sofern möglich. */
+export function convert(value: number, from: string, to: string, food?: Food): number | undefined {
+  if (from === to) return value;
+  if (from === 'Stück' && to === 'g' && food?.pieceG) return value * food.pieceG;
+  if (from === 'g' && to === 'Stück' && food?.pieceG) return value / food.pieceG;
+  if (from === 'ml' && to === 'g' && food?.density) return value * food.density;
+  if (from === 'g' && to === 'ml' && food?.density) return value / food.density;
+  return undefined;
+}
+
+export interface ShoppingLine {
+  unit: string;
+  need: number;
+  have: number;
+  toBuy: number;
+  /** Kaufmenge, wenn Gebindegröße bekannt ist */
+  buy?: number;
+  packs?: number;
+  pack?: PackSize;
+  /** voraussichtlicher Rest nach der Woche (aus Packung oder Vorrat) */
+  leftover: number;
+}
+
+export interface ShoppingItem {
+  key: string;
+  name: string;
+  aisle: Aisle;
+  lines: ShoppingLine[];
+  amountMissing: boolean;
+  usedIn: string[];
+  /** Gewürze & Basics: nur „Vorrat prüfen“ */
+  basic: boolean;
+  /** Signatur des Kaufbedarfs – Haken bleibt erhalten, solange sie gleich bleibt */
+  sig: string;
+  needsPurchase: boolean;
+  fromOpenPack: boolean;
+}
+
+export function effectivePack(key: string, food: Food | undefined, packs: Record<string, PackSize | null>): PackSize | undefined {
+  if (key in packs) return packs[key] ?? undefined;
+  return food?.pack;
+}
+
+export function buildShoppingList(
+  plan: WeekPlan | undefined,
+  recipes: Record<string, Recipe>,
+  pantry: PantryItem[],
+  packs: Record<string, PackSize | null>,
+): ShoppingItem[] {
+  if (!plan) return [];
+  const reqs = requirements(plan, recipes);
+  const items: ShoppingItem[] = [];
+  for (const req of reqs) {
+    const food = req.food;
+    const basic = food?.kind === 'spice' && !food.pieceG;
+    // Vorrat in die Einheiten des Bedarfs umrechnen
+    const pantryForKey = pantry.filter((p) => p.foodKey === req.key);
+    const haveQty: Qty = {};
+    for (const p of pantryForKey) {
+      const b = toBase(p.amount, p.unit);
+      addQty(haveQty, b.unit, b.value);
+    }
+    const lines: ShoppingLine[] = [];
+    const remainingHave: Qty = { ...haveQty };
+    for (const [unit, need] of Object.entries(req.qty)) {
+      let have = 0;
+      for (const [hu, hv] of Object.entries(remainingHave)) {
+        const conv = convert(hv, hu, unit, food);
+        if (conv === undefined || conv <= 0) continue;
+        const take = Math.min(conv, need - have);
+        if (take <= 0) continue;
+        have += take;
+        const back = convert(take, unit, hu, food) ?? take;
+        remainingHave[hu] = hv - back;
+      }
+      const toBuy = Math.max(0, need - have);
+      const line: ShoppingLine = { unit, need, have, toBuy, leftover: 0 };
+      const pack = effectivePack(req.key, food, packs);
+      if (pack && toBuy > 1e-6) {
+        const pb = toBase(pack.amount, pack.unit);
+        const packInUnit = convert(pb.value, pb.unit, unit, food);
+        if (packInUnit && packInUnit > 0) {
+          const n = Math.ceil(toBuy / packInUnit - 1e-6);
+          line.packs = n;
+          line.pack = pack;
+          line.buy = n * packInUnit;
+          line.leftover = line.buy - toBuy;
+        }
+      }
+      lines.push(line);
+    }
+    // nicht benötigter Vorrat (z. B. geöffnete Packung) bleibt ebenfalls übrig
+    for (const [hu, hv] of Object.entries(remainingHave)) {
+      if (hv <= 1e-6) continue;
+      const line = lines.find((l) => convert(1, hu, l.unit, food) !== undefined);
+      if (line) line.leftover += convert(hv, hu, line.unit, food) ?? 0;
+    }
+    const needsPurchase = !basic && lines.some((l) => l.toBuy > 1e-6);
+    const sig = basic
+      ? 'basic'
+      : lines.map((l) => `${l.unit}:${Math.round(l.toBuy * 10) / 10}`).join('|') + (req.amountMissing ? '|?' : '');
+    items.push({
+      key: req.key,
+      name: req.name,
+      aisle: food?.aisle ?? 'Sonstiges',
+      lines,
+      amountMissing: req.amountMissing,
+      usedIn: req.usedIn,
+      basic,
+      sig,
+      needsPurchase: needsPurchase || (req.amountMissing && !basic),
+      fromOpenPack: pantryForKey.some((p) => p.opened),
+    });
+  }
+  return items.sort(
+    (a, b) => AISLES.indexOf(a.aisle) - AISLES.indexOf(b.aisle) || a.name.localeCompare(b.name, 'de'),
+  );
+}
+
+export const fmtLine = (v: number, unit: string) => fmtQty(v, unit);
+
+export interface LeftoverHint {
+  key: string;
+  name: string;
+  text: string;
+  recipes: { id: string; title: string; uses: string }[];
+}
+
+/** Reste aus Packungen/Vorrat und passende Rezepte dafür. */
+export function leftoverHints(items: ShoppingItem[], recipes: Recipe[], plannedIds: Set<string>): LeftoverHint[] {
+  const hints: LeftoverHint[] = [];
+  for (const it of items) {
+    if (it.basic) continue;
+    for (const l of it.lines) {
+      const significant = l.unit === 'Stück' ? l.leftover >= 1 : l.leftover >= 30;
+      if (!significant) continue;
+      const food = FOOD_BY_ID[it.key];
+      const matches: { id: string; title: string; uses: string; score: number }[] = [];
+      for (const r of recipes) {
+        const ing = r.ingredients.find((i) => foodKeyOf(i) === it.key && i.amount !== undefined);
+        if (!ing) continue;
+        const b = toBase(ing.amount!, ing.unit);
+        const inUnit = convert(b.value, b.unit, l.unit, food);
+        if (inUnit === undefined) continue;
+        const perServing = inUnit / Math.max(1, r.servings);
+        // passt, wenn das ganze Rezept oder mind. eine Portion in den Rest passt
+        const fitsWhole = inUnit <= l.leftover * 1.15;
+        const fitsPortion = perServing <= l.leftover * 1.15;
+        if (!fitsPortion) continue;
+        const score = (fitsWhole ? 2 : 1) + (plannedIds.has(r.id) ? 0 : 0.5) + inUnit / l.leftover / 10;
+        matches.push({
+          id: r.id,
+          title: r.title,
+          uses: fitsWhole ? `${fmtQty(inUnit, l.unit)} fürs ganze Rezept` : `${fmtQty(perServing, l.unit)} pro Portion`,
+          score,
+        });
+      }
+      matches.sort((a, b) => b.score - a.score);
+      const bought = l.buy !== undefined ? `Du kaufst ${fmtQty(l.buy, l.unit)} ${it.name}` : `Du hast ${fmtQty(l.have, l.unit)} ${it.name}`;
+      hints.push({
+        key: it.key,
+        name: it.name,
+        text: `${bought} und brauchst ${fmtQty(l.need, l.unit)}. Für die übrigen ${fmtQty(l.leftover, l.unit)} ${matches.length ? 'passen diese Rezepte:' : 'gibt es noch kein passendes Rezept.'}`,
+        recipes: matches.slice(0, 3).map(({ id, title, uses }) => ({ id, title, uses })),
+      });
+    }
+  }
+  return hints;
+}

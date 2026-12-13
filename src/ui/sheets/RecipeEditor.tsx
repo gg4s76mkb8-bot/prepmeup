@@ -1,0 +1,361 @@
+import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
+import React, { useMemo, useState } from 'react';
+import { Image, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { uid } from '../../domain/dates';
+import { FOODS, FOOD_BY_ID, matchFood, normalizeName } from '../../domain/foods';
+import { RecipeDraft } from '../../domain/instagram';
+import { recipeNutrition } from '../../domain/nutrition';
+import { CATEGORIES } from '../../domain/seed';
+import { Ingredient, Recipe, SLOTS, SLOT_LABEL, Slot, UNITS, Unit } from '../../domain/types';
+import { fmtNum } from '../../domain/units';
+import { useStore } from '../../store/store';
+import { Button, Chip, Field, IconButton, Notice, Row, Sheet, Stepper, Tag } from '../components';
+import { C, F, R, S } from '../theme';
+import { SheetState, useUi } from '../uiStore';
+
+interface EditIng {
+  id: string;
+  name: string;
+  amount: string;
+  unit: Unit;
+  foodId?: string;
+  manualFood: boolean;
+  protein: string;
+  kcal: string;
+  issues: string[];
+}
+
+const toNum = (s: string): number | undefined => {
+  const t = s.trim().replace(',', '.');
+  if (!t) return undefined;
+  const n = Number(t);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+};
+const numStr = (n?: number) => (n === undefined ? '' : String(Math.round(n * 100) / 100).replace('.', ','));
+
+async function persistPhoto(uri: string): Promise<string> {
+  if (Platform.OS === 'web') return uri;
+  try {
+    const FS = await import('expo-file-system/legacy');
+    if (!FS.documentDirectory) return uri;
+    const dest = `${FS.documentDirectory}photo_${Date.now()}.jpg`;
+    await FS.copyAsync({ from: uri, to: dest });
+    return dest;
+  } catch {
+    return uri;
+  }
+}
+
+export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }> }) {
+  const ui = useUi();
+  const store = useStore();
+  const existing = s.recipeId ? store.recipes[s.recipeId] : undefined;
+  const draft: RecipeDraft | undefined = s.draft;
+
+  const [title, setTitle] = useState(existing?.title ?? draft?.title ?? '');
+  const [photoUri, setPhotoUri] = useState(existing?.photoUri);
+  const [servings, setServings] = useState<number | undefined>(existing && !existing.isIdea ? existing.servings : draft?.servings ?? (draft || existing?.isIdea ? undefined : 2));
+  const [minutes, setMinutes] = useState(numStr(existing?.minutes ?? draft?.minutes));
+  const [category, setCategory] = useState(existing?.category ?? 'Sonstiges');
+  const [mealTypes, setMealTypes] = useState<Slot[]>(existing?.mealTypes ?? draft?.mealTypes ?? []);
+  const [tags, setTags] = useState<string[]>(existing?.tags ?? draft?.tags ?? []);
+  const [newTag, setNewTag] = useState('');
+  const [sourceUrl, setSourceUrl] = useState(existing?.sourceUrl ?? draft?.sourceUrl ?? '');
+  const [manualP, setManualP] = useState(numStr(existing?.manualPerServing?.protein));
+  const [manualK, setManualK] = useState(numStr(existing?.manualPerServing?.kcal));
+  const [steps, setSteps] = useState<string[]>(existing?.steps ?? draft?.steps ?? []);
+  const [open, setOpen] = useState<string | null>(null);
+  const [ings, setIngs] = useState<EditIng[]>(() =>
+    (draft?.ingredients ?? existing?.ingredients ?? []).map((i: Ingredient & { issues?: string[] }) => ({
+      id: i.id,
+      name: i.name,
+      amount: numStr(i.amount),
+      unit: i.unit,
+      foodId: i.foodId,
+      manualFood: !!existing,
+      protein: numStr(i.proteinPer100),
+      kcal: numStr(i.kcalPer100),
+      issues: i.issues ?? [],
+    })),
+  );
+  const [tried, setTried] = useState(false);
+
+  const update = (id: string, patch: Partial<EditIng>) =>
+    setIngs((cur) =>
+      cur.map((i) => {
+        if (i.id !== id) return i;
+        const n = { ...i, ...patch };
+        if (patch.name !== undefined && !n.manualFood) n.foodId = matchFood(patch.name)?.id;
+        if (patch.amount !== undefined && toNum(patch.amount) !== undefined) n.issues = n.issues.filter((x) => !/Menge|Spanne|Belieben/.test(x));
+        if (patch.foodId !== undefined) n.issues = n.issues.filter((x) => !/Nährwert/.test(x));
+        return n;
+      }),
+    );
+
+  const recipe: Recipe = useMemo(() => {
+    const now = Date.now();
+    const ingredients: Ingredient[] = ings
+      .filter((i) => i.name.trim())
+      .map((i) => ({
+        id: i.id,
+        name: i.name.trim(),
+        amount: toNum(i.amount),
+        unit: i.unit,
+        foodId: i.foodId,
+        proteinPer100: toNum(i.protein),
+        kcalPer100: toNum(i.kcal),
+      }));
+    const mp = toNum(manualP);
+    const mk = toNum(manualK);
+    const cleanSteps = steps.map((x) => x.trim()).filter(Boolean);
+    return {
+      id: existing?.id ?? uid('r'),
+      title: title.trim(),
+      photoUri,
+      servings: servings ?? 1,
+      ingredients,
+      steps: cleanSteps,
+      minutes: toNum(minutes),
+      category,
+      mealTypes,
+      tags,
+      favorite: existing?.favorite ?? false,
+      manualPerServing: mp !== undefined || mk !== undefined ? { protein: mp, kcal: mk } : undefined,
+      sourceUrl: sourceUrl.trim() || undefined,
+      isIdea: ingredients.length === 0 && cleanSteps.length === 0 ? true : undefined,
+      importInfo: existing?.importInfo ?? (draft ? { from: 'instagram', taken: draft.taken, missing: draft.missing } : undefined),
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+  }, [ings, manualP, manualK, steps, existing, title, photoUri, servings, minutes, category, mealTypes, tags, sourceUrl, draft]);
+  const n = recipeNutrition(recipe);
+
+  const problems: string[] = [];
+  if (!title.trim()) problems.push('Titel fehlt');
+  if (servings === undefined && !recipe.isIdea) problems.push('Portionszahl bitte angeben – sie stand nicht in der Quelle');
+  if (!recipe.isIdea && mealTypes.length === 0) problems.push('Mindestens eine Mahlzeit wählen (für den Wochenplan)');
+  const openIssues = ings.filter((i) => i.name.trim() && (toNum(i.amount) === undefined || i.issues.length > 0)).length;
+
+  const save = () => {
+    setTried(true);
+    if (problems.length) return;
+    store.upsertRecipe(recipe);
+    ui.close();
+    ui.showToast(existing ? 'Rezept gespeichert' : recipe.isIdea ? 'Als Rezeptidee gespeichert' : 'Rezept angelegt');
+    ui.selectRecipe(recipe.id);
+  };
+
+  const pickPhoto = async () => {
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, allowsEditing: true, aspect: [4, 3] });
+    if (!res.canceled && res.assets[0]) setPhotoUri(await persistPhoto(res.assets[0].uri));
+  };
+
+  const toggle = <T,>(arr: T[], v: T) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
+
+  return (
+    <Sheet
+      visible
+      title={existing ? 'Rezept bearbeiten' : draft ? 'Entwurf prüfen' : 'Neues Rezept'}
+      onClose={ui.close}
+      testID="editor-sheet"
+      footer={
+        <>
+          <Button testID="editor-save" icon="checkmark" label={recipe.isIdea && !existing ? 'Als Idee speichern' : 'Speichern'} onPress={save} style={{ flexGrow: 1 }} />
+          <Button label="Abbrechen" kind="ghost" onPress={ui.close} />
+        </>
+      }
+    >
+      {draft && (
+        <Notice icon="logo-instagram" text={`Übernommen: ${draft.taken.join(', ') || 'nichts'}.`}>
+          {draft.missing.length > 0 && <Text style={[F.small, { color: C.navy, fontWeight: '700' }]}>Fehlt oder unklar: {draft.missing.join(', ')}. Markierte Felder bitte prüfen – Prepmeup ergänzt keine Mengen selbst.</Text>}
+        </Notice>
+      )}
+      {tried && problems.length > 0 && <Notice tone="pink" icon="alert-circle-outline" text={problems.join(' · ')} />}
+      <Field label="Titel" value={title} onChangeText={setTitle} placeholder="z. B. Linsen-Dal" testID="editor-title" />
+      <Row>
+        {photoUri ? <Image source={{ uri: photoUri }} style={{ width: 88, height: 66, borderRadius: 12 }} /> : null}
+        <Button icon="image-outline" label={photoUri ? 'Foto ändern' : 'Foto hinzufügen (optional)'} kind="soft" small onPress={pickPhoto} />
+        {photoUri && <Button label="Foto entfernen" kind="ghost" small onPress={() => setPhotoUri(undefined)} />}
+      </Row>
+      <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }} gap={S.lg}>
+        <View style={{ gap: 6 }}>
+          <Text style={[F.small, { color: C.navy, fontWeight: '600' }]}>Portionen (Rezeptmenge)</Text>
+          {servings === undefined ? (
+            <Row>
+              <Tag label="Nicht angegeben" tone="warn" />
+              <Button testID="editor-servings-set" label="Angeben" kind="soft" small onPress={() => setServings(1)} />
+            </Row>
+          ) : (
+            <Stepper testID="editor-servings" label="Portionen" value={servings} onChange={setServings} step={1} min={1} />
+          )}
+        </View>
+        <Field label="Zeitaufwand (Min.)" value={minutes} onChangeText={setMinutes} keyboardType="number-pad" style={{ width: 160 }} testID="editor-minutes" />
+      </Row>
+      <View style={{ gap: 6 }}>
+        <Text style={[F.small, { color: C.navy, fontWeight: '600' }]}>Passt zu (für den Wochenplan)</Text>
+        <Row gap={6}>
+          {SLOTS.map((sl) => (
+            <Chip key={sl} testID={`editor-meal-${sl}`} label={SLOT_LABEL[sl]} selected={mealTypes.includes(sl)} onPress={() => setMealTypes(toggle(mealTypes, sl))} />
+          ))}
+        </Row>
+      </View>
+      <View style={{ gap: 6 }}>
+        <Text style={[F.small, { color: C.navy, fontWeight: '600' }]}>Kategorie</Text>
+        <Row gap={6}>
+          {CATEGORIES.map((c) => (
+            <Chip key={c} label={c} selected={category === c} onPress={() => setCategory(c)} />
+          ))}
+        </Row>
+      </View>
+      <View style={{ gap: 6 }}>
+        <Text style={[F.small, { color: C.navy, fontWeight: '600' }]}>Merkmale</Text>
+        <Row gap={6}>
+          {[...new Set([...store.tags, ...tags])].map((t) => (
+            <Chip key={t} testID={`editor-tag-${t}`} label={t} selected={tags.includes(t)} onPress={() => setTags(toggle(tags, t))} />
+          ))}
+        </Row>
+        <Row>
+          <TextInput
+            value={newTag}
+            onChangeText={setNewTag}
+            placeholder="Neues Merkmal"
+            placeholderTextColor="#7A8A99"
+            accessibilityLabel="Neues Merkmal"
+            style={{ flex: 1, minHeight: 44, borderRadius: R.md, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 12, fontSize: 16, color: C.navy }}
+          />
+          <Button label="Hinzufügen" kind="soft" small disabled={!newTag.trim()} onPress={() => { store.addTag(newTag.trim()); setTags([...tags, newTag.trim()]); setNewTag(''); }} />
+        </Row>
+      </View>
+
+      <View style={{ gap: S.sm }}>
+        <Row style={{ justifyContent: 'space-between' }}>
+          <Text style={F.h2}>Zutaten</Text>
+          {openIssues > 0 && <Tag label={`${openIssues} zu prüfen`} tone="warn" />}
+        </Row>
+        {ings.map((i, idx) => {
+          const food = i.foodId ? FOOD_BY_ID[i.foodId] : undefined;
+          const flagged = i.name.trim() && (toNum(i.amount) === undefined || i.issues.length > 0);
+          return (
+            <View key={i.id} testID={`ing-${idx}`} style={{ backgroundColor: C.card, borderRadius: R.md, padding: S.sm, gap: S.sm, borderWidth: 1.5, borderColor: flagged ? '#E3B341' : C.line }}>
+              <Row gap={6}>
+                <TextInput
+                  testID={`ing-amount-${idx}`}
+                  value={i.amount}
+                  onChangeText={(v) => update(i.id, { amount: v })}
+                  placeholder="Menge"
+                  placeholderTextColor={flagged ? C.warnInk : '#7A8A99'}
+                  keyboardType="decimal-pad"
+                  accessibilityLabel={`Menge für ${i.name || 'Zutat'}`}
+                  style={[inputSm, { width: 78 }, toNum(i.amount) === undefined && { backgroundColor: C.warnBg }]}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Einheit ${i.unit} ändern`}
+                  onPress={() => setOpen(open === i.id + ':unit' ? null : i.id + ':unit')}
+                  style={[inputSm, { width: 72, justifyContent: 'center', alignItems: 'center', flexDirection: 'row', gap: 2 }]}
+                >
+                  <Text style={[F.body, { fontWeight: '700' }]}>{i.unit}</Text>
+                  <Ionicons name="chevron-down" size={14} color={C.navy} />
+                </Pressable>
+                <TextInput
+                  testID={`ing-name-${idx}`}
+                  value={i.name}
+                  onChangeText={(v) => update(i.id, { name: v })}
+                  placeholder="Zutat"
+                  placeholderTextColor="#7A8A99"
+                  accessibilityLabel="Zutat"
+                  style={[inputSm, { flex: 1, minWidth: 120 }]}
+                />
+                <IconButton icon="options-outline" label="Nährwerte zuordnen oder korrigieren" onPress={() => setOpen(open === i.id ? null : i.id)} />
+                <IconButton icon="close" label={`${i.name || 'Zutat'} entfernen`} onPress={() => setIngs(ings.filter((x) => x.id !== i.id))} />
+              </Row>
+              {open === i.id + ':unit' && (
+                <Row gap={6}>
+                  {UNITS.map((u) => (
+                    <Chip key={u} label={u} selected={i.unit === u} onPress={() => { update(i.id, { unit: u }); setOpen(null); }} />
+                  ))}
+                </Row>
+              )}
+              <Text style={[F.tiny, { color: food ? C.muted : C.warnInk }]}>
+                {food ? `Nährwerte: ${food.name} · ${fmtNum(toNum(i.protein) ?? food.protein, 1)} g Protein/100 g${toNum(i.protein) !== undefined ? ' (korrigiert)' : ''}` : toNum(i.protein) !== undefined ? `Eigene Werte: ${i.protein} g Protein/100 g` : 'Keine Nährwerte zugeordnet'}
+                {i.issues.length ? ` · ${i.issues.join(' · ')}` : ''}
+              </Text>
+              {open === i.id && <FoodAssign ing={i} onChange={(p) => update(i.id, p)} />}
+            </View>
+          );
+        })}
+        <Button testID="add-ingredient" icon="add" label="Zutat hinzufügen" kind="soft" onPress={() => setIngs([...ings, { id: uid('i'), name: '', amount: '', unit: 'g', manualFood: false, protein: '', kcal: '', issues: [] }])} />
+      </View>
+
+      <View style={{ gap: S.sm }}>
+        <Text style={F.h2}>Zubereitung</Text>
+        {steps.map((st, idx) => (
+          <Row key={idx} style={{ alignItems: 'flex-start' }}>
+            <Text style={[F.h3, { width: 24, paddingTop: 12 }]}>{idx + 1}.</Text>
+            <TextInput
+              testID={`step-${idx}`}
+              value={st}
+              multiline
+              onChangeText={(v) => setSteps(steps.map((x, j) => (j === idx ? v : x)))}
+              accessibilityLabel={`Schritt ${idx + 1}`}
+              style={[inputSm, { flex: 1, minHeight: 60, paddingTop: 10, textAlignVertical: 'top' }]}
+            />
+            <IconButton icon="close" label={`Schritt ${idx + 1} entfernen`} onPress={() => setSteps(steps.filter((_, j) => j !== idx))} />
+          </Row>
+        ))}
+        <Button icon="add" label="Schritt hinzufügen" kind="soft" onPress={() => setSteps([...steps, ''])} />
+      </View>
+
+      <View style={{ gap: S.sm, backgroundColor: C.card, borderRadius: R.md, padding: S.md }}>
+        <Text style={F.h3}>Nährwerte pro Portion</Text>
+        <Text style={[F.small, F.num]} testID="editor-calc">
+          Berechnet: {n.provisional ? 'ca. ' : ''}
+          {fmtNum(recipeNutrition({ ...recipe, manualPerServing: undefined }).perServing.protein)} g Protein ·{' '}
+          {fmtNum(recipeNutrition({ ...recipe, manualPerServing: undefined }).perServing.kcal)} kcal
+          {n.missing.length ? ` · fehlend: ${n.missing.map((m) => m.name).join(', ')}` : ''}
+        </Text>
+        <Row>
+          <Field label="Protein manuell (g)" value={manualP} onChangeText={setManualP} keyboardType="decimal-pad" style={{ flex: 1, minWidth: 140 }} hint="Leer lassen = berechnen" />
+          <Field label="kcal manuell" value={manualK} onChangeText={setManualK} keyboardType="decimal-pad" style={{ flex: 1, minWidth: 140 }} />
+        </Row>
+      </View>
+      <Field label="Quellenlink (optional)" value={sourceUrl} onChangeText={setSourceUrl} autoCapitalize="none" keyboardType="url" placeholder="https://www.instagram.com/…" />
+    </Sheet>
+  );
+}
+
+function FoodAssign({ ing, onChange }: { ing: EditIng; onChange: (p: Partial<EditIng>) => void }) {
+  const [q, setQ] = useState('');
+  const matches = useMemo(() => {
+    const n = normalizeName(q || ing.name);
+    if (!n) return FOODS.slice(0, 6);
+    return FOODS.filter((f) => normalizeName(f.name).includes(n) || f.aliases.some((a) => a.includes(n) || n.includes(a))).slice(0, 8);
+  }, [q, ing.name]);
+  return (
+    <View style={{ gap: S.sm, paddingTop: 4 }}>
+      <TextInput value={q} onChangeText={setQ} placeholder="Lebensmittel suchen" placeholderTextColor="#7A8A99" accessibilityLabel="Lebensmittel suchen" style={inputSm} />
+      <Row gap={6}>
+        {matches.map((f) => (
+          <Chip key={f.id} label={`${f.name} · ${fmtNum(f.protein, 1)} g P`} selected={ing.foodId === f.id} onPress={() => onChange({ foodId: f.id, manualFood: true })} />
+        ))}
+        {ing.foodId && <Chip label="Zuordnung entfernen" onPress={() => onChange({ foodId: undefined, manualFood: true })} />}
+      </Row>
+      <Row>
+        <Field label="Protein je 100 g (Produktangabe)" value={ing.protein} onChangeText={(v) => onChange({ protein: v })} keyboardType="decimal-pad" style={{ flex: 1, minWidth: 150 }} />
+        <Field label="kcal je 100 g" value={ing.kcal} onChangeText={(v) => onChange({ kcal: v })} keyboardType="decimal-pad" style={{ flex: 1, minWidth: 120 }} />
+      </Row>
+    </View>
+  );
+}
+
+const inputSm = {
+  minHeight: 44,
+  borderRadius: R.sm,
+  borderWidth: 1.5,
+  borderColor: C.line,
+  backgroundColor: C.white,
+  paddingHorizontal: 10,
+  fontSize: 16,
+  color: C.navy,
+} as const;

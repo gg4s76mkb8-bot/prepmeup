@@ -1,0 +1,454 @@
+import { Ionicons } from '@expo/vector-icons';
+import React from 'react';
+import {
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleProp,
+  StyleSheet,
+  Text,
+  TextInput,
+  TextInputProps,
+  View,
+  ViewStyle,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { C, F, R, S, shadow } from './theme';
+
+export type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+type BtnKind = 'primary' | 'accent' | 'soft' | 'ghost' | 'danger';
+
+export function Button({
+  label,
+  onPress,
+  icon,
+  kind = 'primary',
+  disabled,
+  small,
+  style,
+  testID,
+  a11y,
+}: {
+  label: string;
+  onPress: () => void;
+  icon?: IconName;
+  kind?: BtnKind;
+  disabled?: boolean;
+  small?: boolean;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+  a11y?: string;
+}) {
+  const bg = { primary: C.navy, accent: C.pink, soft: C.coast, ghost: 'transparent', danger: C.pinkSoft }[kind];
+  const fg = { primary: C.white, accent: C.white, soft: C.navy, ghost: C.navy, danger: C.pink }[kind];
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={a11y ?? label}
+      aria-disabled={disabled}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        st.btn,
+        small && st.btnSmall,
+        { backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.8 : 1 },
+        kind === 'ghost' && { borderWidth: 1.5, borderColor: C.line },
+        style,
+      ]}
+    >
+      {icon && <Ionicons name={icon} size={small ? 17 : 20} color={fg} />}
+      <Text style={[st.btnText, small && { fontSize: 15 }, { color: fg }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function IconButton({
+  icon,
+  label,
+  onPress,
+  color = C.navy,
+  bg = 'transparent',
+  size = 22,
+  testID,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  color?: string;
+  bg?: string;
+  size?: number;
+  testID?: string;
+}) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      hitSlop={6}
+      style={({ pressed }) => [st.iconBtn, { backgroundColor: bg, opacity: pressed ? 0.6 : 1 }]}
+    >
+      <Ionicons name={icon} size={size} color={color} />
+    </Pressable>
+  );
+}
+
+export function Chip({
+  label,
+  selected,
+  onPress,
+  icon,
+  testID,
+}: {
+  label: string;
+  selected?: boolean;
+  onPress?: () => void;
+  icon?: IconName;
+  testID?: string;
+}) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole={onPress ? 'checkbox' : 'text'}
+      aria-checked={onPress ? !!selected : undefined}
+      accessibilityLabel={label}
+      onPress={onPress}
+      disabled={!onPress}
+      style={({ pressed }) => [st.chip, selected && st.chipOn, pressed && { opacity: 0.75 }]}
+    >
+      {selected && onPress && <Ionicons name="checkmark" size={15} color={C.white} />}
+      {icon && !selected && <Ionicons name={icon} size={15} color={C.navy} />}
+      <Text style={[st.chipText, selected && { color: C.white }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function Tag({ label, tone = 'coast' }: { label: string; tone?: 'coast' | 'pink' | 'sand' | 'warn' }) {
+  const bg = { coast: C.coast, pink: C.pinkSoft, sand: C.sandDeep, warn: C.warnBg }[tone];
+  const fg = tone === 'pink' ? C.pink : tone === 'warn' ? C.warnInk : C.navy;
+  return (
+    <View style={[st.tag, { backgroundColor: bg }]}>
+      <Text style={[st.tagText, { color: fg }]}>{label}</Text>
+    </View>
+  );
+}
+
+export function Card({ children, style, testID }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; testID?: string }) {
+  return (
+    <View testID={testID} style={[st.card, style]}>
+      {children}
+    </View>
+  );
+}
+
+export function SectionTitle({ title, right, sub }: { title: string; right?: React.ReactNode; sub?: string }) {
+  return (
+    <View style={st.sectionRow}>
+      <View style={{ flex: 1 }}>
+        <Text style={F.h2} accessibilityRole="header">
+          {title}
+        </Text>
+        {sub ? <Text style={F.small}>{sub}</Text> : null}
+      </View>
+      {right}
+    </View>
+  );
+}
+
+/** Fortschrittsbalken mit Textstatus – funktioniert ohne Farberkennung. */
+export function Meter({
+  label,
+  value,
+  goal,
+  unit,
+  planned,
+  provisional,
+  testID,
+  compact,
+}: {
+  label: string;
+  value: number;
+  goal: number;
+  unit: string;
+  planned?: boolean;
+  provisional?: boolean;
+  testID?: string;
+  compact?: boolean;
+}) {
+  const pct = goal > 0 ? Math.min(1, value / goal) : 0;
+  const reached = value >= goal - 0.5;
+  const missing = Math.max(0, goal - value);
+  const v = Math.round(value);
+  const status = reached ? 'Ziel erreicht' : `es fehlen ${Math.round(missing)} ${unit}`;
+  const text = `${provisional ? 'ca. ' : ''}${v} von ${Math.round(goal)} ${unit}${planned ? ' geplant' : ''}`;
+  return (
+    <View
+      testID={testID}
+      accessible
+      accessibilityLabel={`${label}: ${text}, ${status}${provisional ? ', vorläufig' : ''}`}
+      style={{ gap: 4 }}
+    >
+      <View style={st.meterHead}>
+        <Text style={[compact ? F.tiny : F.small, { color: C.navy, fontWeight: '600' }]}>{label}</Text>
+        <Text style={[compact ? F.tiny : F.small, F.num, { color: C.navy }]}>{text}</Text>
+      </View>
+      <View style={[st.meterTrack, compact && { height: 8 }]}>
+        <View style={[st.meterFill, { width: `${pct * 100}%`, backgroundColor: reached ? C.navy : C.pink }]} />
+      </View>
+      {!compact && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <Ionicons name={reached ? 'checkmark-circle' : 'alert-circle-outline'} size={15} color={reached ? C.navy : C.pink} />
+          <Text style={[F.tiny, { color: reached ? C.navy : C.pink, fontWeight: '600' }]}>
+            {status}
+            {provisional ? ' · vorläufig' : ''}
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+export function Field({
+  label,
+  hint,
+  style,
+  ...props
+}: TextInputProps & { label: string; hint?: string; style?: StyleProp<ViewStyle> }) {
+  return (
+    <View style={[{ gap: 6 }, style]}>
+      <Text style={[F.small, { color: C.navy, fontWeight: '600' }]}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        placeholderTextColor="#7A8A99"
+        {...props}
+        style={[st.input, props.multiline && { minHeight: 110, textAlignVertical: 'top', paddingTop: 12 }]}
+      />
+      {hint ? <Text style={F.tiny}>{hint}</Text> : null}
+    </View>
+  );
+}
+
+export function Stepper({
+  value,
+  onChange,
+  step = 0.5,
+  min = 0.5,
+  max = 20,
+  label,
+  format = (v: number) => String(v).replace('.', ','),
+  testID,
+}: {
+  value: number;
+  onChange: (v: number) => void;
+  step?: number;
+  min?: number;
+  max?: number;
+  label: string;
+  format?: (v: number) => string;
+  testID?: string;
+}) {
+  return (
+    <View style={st.stepper} accessibilityLabel={`${label}: ${format(value)}`}>
+      <IconButton
+        testID={testID ? `${testID}-minus` : undefined}
+        icon="remove"
+        label={`${label} verringern`}
+        onPress={() => onChange(Math.max(min, Math.round((value - step) * 100) / 100))}
+        bg={C.coast}
+      />
+      <Text testID={testID ? `${testID}-value` : undefined} style={[F.h3, F.num, { minWidth: 48, textAlign: 'center' }]}>
+        {format(value)}
+      </Text>
+      <IconButton
+        testID={testID ? `${testID}-plus` : undefined}
+        icon="add"
+        label={`${label} erhöhen`}
+        onPress={() => onChange(Math.min(max, Math.round((value + step) * 100) / 100))}
+        bg={C.coast}
+      />
+    </View>
+  );
+}
+
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+  label: string;
+}) {
+  return (
+    <View style={st.segment} accessibilityRole="tablist" accessibilityLabel={label}>
+      {options.map((o) => (
+        <Pressable
+          key={o.value}
+          accessibilityRole="tab"
+          aria-selected={value === o.value}
+          onPress={() => onChange(o.value)}
+          style={[st.segItem, value === o.value && st.segOn]}
+        >
+          <Text style={[F.small, { fontWeight: '700', color: value === o.value ? C.white : C.navy }]}>{o.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+export function Notice({ text, icon = 'information-circle-outline', tone = 'coast', children }: { text?: string; icon?: IconName; tone?: 'coast' | 'warn' | 'pink'; children?: React.ReactNode }) {
+  const bg = { coast: C.coast, warn: C.warnBg, pink: C.pinkSoft }[tone];
+  const fg = tone === 'warn' ? C.warnInk : tone === 'pink' ? C.pink : C.navy;
+  return (
+    <View style={[st.notice, { backgroundColor: bg }]} accessibilityRole="text">
+      <Ionicons name={icon} size={20} color={fg} style={{ marginTop: 1 }} />
+      <View style={{ flex: 1, gap: 6 }}>
+        {text ? <Text style={[F.small, { color: fg }]}>{text}</Text> : null}
+        {children}
+      </View>
+    </View>
+  );
+}
+
+export function Empty({ icon, title, text, action }: { icon: IconName; title: string; text: string; action?: React.ReactNode }) {
+  return (
+    <View style={st.empty}>
+      <View style={st.emptyIcon}>
+        <Ionicons name={icon} size={30} color={C.navy} />
+      </View>
+      <Text style={[F.h3, { textAlign: 'center' }]}>{title}</Text>
+      <Text style={[F.small, { textAlign: 'center', maxWidth: 360 }]}>{text}</Text>
+      {action}
+    </View>
+  );
+}
+
+/** Bildschirmfüllendes Blatt (auf iPad als Formular-Blatt). */
+export function Sheet({
+  visible,
+  title,
+  onClose,
+  children,
+  footer,
+  testID,
+}: {
+  visible: boolean;
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  testID?: string;
+}) {
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
+      onRequestClose={onClose}
+      transparent={Platform.OS === 'web'}
+    >
+      <View style={[st.sheetWrap, Platform.OS === 'web' && st.sheetWeb]}>
+        <View testID={testID} style={[st.sheet, Platform.OS === 'web' && st.sheetWebInner, { paddingTop: Platform.OS === 'android' ? insets.top : 0 }]}>
+          <View style={st.sheetHead}>
+            <Text style={[F.h2, { flex: 1 }]} accessibilityRole="header" numberOfLines={2}>
+              {title}
+            </Text>
+            <IconButton testID="sheet-close" icon="close" label="Schließen" onPress={onClose} bg={C.coast} />
+          </View>
+          <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.lg, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+            {children}
+          </ScrollView>
+          {footer ? <View style={[st.sheetFoot, { paddingBottom: Math.max(insets.bottom, 12) }]}>{footer}</View> : null}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+export function Row({ children, style, gap = S.sm }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; gap?: number }) {
+  return <View style={[{ flexDirection: 'row', alignItems: 'center', gap, flexWrap: 'wrap' }, style]}>{children}</View>;
+}
+
+export const st = StyleSheet.create({
+  btn: {
+    minHeight: 48,
+    paddingHorizontal: 18,
+    borderRadius: R.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  btnSmall: { minHeight: 44, paddingHorizontal: 14 },
+  btnText: { fontSize: 16, fontWeight: '700' },
+  iconBtn: { width: 44, height: 44, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center' },
+  chip: {
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: R.pill,
+    backgroundColor: C.card,
+    borderWidth: 1.5,
+    borderColor: C.line,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  chipOn: { backgroundColor: C.navy, borderColor: C.navy },
+  chipText: { fontSize: 15, fontWeight: '600', color: C.navy },
+  tag: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: R.pill },
+  tagText: { fontSize: 13, fontWeight: '700' },
+  card: { backgroundColor: C.card, borderRadius: R.lg, padding: S.lg, gap: S.md, ...shadow },
+  sectionRow: { flexDirection: 'row', alignItems: 'flex-end', gap: S.md },
+  meterHead: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
+  meterTrack: { height: 10, borderRadius: R.pill, backgroundColor: C.sandDeep, overflow: 'hidden' },
+  meterFill: { height: '100%', borderRadius: R.pill },
+  input: {
+    minHeight: 48,
+    borderRadius: R.md,
+    borderWidth: 1.5,
+    borderColor: C.line,
+    backgroundColor: C.white,
+    paddingHorizontal: 14,
+    fontSize: 16,
+    color: C.navy,
+  },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  segment: { flexDirection: 'row', backgroundColor: C.coast, borderRadius: R.pill, padding: 4, gap: 4 },
+  segItem: { flex: 1, minHeight: 40, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
+  segOn: { backgroundColor: C.navy },
+  notice: { flexDirection: 'row', gap: 10, padding: S.md, borderRadius: R.md },
+  empty: { alignItems: 'center', gap: S.md, padding: S.xxl },
+  emptyIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: C.coast, alignItems: 'center', justifyContent: 'center' },
+  sheetWrap: { flex: 1, backgroundColor: C.sand },
+  sheetWeb: { backgroundColor: 'rgba(21,49,75,0.35)', alignItems: 'center', justifyContent: 'flex-end' },
+  sheetWebInner: { width: '100%', maxWidth: 720, height: '94%', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' },
+  sheet: { flex: 1, backgroundColor: C.sand },
+  sheetHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: S.md,
+    paddingHorizontal: S.lg,
+    paddingVertical: S.md,
+    borderBottomWidth: 1,
+    borderBottomColor: C.line,
+    backgroundColor: C.card,
+  },
+  sheetFoot: {
+    paddingHorizontal: S.lg,
+    paddingTop: S.md,
+    borderTopWidth: 1,
+    borderTopColor: C.line,
+    backgroundColor: C.card,
+    flexDirection: 'row',
+    gap: S.sm,
+    flexWrap: 'wrap',
+  },
+});

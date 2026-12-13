@@ -1,17 +1,29 @@
 {
   "expo": {
-    "name": "prepmeup",
+    "name": "Prepmeup",
     "slug": "prepmeup",
+    "scheme": "prepmeup",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "backgroundColor": "#F4ECDF",
+    "splash": {
+      "backgroundColor": "#F4ECDF"
+    },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "app.prepmeup",
+      "requireFullScreen": false,
+      "infoPlist": {
+        "CFBundleDisplayName": "Prepmeup",
+        "CFBundleDevelopmentRegion": "de"
+      }
     },
     "android": {
+      "package": "app.prepmeup",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#DCEBF2",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -19,7 +31,17 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
-    }
+      "favicon": "./assets/favicon.png",
+      "name": "Prepmeup",
+      "lang": "de"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Prepmeup braucht Zugriff auf deine Fotos, damit du Rezepten ein Bild hinzufügen kannst."
+        }
+      ]
+    ]
   }
 }
