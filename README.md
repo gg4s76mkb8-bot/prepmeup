@@ -26,6 +26,18 @@ npm run typecheck
 npx expo export --platform web && node e2e/flow.e2e.js   # Klick-Durchlauf im Browser (Playwright)
 ```
 
+## Web-App (GitHub Pages)
+
+Bei jedem Push auf `main` baut `.github/workflows/pages.yml` die Web-Version, führt vorher Typecheck und Tests aus und veröffentlicht sie unter `https://<github-name>.github.io/<repository>/`.
+
+1. Einmalig auf GitHub unter **Settings → Pages → Build and deployment → Source** „**GitHub Actions**“ auswählen.
+2. Pushen (oder unter **Actions** den Workflow manuell starten).
+3. Auf iPhone/iPad die Adresse in **Safari** öffnen → **Teilen** → **Zum Home-Bildschirm**. Auf Android in Chrome: Menü → **App installieren**.
+
+Die Web-App startet im Vollbild mit eigenem Icon und funktioniert nach dem ersten Öffnen auch offline. Daten liegen im Speicher des Browsers auf dem Gerät. Wer die Website-Daten in Safari löscht, löscht auch die Rezepte.
+
+Lokal mit Unterpfad testen: `EXPO_BASE_URL=/prepmeup npx expo export --platform web`.
+
 ## Aufbau
 
 | Bereich | Datei |

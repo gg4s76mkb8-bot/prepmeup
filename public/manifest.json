@@ -1,0 +1,17 @@
+{
+  "name": "Prepmeup",
+  "short_name": "Prepmeup",
+  "description": "Meal Prep, Rezepte und Wochenplanung",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FCF3E4",
+  "theme_color": "#0A7C82",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
