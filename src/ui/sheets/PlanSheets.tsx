@@ -8,27 +8,36 @@ import { mealTargets, proteinTarget } from '../../domain/protein';
 import { Recipe, SLOTS, SLOT_LABEL, Slot } from '../../domain/types';
 import { fmtNum } from '../../domain/units';
 import { useStore } from '../../store/store';
+import { RecipeCheck, checkRecipe } from '../../domain/rules';
+import { FoodThumb } from '../FoodThumb';
+import { fridgeDays } from '../../domain/mealprep';
 import { Button, Chip, Field, Notice, Row, Sheet, Stepper, Tag } from '../components';
 import { useViewedPlan } from '../hooks';
-import { C, F, R, S } from '../theme';
+import { C, F, R, S, FONT } from '../theme';
 import { SheetState, useUi } from '../uiStore';
 
-function RecipeRow({ r, servings, onPress, best, testID }: { r: Recipe; servings: number; onPress: () => void; best?: boolean; testID?: string }) {
+function RecipeRow({ r, servings, onPress, best, testID, check }: { r: Recipe; servings: number; onPress: () => void; best?: boolean; testID?: string; check?: RecipeCheck }) {
   const n = recipeNutrition(r);
+  const blocked = check?.status === 'blocked';
+  const reason = check && check.status !== 'ok' ? check.issues.filter((i) => i.level !== 'info').map((i) => i.text).slice(0, 2).join('; ') : '';
   return (
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={`${r.title}, ${fmtNum(n.perServing.protein)} Gramm Protein pro Portion, auswählen`}
+      accessibilityLabel={`${r.title}, ${fmtNum(n.perServing.protein)} Gramm Protein pro Portion${blocked ? `, ausgeschlossen: ${reason}` : ', auswählen'}`}
+      aria-disabled={blocked}
+      disabled={blocked}
       onPress={onPress}
-      style={({ pressed }) => [{ backgroundColor: pressed ? C.coast : C.card, borderRadius: R.md, padding: S.md, gap: 4, borderWidth: 1, borderColor: best ? C.pink : C.line }]}
+      style={({ pressed }) => [{ backgroundColor: pressed ? C.coast : C.card, borderRadius: R.md, padding: S.sm, flexDirection: 'row', gap: S.md, borderWidth: 1, borderColor: best ? C.pink : C.line, opacity: blocked ? 0.6 : 1 }]}
     >
+      <FoodThumb recipe={r} size={60} />
+      <View style={{ flex: 1, gap: 4 }}>
       <Row style={{ justifyContent: 'space-between' }}>
         <Text style={[F.h3, { flex: 1 }]} numberOfLines={2}>
           {r.title}
         </Text>
         {best && <Tag label="Passt gut" tone="pink" />}
-        {r.favorite && <Ionicons name="heart" size={16} color={C.pink} accessibilityLabel="Favorit" />}
+        {r.favorite && <Ionicons name="heart" size={16} color={C.pinkDeep} accessibilityLabel="Favorit" />}
       </Row>
       <Text style={[F.small, F.num]}>
         {n.provisional ? 'ca. ' : ''}
@@ -42,7 +51,11 @@ function RecipeRow({ r, servings, onPress, best, testID }: { r: Recipe; servings
           <Tag key={t} label={t} />
         ))}
         {n.provisional && <Tag label="Werte fehlen" tone="warn" />}
+        {check?.status === 'review' && <Tag label="⚠ bitte prüfen" tone="warn" />}
+        {blocked && <Tag label="✕ ausgeschlossen" tone="warn" />}
       </Row>
+      {reason ? <Text style={[F.tiny, { color: C.ink }]}>{reason}</Text> : null}
+      </View>
     </Pressable>
   );
 }
@@ -67,9 +80,13 @@ export function PickerSheet({ s }: { s: Extract<SheetState, { type: 'picker' }> 
     return Object.values(store.recipes)
       .filter((r) => plannable(r) && (all || r.mealTypes.includes(slot)))
       .filter((r) => !ql || r.title.toLowerCase().includes(ql) || r.ingredients.some((i) => i.name.toLowerCase().includes(ql)))
-      .map((r) => ({ r, fit: Math.abs(recipeNutrition(r).perServing.protein * servings - need) - (r.favorite ? 3 : 0) }))
+      .map((r) => {
+        const check = checkRecipe(r, store.profile.rules);
+        const rank = check.status === 'ok' ? 0 : check.status === 'review' ? 1000 : 2000;
+        return { r, check, fit: rank + Math.abs(recipeNutrition(r).perServing.protein * servings - need) - (r.favorite ? 3 : 0) };
+      })
       .sort((a, z) => a.fit - z.fit);
-  }, [store.recipes, q, all, slot, servings, need]);
+  }, [store.recipes, store.profile.rules, q, all, slot, servings, need]);
 
   const choose = (r: Recipe) => {
     if (s.mode === 'swap' && s.entryId) {
@@ -87,13 +104,13 @@ export function PickerSheet({ s }: { s: Extract<SheetState, { type: 'picker' }> 
     <Sheet visible title={s.mode === 'swap' ? 'Mahlzeit austauschen' : 'Mahlzeit hinzufügen'} onClose={ui.close} testID="picker-sheet">
       {s.mode === 'add' && (
         <View style={{ gap: S.sm }}>
-          <Text style={[F.small, { fontWeight: '700', color: C.navy }]}>Tag</Text>
+          <Text style={[F.small, { fontFamily: FONT[700], color: C.navy }]}>Tag</Text>
           <Row gap={6}>
             {DAY_SHORT.map((d, i) => (
               <Chip key={d} label={d} selected={day === i} onPress={() => setDay(i)} />
             ))}
           </Row>
-          <Text style={[F.small, { fontWeight: '700', color: C.navy }]}>Mahlzeit</Text>
+          <Text style={[F.small, { fontFamily: FONT[700], color: C.navy }]}>Mahlzeit</Text>
           <Row gap={6}>
             {SLOTS.map((sl) => (
               <Chip key={sl} testID={`pick-slot-${sl}`} label={SLOT_LABEL[sl]} selected={slot === sl} onPress={() => setSlot(sl)} />
@@ -112,8 +129,8 @@ export function PickerSheet({ s }: { s: Extract<SheetState, { type: 'picker' }> 
       <Field label="Suchen" placeholder="Rezept oder Zutat" value={q} onChangeText={setQ} testID="picker-search" />
       <Chip label={all ? 'Alle Rezepte' : `Nur passend für ${SLOT_LABEL[slot]}`} selected={all} onPress={() => setAll(!all)} icon="options-outline" />
       {list.length === 0 && <Text style={F.small}>Keine passenden Rezepte. Lege ein neues Rezept an oder zeige alle Rezepte.</Text>}
-      {list.map(({ r }, i) => (
-        <RecipeRow key={r.id} r={r} servings={servings} best={i < 2 && !q} onPress={() => choose(r)} testID={`pick-${r.id}`} />
+      {list.map(({ r, check }, i) => (
+        <RecipeRow key={r.id} r={r} check={check} servings={servings} best={i < 2 && !q && check.status === 'ok'} onPress={() => choose(r)} testID={`pick-${r.id}`} />
       ))}
     </Sheet>
   );
@@ -191,7 +208,8 @@ export function BatchSheet({ s }: { s: Extract<SheetState, { type: 'batch' }> })
     .sort((a, z) => Number(z.tags.includes('Meal Prep')) - Number(a.tags.includes('Meal Prep')) || a.title.localeCompare(z.title, 'de'));
   const toggleDay = (d: number) =>
     setAssign((cur) => (cur.some((a) => a.day === d && a.slot === slot) ? cur.filter((a) => !(a.day === d && a.slot === slot)) : [...cur, { day: d, slot, servings: 1 }].sort((a, z) => a.day - z.day)));
-  const late = assign.filter((a) => a.day > cookDay + 3);
+  const keep = fridgeDays(store.profile);
+  const late = assign.filter((a) => a.day > cookDay + keep);
   const n = recipe ? recipeNutrition(recipe) : undefined;
   const occupiedOther = assign.filter((a) => plan?.entries.some((e) => e.day === a.day && e.slot === a.slot && e.batchId !== existing?.id));
 
@@ -225,7 +243,7 @@ export function BatchSheet({ s }: { s: Extract<SheetState, { type: 'batch' }> })
           <Text style={F.h3}>1. Rezept wählen</Text>
           <Field label="Suchen" value={q} onChangeText={setQ} placeholder="z. B. Dal" testID="batch-search" />
           {candidates.map((r) => (
-            <RecipeRow key={r.id} r={r} servings={1} onPress={() => { setRecipeId(r.id); setTotal(r.servings); }} testID={`batch-pick-${r.id}`} />
+            <RecipeRow key={r.id} r={r} check={checkRecipe(r, store.profile.rules)} servings={1} onPress={() => { setRecipeId(r.id); setTotal(r.servings); }} testID={`batch-pick-${r.id}`} />
           ))}
         </>
       ) : (
@@ -281,7 +299,7 @@ export function BatchSheet({ s }: { s: Extract<SheetState, { type: 'batch' }> })
           {occupiedOther.length > 0 && <Notice tone="warn" text={`Ersetzt bestehende Mahlzeiten: ${occupiedOther.map((a) => `${DAY_SHORT[a.day]} ${SLOT_LABEL[a.slot]}`).join(', ')}`} />}
           {assign.some((a) => a.day <= cookDay) && <Notice tone="warn" text="Mindestens ein Tag liegt vor oder auf dem Kochtag." />}
           {late.length > 0 && (
-            <Notice tone="warn" icon="snow-outline" text="Vorgekochtes hält gekühlt meist nur 3–4 Tage. Für spätere Tage lieber einfrieren und rechtzeitig auftauen." />
+            <Notice tone="warn" icon="snow-outline" text={`Nicht tagelang im Kühlschrank lagern: Portionen später als ${keep === 1 ? 'einen Tag' : 'zwei Tage'} nach dem Kochen direkt nach dem Abkühlen einfrieren und im Kühlschrank auftauen.${keep === 1 ? ' Histaminarm: Einfrieren entfernt kein bereits gebildetes Histamin.' : ''}`} />
           )}
         </>
       )}

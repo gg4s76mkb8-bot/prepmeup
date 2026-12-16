@@ -1,19 +1,23 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo } from 'react';
-import { Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { DAY_LONG, DAY_SHORT, addDays, cookDayLabel, fmtDate, weekLabel, weekStartOf } from '../../domain/dates';
 import { recipeNutrition } from '../../domain/nutrition';
-import { dayBalance, suggestSupplement, supplementText } from '../../domain/planner';
-import { mealTargets, proteinTarget } from '../../domain/protein';
+import { dayBalance, dayHints, microGaps, planHints, suggestSupplement, supplementText, weekSummary } from '../../domain/planner';
+import { mealPrepPlan } from '../../domain/mealprep';
+import { MICROS, MICRO_LABEL } from '../../domain/references';
+import { checkRecipe } from '../../domain/rules';
+import { FoodThumb } from '../FoodThumb';
+import { energyEstimate, mealTargets, proteinTarget } from '../../domain/protein';
 import { weekShareText } from '../../domain/shareText';
 import { PlanEntry, SLOTS, SLOT_LABEL, Slot, WeekPlan } from '../../domain/types';
 import { fmtNum } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { Button, Card, Chip, IconButton, Meter, Notice, Row, SectionTitle, Segmented, Stepper, Tag } from '../components';
 import { useLayout, useViewedPlan } from '../hooks';
-import { C, F, R, S, shadow } from '../theme';
+import { C, F, R, S, shadow, FONT } from '../theme';
 import { shareText, useUi } from '../uiStore';
-import { ProfileBasics } from './ProfileScreen';
+import { BriefPreset, ProfileBasics } from './ProfileScreen';
 
 export function WeekHeader() {
   const { week, plan, kind, hasDraft, hasAccepted } = useViewedPlan();
@@ -31,6 +35,7 @@ export function WeekHeader() {
       {!store.profile.onboarded && (
         <Card testID="onboarding">
           <SectionTitle title="Willkommen bei Prepmeup" sub="Richte kurz dein tägliches Proteinziel ein – der Wochenvorschlag richtet sich danach." />
+          <BriefPreset onApplied={() => ui.showToast('Beispielprofil übernommen – 140 g Protein bei 70 kg')} />
           <ProfileBasics
             onDone={() => {
               store.setProfile({ onboarded: true });
@@ -44,8 +49,8 @@ export function WeekHeader() {
       <Row style={{ justifyContent: 'space-between' }}>
         <View style={{ gap: 2, flexShrink: 1 }}>
           <Row gap={6}>
-            <Ionicons name="sunny" size={18} color={C.pink} />
-            <Text style={[F.small, { color: C.pink, fontWeight: '800' }]}>Prepmeup · Hello Sunshine!</Text>
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: C.pink }} />
+            <Text style={F.eyebrow}>Prepmeup · Wochenplan</Text>
           </Row>
           <Text style={F.title} accessibilityRole="header">
             Deine Woche
@@ -72,16 +77,16 @@ export function WeekHeader() {
             ui.setTab('einkauf');
           }}
         />
+        <Button testID="action-print" icon="print-outline" label="Drucken" kind="soft" small a11y="Druckansicht DIN A4 öffnen" onPress={() => ui.open({ type: 'print' })} />
       </Row>
+      <RuleBadges />
       {kind === 'draft' ? (
-        <View style={[{ backgroundColor: C.sea, borderRadius: R.lg, padding: S.lg, gap: S.md, overflow: 'hidden' }, shadow]} testID="draft-banner">
-          <View pointerEvents="none" style={{ position: 'absolute', right: -34, top: -34, width: 110, height: 110, borderRadius: 55, backgroundColor: '#FFC7D7' }} />
-          <View pointerEvents="none" style={{ position: 'absolute', right: 30, bottom: -60, width: 220, height: 90, borderRadius: 45, backgroundColor: '#1F9A9C' }} />
-          <Row>
-            <Ionicons name="sunny" size={22} color={C.pinkSoft} />
-            <Text style={[F.h3, { color: C.white, flex: 1, marginRight: 64 }]}>Entwurf: automatischer Wochenvorschlag</Text>
-          </Row>
-          <Text style={[F.small, { color: '#E9FBF8' }]}>
+        <View style={[{ backgroundColor: C.navy, borderRadius: R.lg, padding: S.xl, gap: S.md, overflow: 'hidden' }, shadow]} testID="draft-banner">
+          <View pointerEvents="none" style={{ position: 'absolute', right: -40, top: -40, width: 130, height: 130, borderRadius: 65, backgroundColor: C.pink }} />
+          <View pointerEvents="none" style={{ position: 'absolute', right: 70, top: 40, width: 26, height: 26, borderRadius: 13, borderWidth: 3, borderColor: C.pink }} />
+          <Text style={[F.eyebrow, { color: '#C9D4E0' }]}>Entwurf</Text>
+          <Text style={[F.h2, { color: C.white, marginRight: 90 }]}>Dein automatischer Wochenvorschlag</Text>
+          <Text style={[F.small, { color: '#E3E9F0' }]}>
             {hasAccepted
               ? 'Dein übernommener Plan bleibt gültig, bis du diesen Entwurf übernimmst.'
               : 'Passe Mahlzeiten an, fixiere Favoriten und übernimm den Plan, wenn er passt.'}
@@ -89,7 +94,7 @@ export function WeekHeader() {
           <Row>
             <Button testID="accept-draft" icon="checkmark-circle" label="Plan übernehmen" kind="accent" small onPress={() => { store.acceptDraft(week); ui.setView('accepted'); ui.showToast('Wochenplan übernommen'); }} />
             <Button testID="propose-week" icon="refresh" label="Woche neu vorschlagen" kind="soft" small onPress={() => { store.proposeWeek(week); ui.setView('draft'); ui.showToast('Neuer Vorschlag – fixierte Mahlzeiten bleiben'); }} />
-            {hasAccepted && <Button icon="trash-outline" label="Entwurf verwerfen" kind="ghost" small style={{ borderColor: '#7FCFCB' }} onPress={() => { store.discardDraft(week); ui.setView('accepted'); }} />}
+            {hasAccepted && <Button icon="trash-outline" label="Entwurf verwerfen" kind="soft" small onPress={() => { store.discardDraft(week); ui.setView('accepted'); }} />}
           </Row>
         </View>
       ) : (
@@ -115,7 +120,46 @@ export function WeekHeader() {
           <Button testID="share-week" icon="share-outline" label="Woche teilen" kind="ghost" small onPress={() => shareText('Wochenplan', weekShareText(plan, recipes, store.profile))} />
         </Row>
       )}
+      <PlanHints />
       {!tablet && <DayStrip />}
+    </View>
+  );
+}
+
+/** Aktive Regeln als Badges – Text + Symbol */
+function RuleBadges() {
+  const rules = useStore((s) => s.profile.rules);
+  const ui = useUi();
+  const items: string[] = [];
+  if (rules.strictGluten) items.push(rules.celiac ? 'Glutenfrei · Zöliakie' : 'Glutenfrei');
+  if (rules.histamine !== 'off') items.push(rules.histamine === 'strict' ? 'Histaminarm (streng)' : 'Histaminarm');
+  if (rules.noPork) items.push('Ohne Schwein');
+  if (rules.blocked.length) items.push(`${rules.blocked.length} gesperrt`);
+  if (!items.length) return null;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`Aktive Ernährungsregeln: ${items.join(', ')}. Im Profil ändern`} onPress={() => ui.setTab('profil')} testID="rule-badges">
+      <Row gap={6}>
+        <Ionicons name="shield-checkmark" size={16} color={C.navy} />
+        {items.map((i) => (
+          <Tag key={i} label={i} tone="coast" />
+        ))}
+      </Row>
+    </Pressable>
+  );
+}
+
+/** Sichtbare Hinweise zum Plan: Ausschlüsse, leere Mahlzeiten, unerreichbare Ziele. */
+function PlanHints() {
+  const { plan, kind } = useViewedPlan();
+  const recipes = useStore((s) => s.recipes);
+  const profile = useStore((s) => s.profile);
+  const hints = useMemo(() => planHints(plan, recipes, profile, kind), [plan, recipes, profile, kind]);
+  if (!hints.length) return null;
+  return (
+    <View testID="plan-hints" style={{ gap: S.sm }}>
+      {hints.map((h) => (
+        <Notice key={h} tone="warn" icon="alert-circle-outline" text={h} />
+      ))}
     </View>
   );
 }
@@ -132,7 +176,7 @@ export function DayStrip({ vertical }: { vertical?: boolean }) {
   const setDay = useUi((s) => s.setDay);
   const balances = useMemo(() => [0, 1, 2, 3, 4, 5, 6].map((d) => dayBalance(plan, d, recipes, profile)), [plan, recipes, profile]);
   const items = balances.map((b, d) => {
-    const ok = b.nutr.protein >= b.target - 0.5;
+    const ok = b.mealCount > 0 && b.protein.status !== 'below';
     const sel = d === day;
     return (
       <Pressable
@@ -140,22 +184,23 @@ export function DayStrip({ vertical }: { vertical?: boolean }) {
         testID={`day-${d}`}
         accessibilityRole="tab"
         aria-selected={sel}
-        accessibilityLabel={`${DAY_LONG[d]}, ${b.mealCount} Mahlzeiten, Protein ${Math.round(b.nutr.protein)} von ${b.target} Gramm, ${ok ? 'Ziel erreicht' : 'Ziel nicht erreicht'}`}
+        accessibilityLabel={`${DAY_LONG[d]}, ${b.mealCount} Mahlzeiten, Protein ${Math.round(b.nutr.protein)} von ${b.target} Gramm, ${b.protein.text}`}
         onPress={() => setDay(d)}
         style={[
           vertical ? { flexDirection: 'row', alignItems: 'center', gap: S.md, padding: S.md, borderRadius: R.md } : { width: 74, padding: S.sm, borderRadius: R.md, alignItems: 'center', gap: 4 },
-          { backgroundColor: sel ? C.sea : C.card },
+          { backgroundColor: sel ? C.navy : C.card },
           !sel && { borderWidth: 1, borderColor: C.line },
+          sel && { borderBottomWidth: 4, borderBottomColor: C.pink },
         ]}
       >
         <View style={vertical ? { width: 48 } : { alignItems: 'center' }}>
           <Text style={[F.h3, { color: sel ? C.white : C.navy }]}>{DAY_SHORT[d]}</Text>
-          <Text style={[F.tiny, { color: sel ? '#D8F6F2' : C.muted }]}>{fmtDate(addDays(week, d))}</Text>
+          <Text style={[F.tiny, { color: sel ? '#D5DEE8' : C.muted }]}>{fmtDate(addDays(week, d))}</Text>
         </View>
         {vertical ? (
           <View style={{ flex: 1, gap: 4 }}>
-            <View style={{ height: 8, borderRadius: 4, backgroundColor: sel ? '#3E9BA0' : C.sandDeep, overflow: 'hidden' }}>
-              <View style={{ width: `${Math.min(100, (b.nutr.protein / Math.max(1, b.target)) * 100)}%`, height: '100%', backgroundColor: ok ? (sel ? C.white : C.sea) : C.pink }} />
+            <View style={{ height: 8, borderRadius: 4, backgroundColor: sel ? C.navySoft : C.sandDeep, overflow: 'hidden' }}>
+              <View style={{ width: `${Math.min(100, (b.nutr.protein / Math.max(1, b.target)) * 100)}%`, height: '100%', backgroundColor: ok ? (sel ? C.white : C.navy) : C.pink }} />
             </View>
             <Text style={[F.tiny, F.num, { color: sel ? C.white : C.navy }]}>
               {b.provisional ? 'ca. ' : ''}
@@ -164,11 +209,11 @@ export function DayStrip({ vertical }: { vertical?: boolean }) {
           </View>
         ) : (
           <Row gap={2} style={{ justifyContent: 'center' }}>
-            <Ionicons name={ok ? 'checkmark-circle' : 'ellipse-outline'} size={14} color={sel ? C.white : ok ? C.sea : C.pink} />
-            <Text style={[F.tiny, F.num, { color: sel ? C.white : C.navy, fontWeight: '700' }]}>{Math.round(b.nutr.protein)} g</Text>
+            <Ionicons name={ok ? 'checkmark-circle' : 'ellipse-outline'} size={14} color={sel ? C.white : ok ? C.navy : C.ink} />
+            <Text style={[F.tiny, F.num, { color: sel ? C.white : C.navy, fontFamily: FONT[700] }]}>{Math.round(b.nutr.protein)} g</Text>
           </Row>
         )}
-        {vertical && <Ionicons name={ok ? 'checkmark-circle' : 'alert-circle-outline'} size={20} color={sel ? C.white : ok ? C.sea : C.pink} accessibilityLabel={ok ? 'Ziel erreicht' : 'Ziel offen'} />}
+        {vertical && <Ionicons name={ok ? 'checkmark-circle' : 'alert-circle-outline'} size={20} color={sel ? C.white : ok ? C.navy : C.ink} accessibilityLabel={ok ? 'Ziel erreicht' : 'Ziel offen'} />}
       </Pressable>
     );
   });
@@ -194,20 +239,37 @@ export function DayDetail() {
       <Card testID="day-balance">
         <SectionTitle title={`${DAY_LONG[day]}, ${fmtDate(addDays(week, day))}`} sub={kind === 'draft' ? 'Entwurf' : 'Übernommener Plan'} />
         <Meter testID="meter-protein" label="Protein" value={b.nutr.protein} goal={b.target} unit="g" planned provisional={b.provisional} />
+        {b.mealCount > 0 && (
+          <Row gap={6} testID="protein-deviation">
+            <Ionicons name={b.protein.status === 'within' ? 'checkmark-circle' : b.protein.status === 'below' ? 'arrow-down-circle-outline' : 'arrow-up-circle-outline'} size={16} color={C.navy} />
+            <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Abweichung: {b.protein.text}</Text>
+          </Row>
+        )}
         <Row style={{ alignItems: 'flex-start' }} gap={S.lg}>
           <View style={{ flex: 1, minWidth: 140 }}>
-            <Meter label="Gemüse" value={b.nutr.veg} goal={b.vegGoal} unit="g" planned compact />
+            <Meter label="Gemüse" value={b.nutr.veg} goal={b.vegGoal} unit="g" planned compact testID="meter-veg" />
           </View>
           <View style={{ flex: 1, minWidth: 140 }}>
-            <Meter label="Obst" value={b.nutr.fruit} goal={b.fruitGoal} unit="g" planned compact />
+            <Meter label="Obst" value={b.nutr.fruit} goal={b.fruitGoal} unit="g" planned compact testID="meter-fruit" />
+          </View>
+          <View style={{ flex: 1, minWidth: 140 }}>
+            <Meter label="Ballaststoffe" value={b.nutr.fiber} goal={b.fiberGoal} unit="g" planned compact testID="meter-fiber" />
           </View>
         </Row>
-        <Text style={F.tiny}>
-          {fmtNum(b.nutr.kcal)} kcal geplant{b.estimated ? ' · enthält Schätzwerte (EL, TL, Stück)' : ''}
+        <Text style={[F.tiny, F.num]} testID="macros">
+          {fmtNum(b.nutr.kcal)} kcal{b.kcalTarget ? ` von ca. ${fmtNum(b.kcalTarget)} kcal (Schätzung)` : ''} · Fett {fmtNum(b.nutr.fat)} g · Kohlenhydrate {fmtNum(b.nutr.carbs)} g
+          {b.estimated ? ' · enthält Schätzwerte (EL, TL, Stück)' : ''}
+          {b.unknown.length && !b.provisional ? ' · einzelne Werte unbekannt (Mindestwerte)' : ''}
         </Text>
         {b.provisional && (
           <Notice tone="warn" icon="help-circle-outline" text={`Vorläufige Bilanz – es fehlen Werte: ${b.missingValues.slice(0, 4).join('; ')}${b.missingValues.length > 4 ? ' …' : ''}`} />
         )}
+        {dayHints(b)
+          .filter((h) => !h.startsWith('Nährwerte unvollständig') && !h.startsWith('Protein:'))
+          .map((h) => (
+            <Notice key={h} tone="warn" icon="alert-circle-outline" text={h} />
+          ))}
+        {b.mealCount > 0 && <MicroRow have={b.micro} gaps={microGaps(b)} />}
         {sup && (
           <Notice tone="pink" icon="add-circle-outline" text={`Noch ${fmtNum(b.missingProtein)} g Protein offen. Vorschlag: ${supplementText(sup)}.`} />
         )}
@@ -236,7 +298,7 @@ export function DayDetail() {
               ]}
             >
               <Ionicons name="add" size={18} color={C.navy} />
-              <Text style={[F.small, { color: C.navy, fontWeight: '600' }]}>{entries.length ? 'Weitere hinzufügen' : `${SLOT_LABEL[slot]} hinzufügen`}</Text>
+              <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>{entries.length ? 'Weitere hinzufügen' : `${SLOT_LABEL[slot]} hinzufügen`}</Text>
             </Pressable>
           </View>
         );
@@ -252,10 +314,12 @@ function MealCard({ entry }: { entry: PlanEntry }) {
   const r = useStore((s) => s.recipes[entry.recipeId]);
   const setServings = useStore((s) => s.setServings);
   const togglePin = useStore((s) => s.togglePin);
+  const rules = useStore((s) => s.profile.rules);
   const ui = useUi();
   if (!r) return null;
   const n = recipeNutrition(r);
   const contribution = n.perServing.protein * entry.servings;
+  const chk = checkRecipe(r, rules);
   const batch = entry.batchId ? plan?.batches.find((b) => b.id === entry.batchId) : undefined;
   return (
     <Card style={{ padding: S.md, gap: S.sm }} testID={`meal-${entry.day}-${entry.slot}`}>
@@ -265,13 +329,7 @@ function MealCard({ entry }: { entry: PlanEntry }) {
         onPress={() => ui.push({ name: 'recipe', id: r.id, servings: entry.servings })}
         style={{ flexDirection: 'row', gap: S.md, alignItems: 'center' }}
       >
-        {r.photoUri ? (
-          <Image source={{ uri: r.photoUri }} style={{ width: 56, height: 56, borderRadius: 14 }} accessibilityIgnoresInvertColors />
-        ) : (
-          <View style={{ width: 56, height: 56, borderRadius: 14, backgroundColor: C.coast, alignItems: 'center', justifyContent: 'center' }}>
-            <Ionicons name="restaurant-outline" size={24} color={C.navy} />
-          </View>
-        )}
+        <FoodThumb recipe={r} size={64} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={F.h3} numberOfLines={2} testID="meal-title">
             {r.title}
@@ -288,6 +346,7 @@ function MealCard({ entry }: { entry: PlanEntry }) {
           {batch && <Tag label={`Meal Prep · gekocht ${cookDayLabel(batch.cookDay)}`} tone="sand" />}
           {entry.pinned && <Tag label="Fixiert" tone="pink" />}
           {n.provisional && <Tag label="Werte fehlen" tone="warn" />}
+          {chk.status !== 'ok' && <Tag label={chk.status === 'blocked' ? '⚠ passt nicht zum Profil' : '⚠ bitte prüfen'} tone="warn" />}
         </Row>
         <Row gap={4}>
           <Stepper testID={`servings-${entry.day}-${entry.slot}`} label="Portionen" value={entry.servings} step={0.5} min={0.5} onChange={(v) => setServings(week, kind, entry.id, v)} />
@@ -296,7 +355,7 @@ function MealCard({ entry }: { entry: PlanEntry }) {
             icon={entry.pinned ? 'lock-closed' : 'lock-open-outline'}
             label={entry.pinned ? 'Fixierung lösen' : 'Mahlzeit fixieren'}
             onPress={() => togglePin(week, kind, entry.id)}
-            color={entry.pinned ? C.pink : C.navy}
+            color={entry.pinned ? C.pinkDeep : C.navy}
           />
           <IconButton testID={`more-${entry.day}-${entry.slot}`} icon="ellipsis-horizontal" label="Weitere Aktionen: tauschen, verschieben, kopieren, entfernen" onPress={() => ui.open({ type: 'entry', entryId: entry.id })} />
         </Row>
@@ -305,42 +364,107 @@ function MealCard({ entry }: { entry: PlanEntry }) {
   );
 }
 
+function MicroRow({ have, gaps }: { have: string[]; gaps: { key: string; label: string; sources: string }[] }) {
+  const [open, setOpen] = React.useState(false);
+  const covered = MICROS.filter((m) => have.includes(m));
+  return (
+    <View style={{ gap: 6 }} testID="micro-row">
+      <Text style={[F.small, { color: C.navy, fontFamily: FONT[700] }]}>Mikronährstoff-Quellen heute</Text>
+      <Row gap={6}>
+        {covered.map((m) => (
+          <Tag key={m} label={`✓ ${MICRO_LABEL[m]}`} tone="coast" />
+        ))}
+        {gaps.length > 0 && (
+          <Pressable accessibilityRole="button" aria-expanded={open} onPress={() => setOpen(!open)} style={{ minHeight: 32, justifyContent: 'center' }}>
+            <Text style={[F.tiny, { color: C.navy, textDecorationLine: 'underline' }]}>
+              {open ? 'Weniger' : `${gaps.length} ohne eingeplante Quelle`}
+            </Text>
+          </Pressable>
+        )}
+      </Row>
+      {open &&
+        gaps.map((g) => (
+          <Text key={g.key} style={F.tiny}>
+            ○ {g.label}: z. B. {g.sources}
+          </Text>
+        ))}
+    </View>
+  );
+}
+
 function MealPrepSection() {
   const { plan } = useViewedPlan();
   const recipes = useStore((s) => s.recipes);
+  const profile = useStore((s) => s.profile);
   const ui = useUi();
+  const [showSafety, setShowSafety] = React.useState(false);
+  const mp = useMemo(() => mealPrepPlan(plan, recipes, profile), [plan, recipes, profile]);
   return (
     <Card testID="mealprep">
       <SectionTitle
         title="Meal Prep"
-        sub="Einmal kochen, an mehreren Tagen essen"
+        sub="Einmal kochen, beschriftet lagern, sicher genießen"
         right={<Button testID="plan-batch" icon="flame-outline" label="Charge planen" kind="soft" small onPress={() => ui.open({ type: 'batch' })} />}
       />
       {(plan?.batches ?? []).length === 0 && <Text style={F.small}>Noch keine Charge geplant.</Text>}
-      {plan?.batches.map((b) => {
-        const r = recipes[b.recipeId];
-        if (!r) return null;
-        const eaters = plan.entries.filter((e) => e.batchId === b.id).sort((a, z) => a.day - z.day);
-        const assigned = eaters.reduce((s, e) => s + e.servings, 0);
-        const free = b.totalServings - assigned;
-        return (
-          <Pressable key={b.id} accessibilityRole="button" accessibilityLabel={`Charge ${r.title} bearbeiten`} onPress={() => ui.open({ type: 'batch', batchId: b.id })} style={{ flexDirection: 'row', gap: S.md, alignItems: 'center', paddingVertical: 6 }}>
-            <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: C.pinkSoft, alignItems: 'center', justifyContent: 'center' }}>
-              <Ionicons name="flame" size={20} color={C.pink} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={F.h3} numberOfLines={1}>
-                {r.title}
-              </Text>
-              <Text style={F.small}>
-                {cookDayLabel(b.cookDay)}: {fmtNum(b.totalServings, 1)} Portionen kochen → {eaters.map((e) => `${DAY_SHORT[e.day]} ${SLOT_LABEL[e.slot]}`).join(', ')}
-                {free > 0.01 ? ` · ${fmtNum(free, 1)} übrig (z. B. einfrieren)` : ''}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={C.muted} />
-          </Pressable>
-        );
-      })}
+      {mp.sessions.map((sess) => (
+        <View key={sess.cookDay} style={{ gap: S.sm }} testID={`prep-session-${sess.cookDay}`}>
+          <Row gap={6}>
+            <Ionicons name="time-outline" size={16} color={C.navy} />
+            <Text style={[F.small, { color: C.navy, fontFamily: FONT[700] }]}>
+              {sess.title} · {sess.minutesText}
+            </Text>
+          </Row>
+          {sess.tasks.map((t) => {
+            const b = plan!.batches.find((x) => x.id === t.batchId)!;
+            const assigned = t.labels.reduce((a, l) => a + l.servings, 0);
+            const free = t.totalServings - assigned;
+            return (
+              <Pressable key={t.batchId} accessibilityRole="button" accessibilityLabel={`Charge ${t.recipe.title} bearbeiten`} onPress={() => ui.open({ type: 'batch', batchId: b.id })} style={{ flexDirection: 'row', gap: S.md, alignItems: 'flex-start', paddingVertical: 6 }}>
+                <FoodThumb recipe={t.recipe} size={52} />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={F.h3} numberOfLines={1}>
+                    {t.recipe.title}
+                  </Text>
+                  <Text style={F.small}>
+                    {cookDayLabel(b.cookDay)}: {fmtNum(t.totalServings, 1)} Portionen kochen
+                    {free > 0.01 ? ` · ${fmtNum(free, 1)} übrig (einfrieren)` : ''}
+                  </Text>
+                  {t.labels.map((l) => (
+                    <Row key={l.text} gap={6}>
+                      <Ionicons name={l.storage === 'Tiefkühler' ? 'snow-outline' : 'thermometer-outline'} size={14} color={C.navy} />
+                      <Text style={[F.tiny, { flex: 1 }]}>
+                        {l.text} – {l.storage}: {l.hint}
+                      </Text>
+                    </Row>
+                  ))}
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={C.muted} />
+              </Pressable>
+            );
+          })}
+        </View>
+      ))}
+      {mp.fresh.length > 0 && (
+        <Text style={F.tiny}>
+          Frisch zubereiten: {mp.fresh.map((f) => `${DAY_SHORT[f.day]} ${f.recipe.title}`).join(' · ')}
+        </Text>
+      )}
+      <Pressable accessibilityRole="button" aria-expanded={showSafety} onPress={() => setShowSafety(!showSafety)} testID="safety-toggle" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 }}>
+        <Ionicons name="shield-checkmark-outline" size={18} color={C.navy} />
+        <Text style={[F.small, { color: C.navy, fontFamily: FONT[700], flex: 1 }]}>Lebensmittelsicherheit & Lagerung</Text>
+        <Ionicons name={showSafety ? 'chevron-up' : 'chevron-down'} size={18} color={C.navy} />
+      </Pressable>
+      {showSafety && (
+        <View style={{ gap: 4 }} testID="safety-rules">
+          {mp.safety.map((x) => (
+            <Text key={x} style={F.small}>
+              • {x}
+            </Text>
+          ))}
+          {mp.histamineNote && <Notice tone="warn" icon="medkit-outline" text={mp.histamineNote} />}
+        </View>
+      )}
     </Card>
   );
 }
@@ -349,18 +473,25 @@ function WeekTotals() {
   const { plan } = useViewedPlan();
   const recipes = useStore((s) => s.recipes);
   const profile = useStore((s) => s.profile);
-  const bs = [0, 1, 2, 3, 4, 5, 6].map((d) => dayBalance(plan, d, recipes, profile));
-  const reached = bs.filter((b) => b.nutr.protein >= b.target - 0.5).length;
-  const veg = bs.reduce((s, b) => s + b.nutr.veg, 0);
-  const fruit = bs.reduce((s, b) => s + b.nutr.fruit, 0);
+  const sum = useMemo(() => weekSummary(plan, recipes, profile), [plan, recipes, profile]);
+  const energy = energyEstimate(profile);
+  const n = Math.max(1, sum.plannedDays);
   return (
     <Card testID="week-totals">
-      <SectionTitle title="Wochenübersicht" />
+      <SectionTitle title="Wochenwerte" sub={`Durchschnitt über ${sum.plannedDays} geplante Tage · Toleranz ±${profile.proteinTolerance} g`} />
       <Row gap={S.lg} style={{ alignItems: 'flex-start' }}>
-        <Stat big={`${reached}/7`} label="Tage mit erreichtem Proteinziel" />
-        <Stat big={`${fmtNum(veg / 1000, 1)} kg`} label={`Gemüse geplant (Ziel ${fmtNum((profile.vegGoalG * 7) / 1000, 1)} kg)`} />
-        <Stat big={`${fmtNum(fruit / 1000, 1)} kg`} label={`Obst geplant (Ziel ${fmtNum((profile.fruitGoalG * 7) / 1000, 2)} kg)`} />
+        <Stat big={`${fmtNum(sum.avg.protein)} g`} label={`Protein/Tag – ${sum.protein.text}`} />
+        <Stat big={`${sum.daysProteinOk}/${n}`} label="Tage im Proteinziel" />
+        <Stat big={`${fmtNum(sum.avg.veg)} g`} label={`Gemüse/Tag (Ziel ${fmtNum(profile.vegGoalG)} g) · ${sum.daysVegOk}/${n} Tage`} />
       </Row>
+      <Row gap={S.lg} style={{ alignItems: 'flex-start' }}>
+        <Stat big={`${fmtNum(sum.avg.fruit)} g`} label={`Obst/Tag (Ziel ${fmtNum(profile.fruitGoalG)} g)`} />
+        <Stat big={`${fmtNum(sum.avg.fiber)} g`} label={`Ballaststoffe/Tag (ca. ${fmtNum(profile.fiberGoalG)} g)`} />
+        <Stat big={`${fmtNum(sum.avg.kcal)}`} label={`kcal/Tag${energy ? ` (Schätzung ${fmtNum(energy.target)})` : ''}`} />
+      </Row>
+      <Text style={F.tiny}>
+        Mikronährstoff-Quellen eingeplant: {MICROS.map((m) => `${MICRO_LABEL[m]} ${sum.microDays[m]}/${n}`).join(' · ')}
+      </Text>
     </Card>
   );
 }
@@ -368,7 +499,7 @@ function WeekTotals() {
 function Stat({ big, label }: { big: string; label: string }) {
   return (
     <View style={{ flex: 1, minWidth: 120, gap: 2 }}>
-      <Text style={[F.title, F.num, { fontSize: 28 }]}>{big}</Text>
+      <Text style={[F.title, F.num, { fontSize: 26, lineHeight: 32 }]}>{big}</Text>
       <Text style={F.small}>{label}</Text>
     </View>
   );

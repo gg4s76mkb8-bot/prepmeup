@@ -1,57 +1,99 @@
-import { FOOD_BY_ID } from './foods';
+import { FOOD_BY_ID, Micro } from './foods';
 import { gramsOf } from './units';
 import { Ingredient, Recipe } from './types';
 
+/**
+ * Nährwerte. Berechnung je Zutat: Menge in g ÷ 100 × Nährwert je 100 g.
+ * Rezept: Summe über alle Zutaten, geteilt durch die Portionen.
+ * Gemüse und Obst werden separat in essbaren Gramm gezählt.
+ */
 export interface Nutr {
   protein: number;
   kcal: number;
-  veg: number; // g Gemüse inkl. Hülsenfrüchte
-  fruit: number; // g Obst
+  fat: number;
+  carbs: number;
+  fiber: number;
+  /** g anrechenbares Gemüse (inkl. Hülsenfrüchte; ohne Kartoffeln, Obst, Getreide) */
+  veg: number;
+  /** g Obst */
+  fruit: number;
 }
-export const ZERO: Nutr = { protein: 0, kcal: 0, veg: 0, fruit: 0 };
+export type NutrKey = keyof Nutr;
+export const NUTR_KEYS: NutrKey[] = ['protein', 'kcal', 'fat', 'carbs', 'fiber', 'veg', 'fruit'];
+export const ZERO: Nutr = { protein: 0, kcal: 0, fat: 0, carbs: 0, fiber: 0, veg: 0, fruit: 0 };
 export const add = (a: Nutr, b: Nutr): Nutr => ({
   protein: a.protein + b.protein,
   kcal: a.kcal + b.kcal,
+  fat: a.fat + b.fat,
+  carbs: a.carbs + b.carbs,
+  fiber: a.fiber + b.fiber,
   veg: a.veg + b.veg,
   fruit: a.fruit + b.fruit,
 });
 export const scale = (a: Nutr, k: number): Nutr => ({
   protein: a.protein * k,
   kcal: a.kcal * k,
+  fat: a.fat * k,
+  carbs: a.carbs * k,
+  fiber: a.fiber * k,
   veg: a.veg * k,
   fruit: a.fruit * k,
 });
 
+export type MissingReason = 'Menge fehlt' | 'Nährwert fehlt' | 'Gewicht pro Stück fehlt' | 'Dichte fehlt';
+
 export interface IngredientNutr {
   nutr: Nutr;
   grams?: number;
-  missing?: 'Menge fehlt' | 'Nährwert fehlt' | 'Gewicht pro Stück fehlt';
+  missing?: MissingReason;
+  /** Nährwerte, die für diese Zutat unbekannt sind (nicht 0!) */
+  unknown: NutrKey[];
   estimated: boolean;
   corrected: boolean;
+  micro: Micro[];
 }
+
+/** Zählt eine Zutat als Gemüse? Kartoffeln, Obst und Getreide nicht. */
+export const countsAsVeg = (foodId?: string) => {
+  const k = foodId ? FOOD_BY_ID[foodId]?.kind : undefined;
+  return k === 'veg' || k === 'legume';
+};
 
 export function ingredientNutrition(ing: Ingredient): IngredientNutr {
   const food = ing.foodId ? FOOD_BY_ID[ing.foodId] : undefined;
   const protein100 = ing.proteinPer100 ?? food?.protein;
   const kcal100 = ing.kcalPer100 ?? food?.kcal;
   const corrected = ing.proteinPer100 !== undefined || ing.kcalPer100 !== undefined;
-  if (ing.amount === undefined) return { nutr: ZERO, missing: 'Menge fehlt', estimated: false, corrected };
+  const micro = food?.micro ?? [];
+  const all: NutrKey[] = [...NUTR_KEYS];
+  if (ing.amount === undefined) return { nutr: ZERO, missing: 'Menge fehlt', unknown: all, estimated: false, corrected, micro };
   const g = gramsOf(ing.amount, ing.unit, food);
-  if (g.grams === undefined)
-    return { nutr: ZERO, missing: food ? 'Gewicht pro Stück fehlt' : 'Nährwert fehlt', estimated: g.estimated, corrected };
-  if (protein100 === undefined) return { nutr: ZERO, grams: g.grams, missing: 'Nährwert fehlt', estimated: g.estimated, corrected };
+  if (g.grams === undefined) {
+    const missing: MissingReason = !food ? 'Nährwert fehlt' : g.noDensity ? 'Dichte fehlt' : 'Gewicht pro Stück fehlt';
+    return { nutr: ZERO, missing, unknown: all, estimated: g.estimated, corrected, micro };
+  }
+  if (protein100 === undefined)
+    return { nutr: ZERO, grams: g.grams, missing: 'Nährwert fehlt', unknown: all, estimated: g.estimated, corrected, micro };
   const k = g.grams / 100;
   const kind = food?.kind;
+  const unknown: NutrKey[] = [];
+  if (kcal100 === undefined) unknown.push('kcal');
+  if (!food) unknown.push('fat', 'carbs', 'fiber', 'veg', 'fruit');
   return {
     nutr: {
       protein: protein100 * k,
       kcal: (kcal100 ?? 0) * k,
+      fat: (food?.fat ?? 0) * k,
+      carbs: (food?.carbs ?? 0) * k,
+      fiber: (food?.fiber ?? 0) * k,
       veg: kind === 'veg' || kind === 'legume' ? g.grams : 0,
       fruit: kind === 'fruit' ? g.grams : 0,
     },
     grams: g.grams,
+    unknown,
     estimated: g.estimated,
     corrected,
+    micro,
   };
 }
 
@@ -60,44 +102,60 @@ export interface RecipeNutr {
   perServing: Nutr;
   /** Zutaten ohne berechenbare Werte */
   missing: { name: string; reason: string }[];
+  /** Nährwerte, die mindestens eine Zutat nicht liefert – Summe ist dann ein Mindestwert */
+  unknown: NutrKey[];
   /** Mindestens ein Wert beruht auf einer Schätzung (EL/TL/Stück) */
   estimated: boolean;
   /** Proteinwert pro Portion wurde manuell gesetzt */
   manualProtein: boolean;
   /** Bilanz vorläufig, weil Werte fehlen */
   provisional: boolean;
+  micro: Micro[];
 }
 
 /**
- * Proteingehalt: Summe der Proteinwerte aller Zutaten ÷ Anzahl der Rezeptportionen.
+ * Summe der Nährwerte aller Zutaten ÷ Anzahl der Rezeptportionen.
  * Manuelle Angaben pro Portion haben Vorrang.
  */
 export function recipeNutrition(recipe: Recipe): RecipeNutr {
   let total = ZERO;
   let estimated = false;
   const missing: { name: string; reason: string }[] = [];
+  const unknown = new Set<NutrKey>();
+  const micro = new Set<Micro>();
   for (const ing of recipe.ingredients) {
     const r = ingredientNutrition(ing);
     total = add(total, r.nutr);
     if (r.estimated) estimated = true;
     if (r.missing) missing.push({ name: ing.name, reason: r.missing });
+    for (const u of r.unknown) unknown.add(u);
+    for (const m of r.micro) micro.add(m);
   }
   const servings = Math.max(1, recipe.servings || 1);
   const perServing = scale(total, 1 / servings);
   const m = recipe.manualPerServing;
   const manualProtein = m?.protein !== undefined;
-  if (m?.protein !== undefined) perServing.protein = m.protein;
-  if (m?.kcal !== undefined) perServing.kcal = m.kcal;
+  if (m?.protein !== undefined) {
+    perServing.protein = m.protein;
+    unknown.delete('protein');
+  }
+  if (m?.kcal !== undefined) {
+    perServing.kcal = m.kcal;
+    unknown.delete('kcal');
+  }
   if (manualProtein || m?.kcal !== undefined) {
     total = { ...total, protein: perServing.protein * servings, kcal: perServing.kcal * servings };
   }
+  if (recipe.ingredients.length === 0) NUTR_KEYS.forEach((k) => k !== 'protein' && k !== 'kcal' && unknown.add(k));
   return {
     total,
     perServing,
     missing,
+    unknown: NUTR_KEYS.filter((k) => unknown.has(k)),
     estimated,
     manualProtein,
     provisional: !manualProtein && (missing.length > 0 || recipe.ingredients.length === 0),
+    micro: [...micro],
   };
 }
 
@@ -106,3 +164,20 @@ export function scaleIngredients(recipe: Recipe, servings: number): Ingredient[]
   const k = servings / Math.max(1, recipe.servings);
   return recipe.ingredients.map((i) => ({ ...i, amount: i.amount === undefined ? undefined : i.amount * k }));
 }
+
+/** Nährwerte einer Zutatenliste mit beliebiger Portionszahl (z. B. nach Skalierung). */
+export function nutritionFor(recipe: Recipe, servings: number): { total: Nutr; perServing: Nutr } {
+  const scaled = { ...recipe, ingredients: scaleIngredients(recipe, servings), servings };
+  const n = recipeNutrition(scaled);
+  return { total: n.total, perServing: n.perServing };
+}
+
+export const NUTR_LABEL: Record<NutrKey, string> = {
+  protein: 'Protein',
+  kcal: 'Energie',
+  fat: 'Fett',
+  carbs: 'Kohlenhydrate',
+  fiber: 'Ballaststoffe',
+  veg: 'Gemüse',
+  fruit: 'Obst',
+};

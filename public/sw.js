@@ -1,5 +1,5 @@
 // Prepmeup – einfacher Offline-Cache: einmal geladene Dateien bleiben verfügbar.
-const CACHE = 'prepmeup-v1';
+const CACHE = 'prepmeup-v2';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './manifest.json', './icon-192.png'])).then(() => self.skipWaiting()));
 });

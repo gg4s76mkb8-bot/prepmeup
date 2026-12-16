@@ -23,6 +23,8 @@ export interface Ingredient {
   /** Manuelle Korrektur: kcal je 100 g */
   kcalPer100?: number;
   note?: string;
+  /** Nutzer hat bestätigt: Produkt ist als „glutenfrei“ gekennzeichnet (z. B. Hafer, Brühe) */
+  glutenFreeConfirmed?: boolean;
 }
 
 export interface Recipe {
@@ -40,6 +42,8 @@ export interface Recipe {
   /** Manuelle Nährwerte pro Portion – überschreiben die Berechnung */
   manualPerServing?: { protein?: number; kcal?: number };
   sourceUrl?: string;
+  /** Lagerhinweis (Kühlschrank, Einfrieren, Haltbarkeit) */
+  storage?: string;
   /** Rezeptidee aus reinem Link – Zutaten/Schritte noch nicht ergänzt */
   isIdea?: boolean;
   /** Welche Felder aus der Quelle übernommen wurden */
@@ -88,22 +92,57 @@ export interface WeekState {
 }
 
 export type Sex = 'female' | 'male';
-export type Condition = 'none' | 'pregnant2' | 'pregnant3' | 'lactating';
+/** Besondere Situationen: keine automatische Standardempfehlung */
+export type Condition = 'none' | 'pregnant' | 'lactating' | 'kidney' | 'other';
+
+/** Persönliche Verträglichkeit einer Zutat */
+export type Tolerance = 'ok' | 'unclear' | 'no';
+export type HistamineMode = 'off' | 'mark' | 'strict';
+
+export interface DietRules {
+  /** Glutenfrei als verbindlicher Filter: Unbekanntes/Ungeprüftes wird nicht freigegeben */
+  strictGluten: boolean;
+  /** Zöliakie: Hinweise zur Kreuzkontamination */
+  celiac: boolean;
+  /** off = ignorieren · mark = Unverträgliches ausschließen, Unklares kennzeichnen · strict = Unklares nicht automatisch einplanen */
+  histamine: HistamineMode;
+  noPork: boolean;
+  /** Fisch nur bei bekannter Verträglichkeit (über Verträglichkeitsliste) */
+  preferPlantDairy: boolean;
+  lowSugar: boolean;
+  /** Verträglichkeit je Zutat (foodId oder „name:…“) */
+  tolerances: Record<string, Tolerance>;
+  /** individuell gesperrte Zutaten */
+  blocked: { key: string; name: string }[];
+}
 
 export interface Profile {
   name?: string;
   sex: Sex;
   age: number;
   weightKg: number;
+  heightCm?: number;
   condition: Condition;
+  /** gewählter Proteinfaktor in g je kg Körpergewicht */
+  proteinFactor: number;
   /** Aktive manuelle Einstellung (g/Tag) – bleibt bei Profiländerungen erhalten */
   manualProteinTarget?: number;
+  /** Toleranz für die Proteinprüfung in g pro Tag (±) */
+  proteinTolerance: number;
+  /** Aktivitätsfaktor (PAL) für die optionale Energieschätzung */
+  activity: number;
+  /** manuell angepasster Energiebedarf (kcal/Tag) */
+  manualKcal?: number;
   vegGoalG: number;
   fruitGoalG: number;
-  /** Anteile des Tagesziels je Mahlzeit (Summe 1) */
+  fiberGoalG: number;
+  /** Personen, für die eingekauft und gekocht wird */
+  people: number;
+  /** Gewichtung des Tagesziels je Mahlzeit (wird normiert) */
   mealShares: Record<Slot, number>;
-  /** Ernährungsfilter für den automatischen Plan (Tag-Namen) */
+  /** Tag-Filter für den automatischen Plan (z. B. Vegan) */
   dietFilters: string[];
+  rules: DietRules;
   onboarded: boolean;
 }
 

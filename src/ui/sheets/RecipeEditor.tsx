@@ -6,12 +6,13 @@ import { uid } from '../../domain/dates';
 import { FOODS, FOOD_BY_ID, matchFood, normalizeName } from '../../domain/foods';
 import { RecipeDraft } from '../../domain/instagram';
 import { recipeNutrition } from '../../domain/nutrition';
+import { GLUTEN_NOTE, STATUS_LABEL, allergenText, checkIngredient, checkRecipe, glutenOf, rulesOf } from '../../domain/rules';
 import { CATEGORIES } from '../../domain/seed';
 import { Ingredient, Recipe, SLOTS, SLOT_LABEL, Slot, UNITS, Unit } from '../../domain/types';
 import { fmtNum } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { Button, Chip, Field, IconButton, Notice, Row, Sheet, Stepper, Tag } from '../components';
-import { C, F, R, S } from '../theme';
+import { C, F, R, S, FONT } from '../theme';
 import { SheetState, useUi } from '../uiStore';
 
 interface EditIng {
@@ -24,6 +25,7 @@ interface EditIng {
   protein: string;
   kcal: string;
   issues: string[];
+  gfConfirmed?: boolean;
 }
 
 const toNum = (s: string): number | undefined => {
@@ -54,7 +56,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   const draft: RecipeDraft | undefined = s.draft;
 
   const [title, setTitle] = useState(existing?.title ?? draft?.title ?? '');
-  const [photoUri, setPhotoUri] = useState(existing?.photoUri);
+  const [photoUri, setPhotoUri] = useState(existing?.photoUri ?? draft?.photoUri);
   const [servings, setServings] = useState<number | undefined>(existing && !existing.isIdea ? existing.servings : draft?.servings ?? (draft || existing?.isIdea ? undefined : 2));
   const [minutes, setMinutes] = useState(numStr(existing?.minutes ?? draft?.minutes));
   const [category, setCategory] = useState(existing?.category ?? 'Sonstiges');
@@ -77,6 +79,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       protein: numStr(i.proteinPer100),
       kcal: numStr(i.kcalPer100),
       issues: i.issues ?? [],
+      gfConfirmed: i.glutenFreeConfirmed,
     })),
   );
   const [tried, setTried] = useState(false);
@@ -105,6 +108,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
         foodId: i.foodId,
         proteinPer100: toNum(i.protein),
         kcalPer100: toNum(i.kcal),
+        glutenFreeConfirmed: i.gfConfirmed || undefined,
       }));
     const mp = toNum(manualP);
     const mk = toNum(manualK);
@@ -124,12 +128,15 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       manualPerServing: mp !== undefined || mk !== undefined ? { protein: mp, kcal: mk } : undefined,
       sourceUrl: sourceUrl.trim() || undefined,
       isIdea: ingredients.length === 0 && cleanSteps.length === 0 ? true : undefined,
+      storage: existing?.storage,
       importInfo: existing?.importInfo ?? (draft ? { from: 'instagram', taken: draft.taken, missing: draft.missing } : undefined),
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
   }, [ings, manualP, manualK, steps, existing, title, photoUri, servings, minutes, category, mealTypes, tags, sourceUrl, draft]);
   const n = recipeNutrition(recipe);
+  const rules = rulesOf(store.profile);
+  const check = checkRecipe(recipe, rules);
 
   const problems: string[] = [];
   if (!title.trim()) problems.push('Titel fehlt');
@@ -168,7 +175,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
     >
       {draft && (
         <Notice icon="logo-instagram" text={`Übernommen: ${draft.taken.join(', ') || 'nichts'}.`}>
-          {draft.missing.length > 0 && <Text style={[F.small, { color: C.navy, fontWeight: '700' }]}>Fehlt oder unklar: {draft.missing.join(', ')}. Markierte Felder bitte prüfen – Prepmeup ergänzt keine Mengen selbst.</Text>}
+          {draft.missing.length > 0 && <Text style={[F.small, { color: C.navy, fontFamily: FONT[700] }]}>Fehlt oder unklar: {draft.missing.join(', ')}. Markierte Felder bitte prüfen – Prepmeup ergänzt keine Mengen selbst.</Text>}
         </Notice>
       )}
       {tried && problems.length > 0 && <Notice tone="pink" icon="alert-circle-outline" text={problems.join(' · ')} />}
@@ -180,7 +187,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       </Row>
       <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }} gap={S.lg}>
         <View style={{ gap: 6 }}>
-          <Text style={[F.small, { color: C.navy, fontWeight: '600' }]}>Portionen (Rezeptmenge)</Text>
+          <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Portionen (Rezeptmenge)</Text>
           {servings === undefined ? (
             <Row>
               <Tag label="Nicht angegeben" tone="warn" />
@@ -193,7 +200,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
         <Field label="Zeitaufwand (Min.)" value={minutes} onChangeText={setMinutes} keyboardType="number-pad" style={{ width: 160 }} testID="editor-minutes" />
       </Row>
       <View style={{ gap: 6 }}>
-        <Text style={[F.small, { color: C.navy, fontWeight: '600' }]}>Passt zu (für den Wochenplan)</Text>
+        <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Passt zu (für den Wochenplan)</Text>
         <Row gap={6}>
           {SLOTS.map((sl) => (
             <Chip key={sl} testID={`editor-meal-${sl}`} label={SLOT_LABEL[sl]} selected={mealTypes.includes(sl)} onPress={() => setMealTypes(toggle(mealTypes, sl))} />
@@ -201,7 +208,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
         </Row>
       </View>
       <View style={{ gap: 6 }}>
-        <Text style={[F.small, { color: C.navy, fontWeight: '600' }]}>Kategorie</Text>
+        <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Kategorie</Text>
         <Row gap={6}>
           {CATEGORIES.map((c) => (
             <Chip key={c} label={c} selected={category === c} onPress={() => setCategory(c)} />
@@ -209,7 +216,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
         </Row>
       </View>
       <View style={{ gap: 6 }}>
-        <Text style={[F.small, { color: C.navy, fontWeight: '600' }]}>Merkmale</Text>
+        <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Merkmale</Text>
         <Row gap={6}>
           {[...new Set([...store.tags, ...tags])].map((t) => (
             <Chip key={t} testID={`editor-tag-${t}`} label={t} selected={tags.includes(t)} onPress={() => setTags(toggle(tags, t))} />
@@ -220,7 +227,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
             value={newTag}
             onChangeText={setNewTag}
             placeholder="Neues Merkmal"
-            placeholderTextColor="#7A8A99"
+            placeholderTextColor={C.placeholder}
             accessibilityLabel="Neues Merkmal"
             style={{ flex: 1, minHeight: 44, borderRadius: R.md, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 12, fontSize: 16, color: C.navy }}
           />
@@ -237,14 +244,14 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
           const food = i.foodId ? FOOD_BY_ID[i.foodId] : undefined;
           const flagged = i.name.trim() && (toNum(i.amount) === undefined || i.issues.length > 0);
           return (
-            <View key={i.id} testID={`ing-${idx}`} style={{ backgroundColor: C.card, borderRadius: R.md, padding: S.sm, gap: S.sm, borderWidth: 1.5, borderColor: flagged ? '#E3B341' : C.line }}>
+            <View key={i.id} testID={`ing-${idx}`} style={{ backgroundColor: C.card, borderRadius: R.md, padding: S.sm, gap: S.sm, borderWidth: 1.5, borderColor: flagged ? C.pink : C.line }}>
               <Row gap={6}>
                 <TextInput
                   testID={`ing-amount-${idx}`}
                   value={i.amount}
                   onChangeText={(v) => update(i.id, { amount: v })}
                   placeholder="Menge"
-                  placeholderTextColor={flagged ? C.warnInk : '#7A8A99'}
+                  placeholderTextColor={flagged ? C.warnInk : C.placeholder}
                   keyboardType="decimal-pad"
                   accessibilityLabel={`Menge für ${i.name || 'Zutat'}`}
                   style={[inputSm, { width: 78 }, toNum(i.amount) === undefined && { backgroundColor: C.warnBg }]}
@@ -255,7 +262,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
                   onPress={() => setOpen(open === i.id + ':unit' ? null : i.id + ':unit')}
                   style={[inputSm, { width: 72, justifyContent: 'center', alignItems: 'center', flexDirection: 'row', gap: 2 }]}
                 >
-                  <Text style={[F.body, { fontWeight: '700' }]}>{i.unit}</Text>
+                  <Text style={[F.body, { fontFamily: FONT[700] }]}>{i.unit}</Text>
                   <Ionicons name="chevron-down" size={14} color={C.navy} />
                 </Pressable>
                 <TextInput
@@ -263,7 +270,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
                   value={i.name}
                   onChangeText={(v) => update(i.id, { name: v })}
                   placeholder="Zutat"
-                  placeholderTextColor="#7A8A99"
+                  placeholderTextColor={C.placeholder}
                   accessibilityLabel="Zutat"
                   style={[inputSm, { flex: 1, minWidth: 120 }]}
                 />
@@ -281,6 +288,34 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
                 {food ? `Nährwerte: ${food.name} · ${fmtNum(toNum(i.protein) ?? food.protein, 1)} g Protein/100 g${toNum(i.protein) !== undefined ? ' (korrigiert)' : ''}` : toNum(i.protein) !== undefined ? `Eigene Werte: ${i.protein} g Protein/100 g` : 'Keine Nährwerte zugeordnet'}
                 {i.issues.length ? ` · ${i.issues.join(' · ')}` : ''}
               </Text>
+              {(() => {
+                if (!i.name.trim()) return null;
+                const asIng = recipe.ingredients.find((x) => x.id === i.id);
+                if (!asIng) return null;
+                const iss = checkIngredient(asIng, rules);
+                const gl = glutenOf({ ...asIng, glutenFreeConfirmed: undefined });
+                return (
+                  <>
+                    {iss.map((x, k) => (
+                      <Row key={k} gap={6} style={{ alignItems: 'flex-start' }}>
+                        <Ionicons name={x.level === 'block' ? 'close-circle' : x.level === 'review' ? 'alert-circle' : 'information-circle'} size={16} color={C.navy} />
+                        <Text style={[F.tiny, { flex: 1, color: C.ink, fontFamily: x.level === 'block' ? FONT[700] : FONT[400] }]} testID={`ing-rule-${idx}-${k}`}>
+                          {x.level === 'block' ? 'Ausgeschlossen – ' : x.level === 'review' ? 'Prüfen – ' : ''}
+                          {x.text}
+                        </Text>
+                      </Row>
+                    ))}
+                    {rules.strictGluten && gl === 'check' && (
+                      <Chip
+                        testID={`ing-gf-${idx}`}
+                        label={i.gfConfirmed ? 'Glutenfrei-Kennzeichnung bestätigt' : 'Packung ist als „glutenfrei“ gekennzeichnet'}
+                        selected={!!i.gfConfirmed}
+                        onPress={() => update(i.id, { gfConfirmed: !i.gfConfirmed })}
+                      />
+                    )}
+                  </>
+                );
+              })()}
               {open === i.id && <FoodAssign ing={i} onChange={(p) => update(i.id, p)} />}
             </View>
           );
@@ -306,6 +341,24 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
         ))}
         <Button icon="add" label="Schritt hinzufügen" kind="soft" onPress={() => setSteps([...steps, ''])} />
       </View>
+
+      {recipe.ingredients.length > 0 && (
+        <View testID="editor-check" style={{ gap: S.xs, backgroundColor: C.card, borderRadius: R.md, padding: S.md, borderLeftWidth: 4, borderLeftColor: check.status === 'ok' ? C.navy : C.pink }}>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Text style={F.h3}>Prüfung nach deinen Regeln</Text>
+            <View testID="editor-check-status"><Tag label={STATUS_LABEL[check.status]} tone={check.status === 'ok' ? 'coast' : 'warn'} /></View>
+          </Row>
+          <Text style={[F.small, { color: C.muted }]}>
+            {check.status === 'ok'
+              ? 'Alle Zutaten erfüllen deine Ernährungsregeln – das Rezept kann automatisch eingeplant werden.'
+              : check.status === 'review'
+                ? `${check.issues.filter((x) => x.level === 'review').length} Punkt(e) offen – wird erst nach Prüfung automatisch eingeplant. Austauschzutaten werden sofort neu geprüft.`
+                : 'Enthält ausgeschlossene Zutaten – wird nicht eingeplant. Ersetze die markierten Zutaten, die Prüfung läuft sofort erneut.'}
+          </Text>
+          <Text style={[F.tiny, { color: C.muted }]}>Allergene: {allergenText(check.allergens)}</Text>
+          {rules.strictGluten && <Text style={[F.tiny, { color: C.muted }]}>{GLUTEN_NOTE}</Text>}
+        </View>
+      )}
 
       <View style={{ gap: S.sm, backgroundColor: C.card, borderRadius: R.md, padding: S.md }}>
         <Text style={F.h3}>Nährwerte pro Portion</Text>
@@ -334,7 +387,7 @@ function FoodAssign({ ing, onChange }: { ing: EditIng; onChange: (p: Partial<Edi
   }, [q, ing.name]);
   return (
     <View style={{ gap: S.sm, paddingTop: 4 }}>
-      <TextInput value={q} onChangeText={setQ} placeholder="Lebensmittel suchen" placeholderTextColor="#7A8A99" accessibilityLabel="Lebensmittel suchen" style={inputSm} />
+      <TextInput value={q} onChangeText={setQ} placeholder="Lebensmittel suchen" placeholderTextColor={C.placeholder} accessibilityLabel="Lebensmittel suchen" style={inputSm} />
       <Row gap={6}>
         {matches.map((f) => (
           <Chip key={f.id} label={`${f.name} · ${fmtNum(f.protein, 1)} g P`} selected={ing.foodId === f.id} onPress={() => onChange({ foodId: f.id, manualFood: true })} />

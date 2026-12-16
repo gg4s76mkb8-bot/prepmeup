@@ -1,0 +1,169 @@
+/**
+ * Druckfähige DIN-A4-Seiten: Wochenübersicht für den Kühlschrank, Rezepte, Einkaufsliste, Meal Prep.
+ * Erzeugt ein eigenständiges HTML-Dokument (Web: Druckdialog des Browsers, iOS/Android: expo-print).
+ */
+import { DAY_LONG, DAY_SHORT, addDays, fmtDate, weekLabel } from './dates';
+import { mealPrepPlan, storageText } from './mealprep';
+import { recipeNutrition, scaleIngredients } from './nutrition';
+import { weekSummary } from './planner';
+import { allergenText, checkRecipe, CELIAC_NOTE, GLUTEN_NOTE, HISTAMINE_DISCLAIMER, rulesOf } from './rules';
+import { ShoppingItem, itemQtyText } from './shopping';
+import { Profile, Recipe, SLOTS, SLOT_LABEL, WeekPlan } from './types';
+import { fmtAmount, fmtNum } from './units';
+
+export type PrintPage = 'week' | 'recipes' | 'shopping' | 'mealprep';
+export const PRINT_PAGES: { id: PrintPage; label: string }[] = [
+  { id: 'week', label: 'Wochenübersicht (Kühlschrank)' },
+  { id: 'recipes', label: 'Rezepte der Woche' },
+  { id: 'shopping', label: 'Einkaufsliste' },
+  { id: 'mealprep', label: 'Meal Prep' },
+];
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const CSS = `
+@page { size: A4; margin: 14mm; }
+@page landscape { size: A4 landscape; margin: 10mm; }
+* { box-sizing: border-box; }
+body { font-family: 'Plus Jakarta Sans', -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; color: #214669; margin: 0; font-size: 10.5pt; line-height: 1.4; }
+h1 { font-size: 20pt; margin: 0 0 2mm; letter-spacing: -0.3px; }
+h2 { font-size: 13pt; margin: 5mm 0 2mm; border-bottom: 2px solid #F275A6; padding-bottom: 1mm; }
+h3 { font-size: 11pt; margin: 3mm 0 1mm; }
+.brand { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 3px solid #214669; padding-bottom: 2mm; margin-bottom: 4mm; }
+.brand b { font-size: 14pt; }
+.muted { color: #4A5D70; font-size: 9pt; }
+.page { page-break-after: always; break-after: page; }
+.page:last-child { page-break-after: auto; break-after: auto; }
+.landscape { page: landscape; }
+table { width: 100%; border-collapse: collapse; }
+th, td { border: 1px solid #CDBFB6; padding: 1.6mm; vertical-align: top; text-align: left; }
+th { background: #214669; color: #fff; font-size: 9.5pt; }
+td.slot { background: #ECE1DB; font-weight: 700; width: 22mm; }
+.week td { font-size: 8.8pt; height: 22mm; }
+.tot td { background: #FBF7F5; font-size: 8.5pt; }
+.chip { display: inline-block; border: 1px solid #214669; border-radius: 99px; padding: 0 2mm; font-size: 8pt; margin-right: 1mm; }
+.box { border: 1px solid #CDBFB6; border-radius: 3mm; padding: 3mm; margin: 2mm 0; break-inside: avoid; }
+.note { background: #FCE3ED; border-left: 3px solid #F275A6; padding: 2mm 3mm; margin: 2mm 0; font-size: 9pt; }
+ul { margin: 1mm 0 1mm 5mm; padding: 0; }
+ol { margin: 1mm 0 1mm 5mm; padding: 0; }
+.cols { columns: 2; column-gap: 8mm; }
+.cb { display: inline-block; width: 3.4mm; height: 3.4mm; border: 1.2px solid #214669; border-radius: 0.8mm; margin-right: 2mm; vertical-align: -0.5mm; }
+.item { break-inside: avoid; padding: 0.8mm 0; border-bottom: 1px dotted #CDBFB6; }
+.recipe { break-inside: avoid-page; }
+.label { display: inline-block; width: 48%; border: 1.5px dashed #214669; border-radius: 2mm; padding: 2mm; margin: 1mm 1% 1mm 0; font-size: 9pt; break-inside: avoid; }
+`;
+
+function header(title: string, plan: WeekPlan) {
+  return `<div class="brand"><b>Prepmeup</b><span>${esc(title)} · ${esc(weekLabel(plan.weekStart))}</span></div>`;
+}
+
+function weekPage(plan: WeekPlan, recipes: Record<string, Recipe>, profile: Profile) {
+  const sum = weekSummary(plan, recipes, profile);
+  const head = DAY_LONG.map((d, i) => `<th>${d}<br><span style="font-weight:400">${fmtDate(addDays(plan.weekStart, i))}</span></th>`).join('');
+  const rows = SLOTS.map((slot) => {
+    const cells = [0, 1, 2, 3, 4, 5, 6]
+      .map((d) => {
+        const es = plan.entries.filter((e) => e.day === d && e.slot === slot);
+        return `<td>${es
+          .map((e) => {
+            const r = recipes[e.recipeId];
+            if (!r) return '';
+            return `${esc(r.title)}${e.servings !== 1 ? ` (${fmtNum(e.servings, 1)}×)` : ''}${e.batchId ? ' <span class="chip">Prep</span>' : ''}`;
+          })
+          .join('<br>')}</td>`;
+      })
+      .join('');
+    return `<tr><td class="slot">${SLOT_LABEL[slot]}</td>${cells}</tr>`;
+  }).join('');
+  const totals = sum.days
+    .map(
+      (b) =>
+        `<td>Protein ${fmtNum(b.nutr.protein)}/${b.target} g<br>${b.protein.status === 'within' ? '✓ im Ziel' : b.protein.status === 'below' ? `▼ ${fmtNum(-b.protein.diff)} g` : `▲ ${fmtNum(b.protein.diff)} g`}<br>Gemüse ${fmtNum(b.nutr.veg)} g · Obst ${fmtNum(b.nutr.fruit)} g<br>Ballastst. ${fmtNum(b.nutr.fiber)} g · ${fmtNum(b.nutr.kcal)} kcal</td>`,
+    )
+    .join('');
+  return `<section class="page landscape">${header('Wochenübersicht', plan)}
+<table class="week"><tr><th></th>${head}</tr>${rows}<tr class="tot"><td class="slot">Tag</td>${totals}</tr></table>
+<p class="muted">Wochendurchschnitt: Protein ${fmtNum(sum.avg.protein)} g (${esc(sum.protein.text)}) · Gemüse ${fmtNum(sum.avg.veg)} g · Obst ${fmtNum(sum.avg.fruit)} g · Ballaststoffe ${fmtNum(sum.avg.fiber)} g · Ziele erreicht: Protein ${sum.daysProteinOk}/${sum.plannedDays}, Gemüse ${sum.daysVegOk}/${sum.plannedDays} Tage.</p>
+</section>`;
+}
+
+function recipesPage(plan: WeekPlan, recipes: Record<string, Recipe>, profile: Profile) {
+  const rules = rulesOf(profile);
+  const people = Math.max(1, profile.people ?? 1);
+  const ids = [...new Set(plan.entries.map((e) => e.recipeId))].filter((id) => recipes[id]);
+  const blocks = ids.map((id) => {
+    const r = recipes[id];
+    const n = recipeNutrition(r);
+    const chk = checkRecipe(r, rules);
+    const servings = r.servings * people;
+    return `<div class="recipe box"><h3>${esc(r.title)}</h3>
+<div class="muted">${fmtNum(servings, 1)} Portionen${r.minutes ? ` · ${r.minutes} Min.` : ''} · pro Portion: ${fmtNum(n.perServing.protein)} g Protein, ${fmtNum(n.perServing.kcal)} kcal, ${fmtNum(n.perServing.fat)} g Fett, ${fmtNum(n.perServing.carbs)} g KH, ${fmtNum(n.perServing.fiber)} g Ballaststoffe${n.provisional || n.unknown.length ? ' (geschätzt, Werte unvollständig)' : ' (geschätzt)'}</div>
+<div class="cols"><ul>${scaleIngredients(r, servings).map((i) => `<li>${esc(fmtAmount(i.amount, i.unit))} ${esc(i.name)}</li>`).join('')}</ul></div>
+<ol>${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+<div class="muted"><b>Lagerung:</b> ${esc(storageText(r, profile))}<br><b>Allergene:</b> ${esc(allergenText(chk.allergens))}${chk.issues.length ? `<br><b>Hinweise:</b> ${chk.issues.map((i) => esc(i.text)).join(' · ')}` : ''}${r.sourceUrl ? `<br>Quelle: ${esc(r.sourceUrl)}` : ''}</div></div>`;
+  });
+  return `<section class="page">${header('Rezepte', plan)}${blocks.join('') || '<p>Keine Rezepte geplant.</p>'}</section>`;
+}
+
+function shoppingPage(plan: WeekPlan, items: ShoppingItem[], profile: Profile) {
+  const groups = new Map<string, ShoppingItem[]>();
+  for (const it of items) {
+    if (!it.needsPurchase && !it.basic) continue;
+    const g = it.basic ? 'Vorrat prüfen' : it.aisle;
+    groups.set(g, [...(groups.get(g) ?? []), it]);
+  }
+  const body = [...groups.entries()]
+    .map(
+      ([g, list]) =>
+        `<h3>${esc(g)}</h3>${list
+          .map((it) => {
+            const exact = itemQtyText(it, 'toBuy');
+            const rounded = it.lines.some((l) => l.buy !== undefined && Math.abs(l.buy - l.toBuy) > 1e-6) ? itemQtyText(it, 'buy') : '';
+            return `<div class="item"><span class="cb"></span><b>${esc(it.name)}</b> ${it.basic ? '' : esc(exact)}${rounded ? ` <span class="muted">(Einkauf gerundet: ${esc(rounded)})</span>` : ''}</div>`;
+          })
+          .join('')}`,
+    )
+    .join('');
+  const rules = rulesOf(profile);
+  return `<section class="page">${header('Einkaufsliste', plan)}${profile.people > 1 ? `<p class="muted">Für ${profile.people} Personen.</p>` : ''}<div class="cols">${body || '<p>Nichts zu kaufen.</p>'}</div>
+${rules.strictGluten ? `<div class="note">${esc(GLUTEN_NOTE)}</div>` : ''}</section>`;
+}
+
+function mealPrepPage(plan: WeekPlan, recipes: Record<string, Recipe>, profile: Profile) {
+  const mp = mealPrepPlan(plan, recipes, profile);
+  const sessions = mp.sessions
+    .map(
+      (s) => `<h2>${esc(s.title)} <span class="muted">· ${esc(s.minutesText)}</span></h2>${s.tasks
+        .map(
+          (t) => `<div class="box"><h3>${esc(t.recipe.title)} – ${fmtNum(t.totalServings, 1)} Portionen</h3>
+<div class="cols"><ul>${t.ingredients.map((i) => `<li>${esc(fmtAmount(i.amount, i.unit))} ${esc(i.name)}</li>`).join('')}</ul></div>
+<ol>${t.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+<div>${t.labels.map((l) => `<span class="label"><b>${esc(l.text)}</b><br>${esc(l.storage)} – ${esc(l.hint)}</span>`).join('')}</div></div>`,
+        )
+        .join('')}`,
+    )
+    .join('');
+  const fresh = mp.fresh.length
+    ? `<h2>Frisch zubereiten</h2><ul>${mp.fresh.map((f) => `<li>${DAY_SHORT[f.day]}: ${esc(f.recipe.title)} (${fmtNum(f.servings, 1)} Port.)</li>`).join('')}</ul>`
+    : '';
+  return `<section class="page">${header('Meal Prep', plan)}${sessions || '<p>Keine Meal-Prep-Chargen geplant.</p>'}${fresh}
+<h2>Lebensmittelsicherheit</h2><ul>${mp.safety.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
+${mp.histamineNote ? `<div class="note">${esc(mp.histamineNote)}</div>` : ''}</section>`;
+}
+
+export function printHtml(
+  pages: PrintPage[],
+  plan: WeekPlan,
+  recipes: Record<string, Recipe>,
+  profile: Profile,
+  items: ShoppingItem[],
+): string {
+  const rules = rulesOf(profile);
+  const parts = pages.map((p) =>
+    p === 'week' ? weekPage(plan, recipes, profile) : p === 'recipes' ? recipesPage(plan, recipes, profile) : p === 'shopping' ? shoppingPage(plan, items, profile) : mealPrepPage(plan, recipes, profile),
+  );
+  const foot = [rules.celiac ? CELIAC_NOTE : '', rules.histamine !== 'off' ? HISTAMINE_DISCLAIMER : ''].filter(Boolean);
+  if (foot.length && parts.length) parts[parts.length - 1] = parts[parts.length - 1].replace('</section>', `<p class="muted">${foot.map(esc).join('<br>')}</p></section>`);
+  return `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Prepmeup – ${esc(weekLabel(plan.weekStart))}</title><style>${CSS}</style></head><body>${parts.join('')}</body></html>`;
+}
+

@@ -3,14 +3,16 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { weekLabel } from '../../domain/dates';
 import { AISLES, FOODS, FOOD_BY_ID, normalizeName } from '../../domain/foods';
-import { ShoppingItem, buildShoppingList, effectivePack, leftoverHints } from '../../domain/shopping';
+import { ShoppingItem, bringExportText, buildShoppingList, effectivePack, itemQtyText, leftoverHints } from '../../domain/shopping';
+import { GLUTEN_NOTE, CELIAC_NOTE } from '../../domain/rules';
 import { Unit } from '../../domain/types';
 import { fmtNum, fmtQty } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { Button, Card, Chip, Empty, Field, IconButton, Notice, Row, SectionTitle, Segmented, Tag } from '../components';
 import { useLayout, useShoppingPlan } from '../hooks';
-import { C, F, R, S } from '../theme';
+import { C, F, R, S, FONT } from '../theme';
 import { shareText, useUi } from '../uiStore';
+import { FoodDot } from '../FoodDot';
 
 const PANTRY_UNITS: Unit[] = ['g', 'kg', 'ml', 'l', 'Stück'];
 const toNum = (s: string) => {
@@ -18,12 +20,15 @@ const toNum = (s: string) => {
   return s.trim() && Number.isFinite(n) && n >= 0 ? n : undefined;
 };
 
-function buyText(it: ShoppingItem) {
+/** Optional gerundete Einkaufsmenge (Packungen) */
+function roundedText(it: ShoppingItem) {
   return it.lines
-    .filter((l) => l.toBuy > 1e-6)
-    .map((l) => (l.buy !== undefined && l.pack ? `${l.packs} × ${fmtQty(l.pack.amount, l.pack.unit)}` : fmtQty(l.toBuy, l.unit)))
+    .filter((l) => l.toBuy > 1e-6 && l.buy !== undefined && l.pack)
+    .map((l) => `${l.packs} × ${fmtQty(l.pack!.amount, l.pack!.unit)}`)
     .join(' + ');
 }
+/** Exakter Bedarf nach Abzug des Vorrats */
+const exactText = (it: ShoppingItem) => itemQtyText(it, 'toBuy');
 
 export function ShoppingScreen() {
   const { plan, isDraft, week } = useShoppingPlan();
@@ -32,7 +37,9 @@ export function ShoppingScreen() {
   const { tablet } = useLayout();
   const [tab, setTab] = useState<'list' | 'pantry'>('list');
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const items = useMemo(() => buildShoppingList(plan, store.recipes, store.pantry, store.packs), [plan, store.recipes, store.pantry, store.packs]);
+  const people = store.profile.people ?? 1;
+  const items = useMemo(() => buildShoppingList(plan, store.recipes, store.pantry, store.packs, people), [plan, store.recipes, store.pantry, store.packs, people]);
+  const rules = store.profile.rules;
   const checked = store.checked[week] ?? {};
   const plannedIds = useMemo(() => new Set(plan?.entries.map((e) => e.recipeId) ?? []), [plan]);
   const hints = useMemo(() => leftoverHints(items, Object.values(store.recipes), plannedIds), [items, store.recipes, plannedIds]);
@@ -47,7 +54,10 @@ export function ShoppingScreen() {
       const its = toBuy.filter((i) => i.aisle === aisle);
       if (!its.length) continue;
       out.push(aisle.toUpperCase());
-      for (const i of its) out.push(`${checked[i.key] === i.sig ? '☑' : '☐'} ${i.name}: ${buyText(i) || 'Menge prüfen'}`);
+      for (const i of its) {
+        const r = roundedText(i);
+        out.push(`${checked[i.key] === i.sig ? '☑' : '☐'} ${i.name}: ${exactText(i) || 'Menge prüfen'}${r ? ` (gerundet: ${r})` : ''}`);
+      }
       out.push('');
     }
     if (basics.length) out.push(`Vorrat prüfen: ${basics.map((b) => b.name).join(', ')}`, '');
@@ -64,8 +74,30 @@ export function ShoppingScreen() {
           </Text>
           <Text style={F.small}>Woche {weekLabel(week)}</Text>
         </View>
-        {plan && <Button testID="share-list" icon="share-outline" label="Liste teilen" kind="soft" small onPress={() => shareText('Einkaufsliste', listText())} />}
+        {plan && (
+          <Row gap={6}>
+            <Button testID="share-list" icon="share-outline" label="Liste teilen" kind="soft" small onPress={() => shareText('Einkaufsliste', listText())} />
+            <Button
+              testID="bring-export"
+              icon="copy-outline"
+              label="Bring!-Export"
+              kind="soft"
+              small
+              a11y="Bring!-Export: Liste als kopierbaren Text anzeigen"
+              onPress={() =>
+                ui.open({
+                  type: 'share',
+                  title: 'Bring!-Export',
+                  text: bringExportText(items, { skip: new Set(toBuy.filter((i) => checked[i.key] === i.sig).map((i) => i.key)) }),
+                  hint: 'Eine Zutat mit Gesamtmenge pro Zeile, ohne Duplikate. Text kopieren und in Bring! in eine Liste einfügen – es gibt keine direkte Synchronisierung.',
+                })
+              }
+            />
+            <Button testID="print-open" icon="print-outline" label="Drucken" kind="soft" small a11y="Druckansicht DIN A4 öffnen" onPress={() => ui.open({ type: 'print' })} />
+          </Row>
+        )}
       </Row>
+      {people > 1 && <Notice icon="people-outline" text={`Mengen für ${people} Personen.`} />}
       {isDraft && <Notice icon="information-circle-outline" text="Basiert auf dem Wochenentwurf. Sobald du einen Plan übernimmst, gilt dieser." />}
       <Segmented
         label="Bereich"
@@ -109,6 +141,9 @@ export function ShoppingScreen() {
               ))}
             </View>
           )}
+          {rules?.strictGluten && (
+            <Notice tone="pink" icon="shield-checkmark-outline" text={`${GLUTEN_NOTE}${rules.celiac ? ' ' + CELIAC_NOTE : ''}`} />
+          )}
           {basics.length > 0 && (
             <Card>
               <SectionTitle title="Gewürze & Basics" sub="Mengen sind klein – bitte nur Vorrat prüfen." />
@@ -139,7 +174,7 @@ export function ShoppingScreen() {
 function Big({ n, label, accent }: { n: number; label: string; accent?: boolean }) {
   return (
     <View style={{ flex: 1, minWidth: 90 }}>
-      <Text style={[F.title, F.num, accent && { color: C.pink }]}>{n}</Text>
+      <Text style={[F.title, F.num, accent && { color: C.navy, textDecorationLine: 'underline', textDecorationColor: C.pink }]}>{n}</Text>
       <Text style={F.small}>{label}</Text>
     </View>
   );
@@ -166,25 +201,31 @@ function ItemRow({ it, done, open, onOpen, onToggle, covered }: { it: ShoppingIt
             onPress={onToggle}
             style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
           >
-            <Ionicons name={done ? 'checkbox' : 'square-outline'} size={28} color={done ? C.sea : C.muted} />
+            <Ionicons name={done ? 'checkbox' : 'square-outline'} size={28} color={done ? C.navy : C.muted} />
           </Pressable>
         ) : (
           <View style={{ width: 44, alignItems: 'center' }}>
             <Ionicons name="home-outline" size={22} color={C.navy} accessibilityLabel="Im Vorrat" />
           </View>
         )}
+        <FoodDot foodId={food?.id} name={it.name} />
         <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`${it.name} Details, Vorrat und Packungsgröße`} style={{ flex: 1, gap: 2, minHeight: 44, justifyContent: 'center' }}>
           <Row style={{ justifyContent: 'space-between' }}>
             <Text style={[F.h3, { flex: 1 }, done && !covered && { textDecorationLine: 'line-through', color: C.muted }]} numberOfLines={2}>
               {it.name}
             </Text>
-            <Text style={[F.body, F.num, { fontWeight: '800' }]} testID={`buy-${it.key}`}>
-              {covered ? 'vorhanden' : buyText(it) || 'Menge prüfen'}
+            <Text style={[F.body, F.num, { fontFamily: FONT[800] }]} testID={`buy-${it.key}`}>
+              {covered ? 'vorhanden' : exactText(it) || 'Menge prüfen'}
             </Text>
           </Row>
+          {!covered && roundedText(it) ? (
+            <Text style={[F.tiny, F.num, { color: C.navy }]} testID={`rounded-${it.key}`}>
+              Optional gerundet: {roundedText(it)}
+            </Text>
+          ) : null}
           {it.lines.map((l) => (
             <Text key={l.unit} style={[F.tiny, F.num]}>
-              Bedarf {fmtQty(l.need, l.unit)} · Vorrat {fmtQty(l.have, l.unit)} · kaufen {fmtQty(l.toBuy, l.unit)}
+              Bedarf exakt {fmtQty(l.need, l.unit)} · Vorrat {fmtQty(l.have, l.unit)} · kaufen {fmtQty(l.toBuy, l.unit)}
               {l.leftover > 0.5 ? ` · Rest ≈ ${fmtQty(l.leftover, l.unit)}` : ''}
             </Text>
           ))}
@@ -198,7 +239,7 @@ function ItemRow({ it, done, open, onOpen, onToggle, covered }: { it: ShoppingIt
       {open && (
         <View style={{ padding: S.md, gap: S.md, backgroundColor: C.sand }}>
           <Text style={F.tiny}>Für: {it.usedIn.join(', ')}</Text>
-          <Text style={[F.small, { fontWeight: '700', color: C.navy }]}>Vorrat</Text>
+          <Text style={[F.small, { fontFamily: FONT[700], color: C.navy }]}>Vorrat</Text>
           <Row>
             <TextInput testID={`have-${it.key}`} value={have} onChangeText={setHave} keyboardType="decimal-pad" placeholder="0" accessibilityLabel={`Vorrat ${it.name}`} style={inp} />
             {PANTRY_UNITS.map((u) => (
@@ -218,7 +259,7 @@ function ItemRow({ it, done, open, onOpen, onToggle, covered }: { it: ShoppingIt
               }}
             />
           </Row>
-          <Text style={[F.small, { fontWeight: '700', color: C.navy }]}>Packungsgröße (optional)</Text>
+          <Text style={[F.small, { fontFamily: FONT[700], color: C.navy }]}>Packungsgröße (optional)</Text>
           <Row>
             <TextInput value={packAmt} onChangeText={setPackAmt} keyboardType="decimal-pad" placeholder="z. B. 500" accessibilityLabel={`Packungsgröße ${it.name}`} style={inp} />
             {PANTRY_UNITS.map((u) => (

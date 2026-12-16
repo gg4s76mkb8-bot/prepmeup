@@ -137,3 +137,39 @@ it('Merkmale umbenennen wirkt auf Rezepte und Filter', async () => {
   expect(s().recipes.seed_crepes.tags).toContain('Pflanzlich');
   expect(s().profile.dietFilters).toEqual(['Pflanzlich']);
 });
+
+describe('Migration auf Datenstand 2 (Ernährungsbriefing)', () => {
+  test('altes Profil und alte Basisrezepte werden übernommen, eigene Rezepte bleiben unverändert', async () => {
+    const old = {
+      state: {
+        recipes: {
+          seed_chicken: { id: 'seed_chicken', title: 'Alt', servings: 2, ingredients: [], steps: [], category: 'Sonstiges', mealTypes: ['lunch'], tags: [], favorite: true, createdAt: 1000, updatedAt: 1001 },
+          mine: { id: 'mine', title: 'Mein Rezept', servings: 1, ingredients: [{ id: 'x', name: 'Weizenmehl', amount: 50, unit: 'g' }], steps: [], category: 'Sonstiges', mealTypes: ['lunch'], tags: [], favorite: false, createdAt: 1000, updatedAt: 99999 },
+        },
+        tags: [],
+        profile: { name: '', age: 70, weightKg: 60, condition: 'pregnant2', mealShares: { breakfast: 0.25, lunch: 0.3, dinner: 0.3, snack: 0.15 }, onboarded: true, dietFilters: [] },
+        weeks: {},
+        pantry: [],
+        packs: {},
+        checked: {},
+        regen: {},
+      },
+      version: 1,
+    };
+    await AsyncStorage.setItem('prepmeup-v1', JSON.stringify(old));
+    await store.persist.rehydrate();
+    const st = store.getState();
+    expect(st.profile.condition).toBe('pregnant');
+    expect(st.profile.proteinFactor).toBe(1.0);
+    expect(st.profile.mealShares).toEqual({ breakfast: 35, lunch: 40, dinner: 40, snack: 25 });
+    expect(st.profile.rules.strictGluten).toBeDefined();
+    // unverändertes Basisrezept → neue Fassung, Favorit bleibt
+    expect(st.recipes.seed_chicken.title).not.toBe('Alt');
+    expect(st.recipes.seed_chicken.favorite).toBe(true);
+    // eigenes Rezept bleibt exakt erhalten
+    expect(st.recipes.mine.title).toBe('Mein Rezept');
+    expect(st.recipes.mine.ingredients[0].name).toBe('Weizenmehl');
+    // neue Basisrezepte sind ergänzt
+    expect(st.recipes.seed_hirsebrei).toBeDefined();
+  });
+});

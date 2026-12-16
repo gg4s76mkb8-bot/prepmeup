@@ -167,7 +167,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   // Einkaufsliste
   await id('tab-einkauf').click();
   const lentils = await id('shop-linsen').innerText();
-  check(/Bedarf (\d+) g/.test(lentils) && num(lentils.match(/Bedarf (\d+(?:,\d+)?\s?k?g)/)[1]) >= 300, `Linsen: Charge einmal mit voller Kochmenge eingekauft (${lentils.match(/Bedarf [^·]+/)[0].trim()})`);
+  check(/Bedarf (?:exakt )?(\d+) g/.test(lentils) && num(lentils.match(/Bedarf (?:exakt )?(\d+(?:,\d+)?\s?k?g)/)[1]) >= 300, `Linsen: Charge einmal mit voller Kochmenge eingekauft (${lentils.match(/Bedarf [^·]+/)[0].trim()})`);
   check(await id('leftovers').isVisible(), 'Resteverwertung mit Rezeptvorschlägen sichtbar');
   const firstCheck = page.locator('[data-testid^="check-"]').first();
   await firstCheck.click();
@@ -194,6 +194,54 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   check((await page.locator('[data-testid^="recipe-r_"]').count()) === 1, 'Nach Neustart: importiertes Rezept vorhanden');
   await id('tab-einkauf').click();
   check((await page.locator('[data-testid^="check-"]').first().getAttribute('aria-checked')) === 'true', 'Nach Neustart: Haken in der Einkaufsliste erhalten');
+
+  // Ernährungsbriefing: Beispielprofil, Regeln, Import-Prüfung, Bring!, Druck
+  await id('tab-profil').click();
+  await id('apply-brief').click();
+  await page.waitForTimeout(200);
+  check((await id('protein-target').innerText()).includes('140'), 'Beispielprofil: Proteinziel 70 kg × 2,0 g/kg = 140 g');
+  check((await id('protein-calc').innerText()).includes('70 kg × 2,0 g/kg = 140 g'), 'Berechnungsweg sichtbar');
+  await shot('10-profil-regeln');
+  await id('tab-rezepte').click();
+  await id('recipe-search').fill('');
+  await page.waitForTimeout(200);
+  check((await page.locator('[aria-label^="Vorschau: "], [aria-label^="Foto: "]').count()) >= 5, 'Rezeptvorschau mit kleinen Bildern');
+  await shot('11-rezepte-vorschau');
+  await id('import-recipe').click();
+  await id('import-caption').fill('Weizen-Pfannkuchen\nZutaten:\n- 100 g Weizenmehl\n- 2 Eier\n- 200 ml Milch\nZubereitung:\n1. Verrühren und ausbacken.');
+  await id('import-check').waitFor();
+  const ic = await id('import-check').innerText();
+  check(ic.includes('Ausgeschlossen') && ic.includes('glutenhaltig'), 'Import: glutenhaltiges Rezept wird mit gleichen Regeln geprüft und ausgeschlossen');
+  await id('import-draft').click();
+  await id('editor-check').waitFor();
+  check((await id('editor-check').innerText()).includes('Ausgeschlossen'), 'Editor: Live-Prüfung zeigt Ausschluss');
+  await id('ing-name-0').fill('Reismehl');
+  await page.waitForTimeout(200);
+  check(!(await id('ing-0').innerText()).includes('glutenhaltig') && !(await id('editor-check-status').innerText()).includes('Ausgeschlossen'), 'Austauschzutat (Reismehl) wird sofort neu validiert');
+  await shot('12-import-pruefung');
+  await id('sheet-close').click();
+  await id('tab-woche').click();
+  await id('propose-week').first().click();
+  await page.waitForTimeout(400);
+  const dayTexts = await Promise.all([0, 1, 2, 3, 4, 5, 6].map((d) => id(`day-${d}`).innerText()));
+  const prot = dayTexts.map((t) => num((t.match(/(\d+)\s?g\s*$/) || [])[1] || "0"));
+  check(prot.every((p) => p >= 130 && p <= 150), `Wochenvorschlag nach Briefing-Profil: Protein je Tag 140 g ± 10 g (${prot.join(', ')})`);
+  await shot('13-woche-briefing');
+  await page.waitForTimeout(400);
+  await id('tab-einkauf').click();
+  await id('bring-export').click();
+  await id('share-sheet').waitFor();
+  const bring = await id('share-text').innerText();
+  const lines = bring.split('\n').filter((l) => l.trim());
+  check(lines.length > 3 && new Set(lines).size === lines.length, `Bring!-Export: eine Zeile je Artikel, keine Dubletten (${lines.length} Zeilen)`);
+  await id('sheet-close').click();
+  await id('print-open').click();
+  await id('print-sheet').waitFor();
+  await id('print-go').click();
+  await page.waitForTimeout(500);
+  const html = await page.evaluate(() => globalThis.__prepmeupLastPrint || '');
+  check(html.includes('size: A4') && html.includes('Einkaufsliste'), 'Druckansicht DIN A4 erzeugt');
+  await id('sheet-close').click().catch(() => {});
 
   // iPad-Layout
   await id('tab-woche').click();

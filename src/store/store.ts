@@ -3,9 +3,10 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { uid, weekStartOf } from '../domain/dates';
 import { generateWeek } from '../domain/planner';
-import { DEFAULT_FRUIT_G, DEFAULT_MEAL_SHARES, DEFAULT_VEG_G } from '../domain/protein';
+import { DEFAULT_FIBER_G, DEFAULT_FRUIT_G, DEFAULT_MEAL_SHARES, DEFAULT_TOLERANCE_G, DEFAULT_VEG_G } from '../domain/protein';
+import { defaultRules } from '../domain/rules';
 import { DEFAULT_TAGS, SEED_RECIPES } from '../domain/seed';
-import { PackSize, PantryItem, PlanEntry, PrepBatch, Profile, Recipe, Slot, WeekPlan, WeekState } from '../domain/types';
+import { DietRules, PackSize, PantryItem, PlanEntry, PrepBatch, Profile, Recipe, Slot, Tolerance, WeekPlan, WeekState } from '../domain/types';
 
 export type PlanKind = 'draft' | 'accepted';
 
@@ -29,6 +30,12 @@ export interface AppState {
   deleteTag: (t: string) => void;
 
   setProfile: (p: Partial<Profile>) => void;
+  setRules: (r: Partial<DietRules>) => void;
+  setTolerance: (key: string, t: Tolerance | undefined) => void;
+  blockIngredient: (key: string, name: string) => void;
+  unblockIngredient: (key: string) => void;
+  /** Beispielprofil aus dem Ernährungsbriefing übernehmen */
+  applyBriefProfile: () => void;
 
   ensureWeek: (weekStart: string) => void;
   proposeWeek: (weekStart: string) => void;
@@ -57,19 +64,81 @@ export interface AppState {
   resetAll: () => void;
 }
 
+/** Allgemeiner Startwert für neue Nutzer – bewusst neutral. */
 export const defaultProfile: Profile = {
   sex: 'female',
   age: 32,
   weightKg: 65,
+  heightCm: 170,
   condition: 'none',
+  proteinFactor: 0.8,
+  proteinTolerance: DEFAULT_TOLERANCE_G,
+  activity: 1.4,
   vegGoalG: DEFAULT_VEG_G,
   fruitGoalG: DEFAULT_FRUIT_G,
+  fiberGoalG: DEFAULT_FIBER_G,
+  people: 1,
   mealShares: { ...DEFAULT_MEAL_SHARES },
   dietFilters: [],
+  rules: defaultRules(),
   onboarded: false,
 };
 
-const seedRecipes = () => Object.fromEntries(SEED_RECIPES.map((r) => [r.id, { ...r, createdAt: Date.now(), updatedAt: Date.now() }]));
+/**
+ * Persönliches Ausgangsprofil aus dem Ernährungsbriefing – ein vorkonfiguriertes Beispiel,
+ * nicht der Standard für alle Nutzer: weiblich, 185 cm, ca. 70 kg, Muskelaufbau bei Gewichtserhalt.
+ */
+export const BRIEF_PROFILE: Omit<Profile, 'onboarded' | 'dietFilters' | 'age' | 'name'> = {
+  sex: 'female',
+  weightKg: 70,
+  heightCm: 185,
+  condition: 'none',
+  proteinFactor: 2.0,
+  manualProteinTarget: undefined,
+  proteinTolerance: 10,
+  activity: 1.6,
+  manualKcal: undefined,
+  vegGoalG: 600,
+  fruitGoalG: 250,
+  fiberGoalG: 30,
+  people: 1,
+  mealShares: { breakfast: 35, lunch: 40, dinner: 40, snack: 25 },
+  rules: {
+    strictGluten: true,
+    celiac: false,
+    histamine: 'strict',
+    noPork: true,
+    preferPlantDairy: true,
+    lowSugar: true,
+    tolerances: {},
+    blocked: [],
+  },
+};
+
+/** Ergänzt fehlende Felder älterer Profile (Version 1). */
+export function migrateProfile(old: Omit<Partial<Profile>, 'condition'> & { condition?: string }): Profile {
+  const condition: Profile['condition'] =
+    old.condition === 'pregnant2' || old.condition === 'pregnant3' ? 'pregnant' : ((old.condition as Profile['condition']) ?? 'none');
+  const shares = old.mealShares ?? DEFAULT_MEAL_SHARES;
+  const oldDefaultShares = shares.breakfast === 0.25 && shares.lunch === 0.3 && shares.dinner === 0.3 && shares.snack === 0.15;
+  return {
+    ...defaultProfile,
+    ...(old as Partial<Profile>),
+    condition,
+    proteinFactor: old.proteinFactor ?? (old.age !== undefined && old.age >= 65 ? 1.0 : 0.8),
+    mealShares: oldDefaultShares
+      ? { ...DEFAULT_MEAL_SHARES }
+      : Object.values(shares).reduce((a, b) => a + b, 0) <= 1.5
+        ? { breakfast: Math.round(shares.breakfast * 100), lunch: Math.round(shares.lunch * 100), dinner: Math.round(shares.dinner * 100), snack: Math.round(shares.snack * 100) }
+        : shares,
+    rules: { ...defaultRules(), ...(old.rules ?? {}) },
+  };
+}
+
+const seedRecipes = () => {
+  const now = Date.now();
+  return Object.fromEntries(SEED_RECIPES.map((r) => [r.id, { ...r, createdAt: now, updatedAt: now }]));
+};
 
 const initial = () => ({
   recipes: seedRecipes(),
@@ -174,6 +243,30 @@ export const useStore = create<AppState>()(
           })),
 
         setProfile: (p) => set((s) => ({ profile: { ...s.profile, ...p } })),
+        setRules: (r) => set((s) => ({ profile: { ...s.profile, rules: { ...s.profile.rules, ...r } } })),
+        setTolerance: (key, t) =>
+          set((s) => {
+            const tolerances = { ...s.profile.rules.tolerances };
+            if (t === undefined) delete tolerances[key];
+            else tolerances[key] = t;
+            return { profile: { ...s.profile, rules: { ...s.profile.rules, tolerances } } };
+          }),
+        blockIngredient: (key, name) =>
+          set((s) =>
+            s.profile.rules.blocked.some((b) => b.key === key)
+              ? {}
+              : { profile: { ...s.profile, rules: { ...s.profile.rules, blocked: [...s.profile.rules.blocked, { key, name }] } } },
+          ),
+        unblockIngredient: (key) =>
+          set((s) => ({ profile: { ...s.profile, rules: { ...s.profile.rules, blocked: s.profile.rules.blocked.filter((b) => b.key !== key) } } })),
+        applyBriefProfile: () =>
+          set((s) => ({
+            profile: {
+              ...s.profile,
+              ...BRIEF_PROFILE,
+              rules: { ...BRIEF_PROFILE.rules, tolerances: s.profile.rules.tolerances, blocked: s.profile.rules.blocked },
+            },
+          })),
 
         ensureWeek: (w) => {
           const ws = get().weeks[w];
@@ -266,7 +359,23 @@ export const useStore = create<AppState>()(
     },
     {
       name: 'prepmeup-v1',
-      version: 1,
+      version: 2,
+      migrate: (persisted, version) => {
+        const st = (persisted ?? {}) as Partial<AppState>;
+        if (version < 2) {
+          if (st.profile) st.profile = migrateProfile(st.profile);
+          // unveränderte Basisrezepte auf die neue, regelkonforme Fassung bringen; neue ergänzen
+          const recipes = { ...(st.recipes ?? {}) };
+          for (const seed of SEED_RECIPES) {
+            const cur = recipes[seed.id];
+            if (!cur) recipes[seed.id] = { ...seed, createdAt: Date.now(), updatedAt: Date.now() };
+            else if (Math.abs(cur.updatedAt - cur.createdAt) < 1000)
+              recipes[seed.id] = { ...seed, favorite: cur.favorite, createdAt: cur.createdAt, updatedAt: cur.createdAt };
+          }
+          st.recipes = recipes;
+        }
+        return st as AppState;
+      },
       storage: createJSONStorage(() => AsyncStorage),
       partialize: ({ recipes, tags, profile, weeks, pantry, packs, checked, regen }) => ({
         recipes,

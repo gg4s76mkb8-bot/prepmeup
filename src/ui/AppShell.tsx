@@ -12,9 +12,10 @@ import { RecipeDetail, RecipesScreen } from './screens/RecipesScreen';
 import { ShoppingScreen } from './screens/ShoppingScreen';
 import { WeekScreen } from './screens/WeekScreen';
 import { ImportSheet, ShareSheet } from './sheets/ImportSheet';
+import { PrintSheet } from './sheets/PrintSheet';
 import { BatchSheet, EntrySheet, PickerSheet } from './sheets/PlanSheets';
 import { RecipeEditor } from './sheets/RecipeEditor';
-import { C, F, R, S } from './theme';
+import { C, F, R, S, FONT } from './theme';
 import { Tab, useUi } from './uiStore';
 
 const TABS: { id: Tab; label: string; icon: IconName; iconOn: IconName }[] = [
@@ -88,6 +89,8 @@ function Sheets() {
       return <ImportSheet key={sheet.initialText ?? 'import'} s={sheet} />;
     case 'share':
       return <ShareSheet s={sheet} />;
+    case 'print':
+      return <PrintSheet />;
   }
 }
 
@@ -115,7 +118,7 @@ function Content() {
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: S.sm, minHeight: 52, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: C.sand }}>
         <Pressable testID="back" accessibilityRole="button" accessibilityLabel="Zurück" onPress={pop} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 8, gap: 2 }}>
           <Ionicons name="chevron-back" size={24} color={C.navy} />
-          <Text style={[F.body, { fontWeight: '700' }]}>Zurück</Text>
+          <Text style={[F.body, { fontFamily: FONT[700] }]}>Zurück</Text>
         </Pressable>
       </View>
       <RecipeDetail key={top.id + (top.servings ?? '')} id={top.id} initialServings={top.servings} />
@@ -131,8 +134,8 @@ function Toast() {
   return (
     <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: (tablet ? 24 : 84) + insets.bottom, alignItems: 'center' }}>
       <View accessibilityLiveRegion="polite" accessibilityRole="alert" style={{ backgroundColor: C.navy, paddingHorizontal: 18, paddingVertical: 12, borderRadius: R.pill, maxWidth: 520, flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-        <Ionicons name="checkmark-circle" size={18} color={C.pinkSoft} />
-        <Text style={[F.small, { color: C.white, fontWeight: '700' }]} testID="toast">
+        <Ionicons name="checkmark-circle" size={18} color={C.pink} />
+        <Text style={[F.small, { color: C.white, fontFamily: FONT[700] }]} testID="toast">
           {toast}
         </Text>
       </View>
@@ -145,7 +148,7 @@ function TabBar() {
   const setTab = useUi((s) => s.setTab);
   const insets = useSafeAreaInsets();
   return (
-    <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line, paddingBottom: Math.max(insets.bottom, 6), paddingTop: 6 }}>
+    <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: C.navy, paddingBottom: Math.max(insets.bottom, 8), paddingTop: 8, paddingHorizontal: 6 }}>
       {TABS.map((t) => {
         const on = t.id === tab;
         return (
@@ -159,15 +162,32 @@ function TabBar() {
               if (on) useUi.setState((s) => ({ stacks: { ...s.stacks, [t.id]: [] } }));
               setTab(t.id);
             }}
-            style={{ flex: 1, alignItems: 'center', gap: 2, minHeight: 48, justifyContent: 'center' }}
+            style={{ flex: 1, alignItems: 'center', gap: 3, minHeight: 52, justifyContent: 'center' }}
           >
-            <View style={{ paddingHorizontal: 16, paddingVertical: 4, borderRadius: R.pill, backgroundColor: on ? C.coast : 'transparent' }}>
-              <Ionicons name={on ? t.iconOn : t.icon} size={24} color={on ? C.navy : C.muted} />
+            <View style={{ paddingHorizontal: 18, paddingVertical: 5, borderRadius: R.pill, backgroundColor: on ? C.pink : 'transparent' }}>
+              <Ionicons name={on ? t.iconOn : t.icon} size={23} color={on ? C.ink : NAV_MUTED} />
             </View>
-            <Text style={[F.tiny, { color: on ? C.navy : C.muted, fontWeight: on ? '800' : '600' }]}>{t.label}</Text>
+            <Text style={[F.tiny, { color: on ? C.white : NAV_MUTED, fontFamily: on ? FONT[800] : FONT[600] }]}>{t.label}</Text>
           </Pressable>
         );
       })}
+    </View>
+  );
+}
+
+/** helle Schrift auf Harbor Navy für inaktive Navigation (Kontrast 6,4 : 1) */
+const NAV_MUTED = '#C9D4E0';
+
+/** Wortmarke: „Prepmeup“ in Weiß auf Navy mit Candy-Pink-Punkt */
+export function Logo({ size = 24, onDark = true }: { size?: number; onDark?: boolean }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }} accessibilityRole="header" accessibilityLabel="Prepmeup">
+      <View style={{ width: size * 1.5, height: size * 1.5, borderRadius: size * 0.5, backgroundColor: C.pink, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ fontFamily: FONT[800], fontSize: size * 0.95, color: C.ink, marginTop: -size * 0.06 }}>p</Text>
+      </View>
+      <Text style={{ fontFamily: FONT[800], fontSize: size, letterSpacing: -0.6, color: onDark ? C.white : C.navy }}>
+        Prepmeup<Text style={{ color: C.pink }}>.</Text>
+      </Text>
     </View>
   );
 }
@@ -184,26 +204,25 @@ function Sidebar() {
       aria-selected={id ? on : undefined}
       accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 14, borderRadius: R.md, backgroundColor: on ? C.sea : pressed ? C.coastStrong : 'transparent' })}
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 50, paddingHorizontal: 14, borderRadius: R.pill, backgroundColor: on ? C.pink : pressed ? C.navySoft : 'transparent' })}
     >
-      <Ionicons name={icon} size={22} color={on ? C.white : C.navy} />
-      <Text style={[F.body, { fontWeight: '700', color: on ? C.white : C.navy }]}>{label}</Text>
+      <Ionicons name={icon} size={22} color={on ? C.ink : C.white} />
+      <Text style={[F.body, { fontFamily: FONT[700], color: on ? C.ink : C.white }]}>{label}</Text>
     </Pressable>
   );
   return (
-    <View style={{ width: 250, backgroundColor: C.coast, paddingTop: insets.top + S.lg, paddingBottom: insets.bottom + S.lg, paddingHorizontal: S.md, gap: S.xs }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 8, marginBottom: S.lg }}>
-        <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: C.pink, alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="sunny" size={22} color={C.white} />
-        </View>
-        <Text style={[F.h2, { fontSize: 22 }]}>Prepmeup</Text>
+    <View style={{ width: 260, backgroundColor: C.navy, paddingTop: insets.top + S.xl, paddingBottom: insets.bottom + S.lg, paddingHorizontal: S.md, gap: S.xs }}>
+      <View style={{ paddingHorizontal: 8, marginBottom: S.xl }}>
+        <Logo size={22} />
+        <Text style={[F.tiny, { color: NAV_MUTED, marginTop: 6 }]}>Meal Prep · Protein · Balance</Text>
       </View>
       {TABS.map((t) => item(t.id, t.label, tab === t.id ? t.iconOn : t.icon, () => { useUi.setState((s) => ({ stacks: { ...s.stacks, [t.id]: [] } })); ui.setTab(t.id); }, tab === t.id, `tab-${t.id}`))}
-      <View style={{ height: 1, backgroundColor: C.coastStrong, marginVertical: S.md }} />
-      <Text style={[F.tiny, { paddingHorizontal: 8, fontWeight: '700', color: C.navy }]}>Schnellaktionen</Text>
+      <View style={{ height: 1, backgroundColor: C.navySoft, marginVertical: S.md }} />
+      <Text style={[F.eyebrow, { paddingHorizontal: 8, color: NAV_MUTED }]}>Schnellaktionen</Text>
       {item(null, 'Mahlzeit hinzufügen', 'add-circle-outline', () => { ui.setTab('woche'); ui.open({ type: 'picker', day: ui.day, slot: 'lunch', mode: 'add' }); })}
       {item(null, 'Rezept importieren', 'logo-instagram', () => ui.open({ type: 'import' }))}
       {item(null, 'Einkaufsliste öffnen', 'cart-outline', () => ui.setTab('einkauf'))}
+      {item(null, 'Drucken (A4)', 'print-outline', () => ui.open({ type: 'print' }))}
     </View>
   );
 }
@@ -215,9 +234,9 @@ export function AppShell() {
   const insets = useSafeAreaInsets();
   if (!hydrated) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: C.sand }}>
-        <Text style={F.title}>Prepmeup</Text>
-        <Text style={F.small}>Lade deine Daten …</Text>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: C.navy, gap: 10 }}>
+        <Logo size={30} />
+        <Text style={[F.small, { color: NAV_MUTED }]}>Lade deine Daten …</Text>
       </View>
     );
   }

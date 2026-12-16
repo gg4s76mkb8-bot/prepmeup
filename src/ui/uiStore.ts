@@ -15,7 +15,8 @@ export type SheetState =
   | { type: 'batch'; batchId?: string; recipeId?: string }
   | { type: 'editor'; recipeId?: string; draft?: RecipeDraft }
   | { type: 'import'; initialText?: string }
-  | { type: 'share'; title: string; text: string };
+  | { type: 'share'; title: string; text: string; hint?: string }
+  | { type: 'print' };
 
 interface UiState {
   tab: Tab;
@@ -84,5 +85,42 @@ export async function shareText(title: string, text: string) {
     await Share.share({ message: text, title });
   } catch {
     useUi.getState().open({ type: 'share', title, text });
+  }
+}
+
+/**
+ * Druckt ein HTML-Dokument (DIN A4). Web: über einen unsichtbaren Rahmen mit dem Druckdialog
+ * des Browsers (dort auch „Als PDF sichern“); iOS/Android: über den System-Druckdialog.
+ */
+export async function printDocument(html: string): Promise<boolean> {
+  if (Platform.OS === 'web') {
+    const doc = (globalThis as any).document;
+    if (!doc) return false;
+    const frame = doc.createElement('iframe');
+    frame.setAttribute('title', 'Druckansicht');
+    frame.setAttribute('aria-hidden', 'true');
+    Object.assign(frame.style, { position: 'fixed', right: '0', bottom: '0', width: '0', height: '0', border: '0' });
+    doc.body.appendChild(frame);
+    const w = frame.contentWindow;
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+    (globalThis as any).__prepmeupLastPrint = html;
+    setTimeout(() => {
+      try {
+        w.focus();
+        w.print();
+      } finally {
+        setTimeout(() => frame.remove(), 1000);
+      }
+    }, 250);
+    return true;
+  }
+  try {
+    const Print = await import('expo-print');
+    await Print.printAsync({ html });
+    return true;
+  } catch {
+    return false;
   }
 }

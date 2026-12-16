@@ -32,6 +32,8 @@ export function toBase(amount: number, unit: Unit): { dim: Dim; value: number; u
 export interface Grams {
   grams?: number;
   estimated: boolean;
+  /** Flüssigkeit/Volumen ohne hinterlegte Dichte – nicht in Gramm umrechenbar */
+  noDensity?: boolean;
 }
 
 /** Gewicht einer Zutatenmenge in Gramm – für die Nährwertberechnung. */
@@ -39,7 +41,11 @@ export function gramsOf(amount: number, unit: Unit, food?: Food): Grams {
   const b = toBase(amount, unit);
   if (b.dim === 'mass') return { grams: b.value, estimated: false };
   if (b.dim === 'volume') {
-    return { grams: b.value * (food?.density ?? 1), estimated: unit === 'EL' || unit === 'TL' };
+    // Flüssigkeiten nur mit geeigneter Dichte umrechnen. Gewürze/Kräuter ohne nennenswerte
+    // Nährwerte werden mit 1 g/ml geschätzt.
+    if (food?.density) return { grams: b.value * food.density, estimated: unit === 'EL' || unit === 'TL' };
+    if (food?.kind === 'spice') return { grams: b.value, estimated: true };
+    return { estimated: true, noDensity: true };
   }
   if (b.dim === 'count') {
     if (food?.pieceG) return { grams: b.value * food.pieceG, estimated: true };

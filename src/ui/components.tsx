@@ -14,7 +14,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, F, R, S, shadow } from './theme';
+import { C, F, R, S, shadow, FONT } from './theme';
 
 export type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -42,7 +42,7 @@ export function Button({
   a11y?: string;
 }) {
   const bg = { primary: C.sea, accent: C.pink, soft: C.coast, ghost: 'transparent', danger: C.pinkSoft }[kind];
-  const fg = { primary: C.white, accent: C.white, soft: C.navy, ghost: C.navy, danger: C.pink }[kind];
+  const fg = { primary: C.white, accent: C.ink, soft: C.navy, ghost: C.navy, danger: C.ink }[kind];
   return (
     <Pressable
       testID={testID}
@@ -55,7 +55,8 @@ export function Button({
         st.btn,
         small && st.btnSmall,
         { backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.8 : 1 },
-        kind === 'ghost' && { borderWidth: 1.5, borderColor: C.line },
+        kind === 'ghost' && { borderWidth: 1.5, borderColor: C.coastStrong },
+        kind === 'danger' && { borderWidth: 1.5, borderColor: C.pink },
         style,
       ]}
     >
@@ -121,16 +122,16 @@ export function Chip({
       disabled={!onPress}
       style={({ pressed }) => [st.chip, selected && st.chipOn, pressed && { opacity: 0.75 }]}
     >
-      {selected && onPress && <Ionicons name="checkmark" size={15} color={C.white} />}
+      {selected && onPress && <Ionicons name="checkmark" size={15} color={C.ink} />}
       {icon && !selected && <Ionicons name={icon} size={15} color={C.navy} />}
-      <Text style={[st.chipText, selected && { color: C.white }]}>{label}</Text>
+      <Text style={[st.chipText, selected && { color: C.ink, fontFamily: FONT[700] }]}>{label}</Text>
     </Pressable>
   );
 }
 
 export function Tag({ label, tone = 'coast' }: { label: string; tone?: 'coast' | 'pink' | 'sand' | 'warn' }) {
   const bg = { coast: C.coast, pink: C.pinkSoft, sand: C.sandDeep, warn: C.warnBg }[tone];
-  const fg = tone === 'pink' ? C.pink : tone === 'warn' ? C.warnInk : C.navy;
+  const fg = tone === 'pink' || tone === 'warn' ? C.ink : C.navy;
   return (
     <View style={[st.tag, { backgroundColor: bg }]}>
       <Text style={[st.tagText, { color: fg }]}>{label}</Text>
@@ -194,7 +195,7 @@ export function Meter({
       style={{ gap: 4 }}
     >
       <View style={st.meterHead}>
-        <Text style={[compact ? F.tiny : F.small, { color: C.navy, fontWeight: '600' }]}>{label}</Text>
+        <Text style={[compact ? F.tiny : F.small, { color: C.navy, fontFamily: FONT[600] }]}>{label}</Text>
         <Text style={[compact ? F.tiny : F.small, F.num, { color: C.navy }]}>{text}</Text>
       </View>
       <View style={[st.meterTrack, compact && { height: 8 }]}>
@@ -202,8 +203,8 @@ export function Meter({
       </View>
       {!compact && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <Ionicons name={reached ? 'checkmark-circle' : 'alert-circle-outline'} size={15} color={reached ? C.sea : C.pink} />
-          <Text style={[F.tiny, { color: reached ? C.navy : C.pink, fontWeight: '600' }]}>
+          <Ionicons name={reached ? 'checkmark-circle' : 'alert-circle-outline'} size={15} color={reached ? C.navy : C.ink} />
+          <Text style={[F.tiny, { color: reached ? C.navy : C.ink, fontFamily: FONT[600] }]}>
             {status}
             {provisional ? ' · vorläufig' : ''}
           </Text>
@@ -221,10 +222,10 @@ export function Field({
 }: TextInputProps & { label: string; hint?: string; style?: StyleProp<ViewStyle> }) {
   return (
     <View style={[{ gap: 6 }, style]}>
-      <Text style={[F.small, { color: C.navy, fontWeight: '600' }]}>{label}</Text>
+      <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>{label}</Text>
       <TextInput
         accessibilityLabel={label}
-        placeholderTextColor="#7A8A99"
+        placeholderTextColor={C.placeholder}
         {...props}
         style={[st.input, props.multiline && { minHeight: 110, textAlignVertical: 'top', paddingTop: 12 }]}
       />
@@ -296,7 +297,7 @@ export function Segmented<T extends string>({
           onPress={() => onChange(o.value)}
           style={[st.segItem, value === o.value && st.segOn]}
         >
-          <Text style={[F.small, { fontWeight: '700', color: value === o.value ? C.white : C.navy }]}>{o.label}</Text>
+          <Text style={[F.small, { fontFamily: FONT[700], color: value === o.value ? C.ink : C.navy }]}>{o.label}</Text>
         </Pressable>
       ))}
     </View>
@@ -305,9 +306,9 @@ export function Segmented<T extends string>({
 
 export function Notice({ text, icon = 'information-circle-outline', tone = 'coast', children }: { text?: string; icon?: IconName; tone?: 'coast' | 'warn' | 'pink'; children?: React.ReactNode }) {
   const bg = { coast: C.coast, warn: C.warnBg, pink: C.pinkSoft }[tone];
-  const fg = tone === 'warn' ? C.warnInk : tone === 'pink' ? C.pink : C.navy;
+  const fg = tone === 'warn' || tone === 'pink' ? C.ink : C.navy;
   return (
-    <View style={[st.notice, { backgroundColor: bg }]} accessibilityRole="text">
+    <View style={[st.notice, { backgroundColor: bg }, tone !== 'coast' && { borderLeftWidth: 4, borderLeftColor: C.pink }]} accessibilityRole="text">
       <Ionicons name={icon} size={20} color={fg} style={{ marginTop: 1 }} />
       <View style={{ flex: 1, gap: 6 }}>
         {text ? <Text style={[F.small, { color: fg }]}>{text}</Text> : null}
@@ -373,8 +374,12 @@ export function Sheet({
   );
 }
 
-export function Row({ children, style, gap = S.sm }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; gap?: number }) {
-  return <View style={[{ flexDirection: 'row', alignItems: 'center', gap, flexWrap: 'wrap' }, style]}>{children}</View>;
+export function Row({ children, style, gap = S.sm, testID }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; gap?: number; testID?: string }) {
+  return (
+    <View testID={testID} style={[{ flexDirection: 'row', alignItems: 'center', gap, flexWrap: 'wrap' }, style]}>
+      {children}
+    </View>
+  );
 }
 
 export const st = StyleSheet.create({
@@ -388,7 +393,7 @@ export const st = StyleSheet.create({
     gap: 8,
   },
   btnSmall: { minHeight: 44, paddingHorizontal: 14 },
-  btnText: { fontSize: 16, fontWeight: '700' },
+  btnText: { fontSize: 16, fontFamily: FONT[700] },
   iconBtn: { width: 44, height: 44, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center' },
   chip: {
     minHeight: 40,
@@ -401,11 +406,11 @@ export const st = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  chipOn: { backgroundColor: C.sea, borderColor: C.sea },
-  chipText: { fontSize: 15, fontWeight: '600', color: C.navy },
+  chipOn: { backgroundColor: C.pink, borderColor: C.pink },
+  chipText: { fontSize: 15, fontFamily: FONT[600], color: C.navy },
   tag: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: R.pill },
-  tagText: { fontSize: 13, fontWeight: '700' },
-  card: { backgroundColor: C.card, borderRadius: R.lg, padding: S.lg, gap: S.md, ...shadow },
+  tagText: { fontSize: 13, fontFamily: FONT[700] },
+  card: { backgroundColor: C.card, borderRadius: R.lg, padding: S.lg, gap: S.md, borderWidth: 1, borderColor: '#F1E8E3', ...shadow },
   sectionRow: { flexDirection: 'row', alignItems: 'flex-end', gap: S.md },
   meterHead: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
   meterTrack: { height: 10, borderRadius: R.pill, backgroundColor: C.sandDeep, overflow: 'hidden' },
@@ -418,17 +423,18 @@ export const st = StyleSheet.create({
     backgroundColor: C.white,
     paddingHorizontal: 14,
     fontSize: 16,
+    fontFamily: FONT[400],
     color: C.navy,
   },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   segment: { flexDirection: 'row', backgroundColor: C.coast, borderRadius: R.pill, padding: 4, gap: 4 },
   segItem: { flex: 1, minHeight: 40, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
-  segOn: { backgroundColor: C.sea },
+  segOn: { backgroundColor: C.pink },
   notice: { flexDirection: 'row', gap: 10, padding: S.md, borderRadius: R.md },
   empty: { alignItems: 'center', gap: S.md, padding: S.xxl },
   emptyIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: C.coast, alignItems: 'center', justifyContent: 'center' },
   sheetWrap: { flex: 1, backgroundColor: C.sand },
-  sheetWeb: { backgroundColor: 'rgba(11,58,68,0.35)', alignItems: 'center', justifyContent: 'flex-end' },
+  sheetWeb: { backgroundColor: 'rgba(33,70,105,0.38)', alignItems: 'center', justifyContent: 'flex-end' },
   sheetWebInner: { width: '100%', maxWidth: 720, height: '94%', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' },
   sheet: { flex: 1, backgroundColor: C.sand },
   sheetHead: {

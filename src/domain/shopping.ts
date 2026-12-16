@@ -50,12 +50,16 @@ export function cookedPortions(plan: WeekPlan): { recipeId: string; servings: nu
   return out;
 }
 
-export function requirements(plan: WeekPlan, recipes: Record<string, Recipe>): Requirement[] {
+/**
+ * Wochenbedarf über alle Rezepte. `people` skaliert alle Mengen (Standard: eine Person).
+ * Identische Zutaten und kompatible Einheiten werden zusammengeführt.
+ */
+export function requirements(plan: WeekPlan, recipes: Record<string, Recipe>, people = 1): Requirement[] {
   const map = new Map<string, Requirement>();
   for (const { recipeId, servings } of cookedPortions(plan)) {
     const r = recipes[recipeId];
     if (!r) continue;
-    const k = servings / Math.max(1, r.servings);
+    const k = (servings * Math.max(1, people)) / Math.max(1, r.servings);
     for (const ing of r.ingredients) {
       if (ing.foodId === 'wasser') continue;
       const key = foodKeyOf(ing);
@@ -126,9 +130,10 @@ export function buildShoppingList(
   recipes: Record<string, Recipe>,
   pantry: PantryItem[],
   packs: Record<string, PackSize | null>,
+  people = 1,
 ): ShoppingItem[] {
   if (!plan) return [];
-  const reqs = requirements(plan, recipes);
+  const reqs = requirements(plan, recipes, people);
   const items: ShoppingItem[] = [];
   for (const req of reqs) {
     const food = req.food;
@@ -246,4 +251,35 @@ export function leftoverHints(items: ShoppingItem[], recipes: Recipe[], plannedI
     }
   }
   return hints;
+}
+
+/** Menge einer Einkaufszeile als Text, z. B. „350 g“ oder „4 Stück + 100 g“. */
+export function itemQtyText(it: ShoppingItem, mode: 'need' | 'toBuy' | 'buy' = 'toBuy'): string {
+  const parts = it.lines
+    .map((l) => {
+      const v = mode === 'need' ? l.need : mode === 'buy' ? (l.buy ?? l.toBuy) : l.toBuy;
+      return v > 1e-6 ? fmtQty(v, l.unit) : '';
+    })
+    .filter(Boolean);
+  if (it.amountMissing) parts.push('Menge offen');
+  return parts.join(' + ');
+}
+
+/**
+ * Bring!-Export als kopierbarer Text: eine Zutat mit Gesamtmenge pro Zeile, ohne Duplikate.
+ * Gewürze/Basics und bereits vorrätige Zutaten werden weggelassen. Keine direkte Synchronisierung.
+ */
+export function bringExportText(items: ShoppingItem[], opts: { rounded?: boolean; skip?: Set<string> } = {}): string {
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const it of items) {
+    if (it.basic || !it.needsPurchase || opts.skip?.has(it.key)) continue;
+    const name = it.name.replace(/\s*\(.*?\)\s*/g, ' ').trim();
+    const id = name.toLowerCase();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const qty = itemQtyText(it, opts.rounded ? 'buy' : 'toBuy');
+    lines.push(qty ? `${name} ${qty}` : name);
+  }
+  return lines.join('\n');
 }

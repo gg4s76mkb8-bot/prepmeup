@@ -1,7 +1,7 @@
 import { FOOD_BY_ID, matchFood } from '../foods';
 import { recipeNutrition, scaleIngredients } from '../nutrition';
 import { generateWeek, dayBalance, suggestSupplement } from '../planner';
-import { proteinFactor, proteinTarget, mealTargets } from '../protein';
+import { proteinTarget, mealTargets } from '../protein';
 import { SEED_RECIPES } from '../seed';
 import { buildShoppingList, leftoverHints, requirements } from '../shopping';
 import { extractInstagramUrl, parseCaption, parseIngredientLine } from '../instagram';
@@ -13,28 +13,31 @@ import { defaultProfile } from '../../store/store';
 const byId: Record<string, Recipe> = Object.fromEntries(SEED_RECIPES.map((r) => [r.id, r]));
 const profile: Profile = { ...defaultProfile, weightKg: 65, age: 32, sex: 'female' };
 
-describe('Proteinziel (DGE)', () => {
-  it('rechnet Körpergewicht × Faktor', () => {
+describe('Proteinziel (dynamisch)', () => {
+  it('rechnet Körpergewicht × gewählter Faktor', () => {
     const t = proteinTarget(profile);
     expect(t.factor).toBe(0.8);
     expect(t.exact).toBeCloseTo(52);
     expect(t.target).toBe(52);
-    expect(t.calc).toBe('65 kg × 0,8 g/kg = 52 g → 52 g pro Tag');
+    expect(t.calc).toBe('65 kg × 0,8 g/kg = 52 g pro Tag');
   });
-  it('gleicher Faktor für Frauen und Männer bei Erwachsenen, höher ab 65 und in der Stillzeit', () => {
-    expect(proteinFactor({ age: 40, sex: 'male', condition: 'none' }).factor).toBe(0.8);
-    expect(proteinFactor({ age: 40, sex: 'female', condition: 'none' }).factor).toBe(0.8);
-    expect(proteinFactor({ age: 70, sex: 'female', condition: 'none' }).factor).toBe(1.0);
-    expect(proteinFactor({ age: 17, sex: 'male', condition: 'none' }).factor).toBe(0.9);
-    expect(proteinFactor({ age: 30, sex: 'female', condition: 'lactating' }).factor).toBe(1.2);
+  it('Geschlecht allein bestimmt den Faktor nicht; besondere Situationen ohne automatische Empfehlung', () => {
+    const m = proteinTarget({ ...profile, sex: 'male', proteinFactor: 1.6 });
+    const f = proteinTarget({ ...profile, sex: 'female', proteinFactor: 1.6 });
+    expect(m.target).toBe(f.target);
+    const preg = proteinTarget({ ...profile, condition: 'pregnant' });
+    expect(preg.factor).toBe(0.8); // keine automatische Erhöhung
+    expect(preg.needsReview).toBe(true);
+    expect(preg.hints.join(' ')).toMatch(/keine automatische Standardempfehlung/);
+    expect(proteinTarget({ ...profile, condition: 'kidney', manualProteinTarget: 50 }).needsReview).toBe(false);
   });
-  it('manuelles Ziel hat Vorrang, Vorschlag wird trotzdem aktualisiert', () => {
+  it('manuelles Ziel hat Vorrang, Rechenwert wird trotzdem aktualisiert', () => {
     const t = proteinTarget({ ...profile, weightKg: 70, manualProteinTarget: 90 });
     expect(t.target).toBe(90);
     expect(t.suggested).toBe(56);
     expect(t.manual).toBe(true);
   });
-  it('verteilt das Ziel flexibel auf die Mahlzeiten', () => {
+  it('verteilt das Ziel auf die Mahlzeiten (Summe stimmt)', () => {
     const m = mealTargets(60);
     expect(m.breakfast + m.lunch + m.dinner + m.snack).toBe(60);
   });
@@ -250,7 +253,7 @@ Zubereitung:
       ['Haferflocken', 100, 'g', 'haferflocken'],
       ['Magerquark', 250, 'g', 'magerquark'],
       ['Eier', 2, 'Stück', 'ei'],
-      ['Backpulver', 0.5, 'TL', 'gewuerz'],
+      ['Backpulver', 0.5, 'TL', 'backpulver'],
       ['Beeren nach Belieben', undefined, 'Stück', 'beeren'],
       ['Ahornsirup', undefined, 'EL', 'ahornsirup'],
     ]);

@@ -34,6 +34,8 @@ export interface RecipeDraft {
   missing: string[];
   mealTypes: Slot[];
   tags: string[];
+  /** Screenshot oder Foto aus dem Import (optional) */
+  photoUri?: string;
 }
 
 const UNIT_WORDS: [RegExp, Unit][] = [
