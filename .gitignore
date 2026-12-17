@@ -40,3 +40,8 @@ yarn-error.*
 /ios
 /android
 e2e/screenshots/
+
+# Firebase
+.firebaserc
+firebase-debug.log
+firestore-debug.log

@@ -1,4 +1,8 @@
-import { Ingredient, Recipe, Slot, Unit } from './types';
+import { Ingredient, Recipe, Slot, Unit } from '../types';
+import { CATEGORIES } from '../catalog';
+void CATEGORIES;
+
+/** Nur für automatisierte Tests – wird nicht in die App ausgeliefert. */
 
 type I = [name: string, amount: number | undefined, unit: Unit, foodId?: string];
 
@@ -33,8 +37,6 @@ function r(
   };
 }
 
-export const DEFAULT_TAGS = ['Meal Prep', 'Glutenfrei', 'Vegan', 'Vegetarisch', 'Proteinreich', 'Schnell'];
-export const CATEGORIES = ['Frühstück', 'Bowl', 'Hauptgericht', 'Salat', 'Suppe & Curry', 'Snack', 'Dessert', 'Sonstiges'];
 
 export const SEED_RECIPES: Recipe[] = [
   r('seed_crepes', 'Glutenfreie vegane Crêpes', 2, ['breakfast', 'snack'], ['Vegan', 'Glutenfrei', 'Vegetarisch'], 'Frühstück', 25,

@@ -120,7 +120,7 @@ export function Chip({
       accessibilityLabel={label}
       onPress={onPress}
       disabled={!onPress}
-      style={({ pressed }) => [st.chip, selected && st.chipOn, pressed && { opacity: 0.75 }]}
+      style={({ pressed }) => [st.chip, selected && { backgroundColor: C.pink, borderColor: C.pink }, pressed && { opacity: 0.75 }]}
     >
       {selected && onPress && <Ionicons name="checkmark" size={15} color={C.ink} />}
       {icon && !selected && <Ionicons name={icon} size={15} color={C.navy} />}
@@ -295,7 +295,7 @@ export function Segmented<T extends string>({
           accessibilityRole="tab"
           aria-selected={value === o.value}
           onPress={() => onChange(o.value)}
-          style={[st.segItem, value === o.value && st.segOn]}
+          style={[st.segItem, value === o.value && { backgroundColor: C.pink }]}
         >
           <Text style={[F.small, { fontFamily: FONT[700], color: value === o.value ? C.ink : C.navy }]}>{o.label}</Text>
         </Pressable>
@@ -406,7 +406,6 @@ export const st = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  chipOn: { backgroundColor: C.pink, borderColor: C.pink },
   chipText: { fontSize: 15, fontFamily: FONT[600], color: C.navy },
   tag: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: R.pill },
   tagText: { fontSize: 13, fontFamily: FONT[700] },
@@ -429,7 +428,6 @@ export const st = StyleSheet.create({
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   segment: { flexDirection: 'row', backgroundColor: C.coast, borderRadius: R.pill, padding: 4, gap: 4 },
   segItem: { flex: 1, minHeight: 40, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
-  segOn: { backgroundColor: C.pink },
   notice: { flexDirection: 'row', gap: 10, padding: S.md, borderRadius: R.md },
   empty: { alignItems: 'center', gap: S.md, padding: S.xxl },
   emptyIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: C.coast, alignItems: 'center', justifyContent: 'center' },

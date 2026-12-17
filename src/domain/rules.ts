@@ -5,6 +5,7 @@
  * was nicht eindeutig freigegeben werden kann, wird sichtbar gemeldet.
  */
 import { ALLERGEN_LABEL, Allergen, FOOD_BY_ID, Food, foodKeyOf, normalizeName } from './foods';
+import { rulesFromProfile } from './person';
 import { DietRules, Ingredient, Profile, Recipe, Tolerance } from './types';
 
 export type GlutenState = 'free' | 'contains' | 'check' | 'unknown';
@@ -91,7 +92,9 @@ export function allergensOf(ing: Pick<Ingredient, 'name' | 'foodId' | 'glutenFre
 // ---------- Prüfung von Zutaten und Rezepten ----------
 
 export type IssueLevel = 'block' | 'review' | 'info';
-export type IssueRule = 'gluten' | 'histamine' | 'pork' | 'blocked' | 'unknown' | 'nutrition' | 'tag';
+export type IssueRule = 'gluten' | 'histamine' | 'pork' | 'blocked' | 'unknown' | 'nutrition' | 'tag' | 'allergy' | 'lactose' | 'fructose' | 'diet';
+/** allergy = Allergie · medical = medizinisch notwendig · intolerance = Unverträglichkeit · preference = Präferenz */
+export type IssueClass = 'allergy' | 'medical' | 'intolerance' | 'preference';
 
 export interface Issue {
   level: IssueLevel;
@@ -100,6 +103,10 @@ export interface Issue {
   /** foodId oder Namensschlüssel – zum direkten Festlegen der Verträglichkeit */
   key?: string;
   text: string;
+  /** Art der Einschränkung */
+  cls?: IssueClass;
+  /** id der betroffenen Zutat im Rezept */
+  ingredientId?: string;
 }
 
 export function checkIngredient(ing: Ingredient, rules: DietRules): Issue[] {
@@ -107,26 +114,48 @@ export function checkIngredient(ing: Ingredient, rules: DietRules): Issue[] {
   const name = ing.name.trim() || 'Zutat';
   const key = toleranceKey(ing);
   if (ing.foodId === 'wasser') return out;
-  if (isBlocked(ing, rules)) out.push({ level: 'block', rule: 'blocked', ingredient: name, key, text: `${name}: von dir gesperrte Zutat` });
+  if (isBlocked(ing, rules)) out.push({ level: 'block', rule: 'blocked', ingredient: name, key, text: `${name}: von dir gesperrte Zutat`, cls: 'preference' });
   const pork = porkOf(ing);
-  if (rules.noPork && pork === 'yes') out.push({ level: 'block', rule: 'pork', ingredient: name, key, text: `${name}: enthält Schwein` });
+  if (rules.noPork && pork === 'yes') out.push({ level: 'block', rule: 'pork', ingredient: name, key, text: `${name}: enthält Schwein`, cls: 'preference' });
   if (rules.noPork && pork === 'check') out.push({ level: 'review', rule: 'pork', ingredient: name, key, text: `${name}: kann Schwein enthalten – Herkunft prüfen` });
   if (rules.strictGluten) {
     const g = glutenOf(ing);
-    if (g === 'contains') out.push({ level: 'block', rule: 'gluten', ingredient: name, key, text: `${name}: glutenhaltig` });
+    if (g === 'contains') out.push({ level: 'block', rule: 'gluten', ingredient: name, key, text: `${name}: glutenhaltig`, cls: rules.celiac ? 'medical' : 'intolerance' });
     else if (g === 'check')
-      out.push({ level: 'review', rule: 'gluten', ingredient: name, key, text: `${name}: nur mit Kennzeichnung „glutenfrei“ – bitte prüfen und bestätigen` });
+      out.push({ level: 'review', rule: 'gluten', ingredient: name, key, text: `${name}: nur mit Kennzeichnung „glutenfrei“ – bitte prüfen und bestätigen`, cls: rules.celiac ? 'medical' : 'intolerance' });
     else if (g === 'unknown') out.push({ level: 'review', rule: 'unknown', ingredient: name, key, text: `${name}: unbekannte Zutat – Glutenfreiheit nicht belegt` });
+  }
+  const food = ingredientFood(ing);
+  const n = lower(ing.name);
+  // Allergien: strikter Ausschluss (Kreuzkontakt beachten)
+  for (const a of rules.allergies ?? []) {
+    if (allergensOf(ing).includes(a) || (!food && a === 'nuts' && has(n, ['nuss', 'nüsse', 'mandel', 'cashew', 'pistazie'])) || (!food && a === 'peanuts' && n.includes('erdnuss')) || (!food && a === 'eggs' && /(^| )ei(er)?( |$)/.test(n)))
+      out.push({ level: 'block', rule: 'allergy', cls: 'allergy', ingredient: name, key, text: `${name}: enthält ${ALLERGEN_LABEL[a]} (Allergie) – strikt meiden, Kreuzkontakt vermeiden` });
+  }
+  if (rules.allergies?.length && !food && !ing.foodId && ing.name.trim())
+    out.push({ level: 'review', rule: 'unknown', cls: 'allergy', ingredient: name, key, text: `${name}: unbekannte Zutat – Allergene nicht belegt, Zutatenliste prüfen` });
+  if (rules.lactose && food?.lactose === 'high')
+    out.push({ level: 'block', rule: 'lactose', cls: 'intolerance', ingredient: name, key, text: `${name}: laktosereich – laktosefreie oder pflanzliche Alternative verwenden` });
+  if (rules.fructose && food?.fructose === 'high')
+    out.push({ level: 'block', rule: 'fructose', cls: 'intolerance', ingredient: name, key, text: `${name}: fruktosereich – bei Fruktosemalabsorption meist ungünstig` });
+  const diet = rules.diet ?? 'omni';
+  if (diet !== 'omni') {
+    const meat = food?.meat || porkOf(ing) === 'yes' || has(n, ['fleisch', 'hähnchen', 'huhn', 'rind', 'pute', 'wurst', 'schinken', 'speck']);
+    const fish = food?.fish || has(n, ['fisch', 'lachs', 'thunfisch', 'garnele', 'shrimp']);
+    const animal = food?.animal || meat || fish || has(n, ['butter', 'käse', 'milch', 'sahne', 'quark', 'joghurt', 'honig']) && !food?.dairy;
+    const label = diet === 'vegan' ? 'vegan' : diet === 'vegetarian' ? 'vegetarisch' : 'pescetarisch';
+    const breaks = diet === 'pescetarian' ? meat : diet === 'vegetarian' ? meat || fish : animal || food?.id === 'ei';
+    if (breaks) out.push({ level: 'block', rule: 'diet', cls: 'preference', ingredient: name, key, text: `${name}: nicht ${label}` });
   }
   if (rules.histamine !== 'off') {
     const h = histamineOf(ing, rules);
-    const food = ingredientFood(ing);
     const why = !h.personal && food?.histamineNote ? ` (${food.histamineNote})` : '';
-    if (h.state === 'no') out.push({ level: 'block', rule: 'histamine', ingredient: name, key, text: `${name}: ${h.personal ? 'für dich unverträglich' : 'meist histaminreich'}${why}` });
+    if (h.state === 'no') out.push({ level: 'block', rule: 'histamine', cls: 'intolerance', ingredient: name, key, text: `${name}: ${h.personal ? 'für dich unverträglich' : 'meist histaminreich'}${why}` });
     else if (h.state === 'unclear')
       out.push({
         level: rules.histamine === 'strict' ? 'review' : 'info',
         rule: 'histamine',
+        cls: 'intolerance',
         ingredient: name,
         key,
         text: `${name}: Verträglichkeit unklar${why}`,
@@ -134,7 +163,7 @@ export function checkIngredient(ing: Ingredient, rules: DietRules): Issue[] {
   } else {
     // Auch ohne Histaminmodus: persönlich als unverträglich markierte Zutaten werden ausgeschlossen.
     const personal = rules.tolerances[key];
-    if (personal === 'no') out.push({ level: 'block', rule: 'histamine', ingredient: name, key, text: `${name}: für dich unverträglich` });
+    if (personal === 'no') out.push({ level: 'block', rule: 'histamine', cls: 'intolerance', ingredient: name, key, text: `${name}: für dich unverträglich` });
   }
   return out;
 }
@@ -153,7 +182,7 @@ export function checkRecipe(recipe: Recipe, rules: DietRules): RecipeCheck {
   const allergens = new Set<Allergen>();
   const notes = new Set<string>();
   for (const ing of recipe.ingredients) {
-    issues.push(...checkIngredient(ing, rules));
+    issues.push(...checkIngredient(ing, rules).map((x) => ({ ...x, ingredientId: ing.id })));
     for (const a of allergensOf(ing)) allergens.add(a);
     const food = ingredientFood(ing);
     if (food?.fish) notes.add('Fisch nur bei bekannter Verträglichkeit und gesicherter Kühlkette – möglichst sehr frisch oder direkt tiefgekühlt.');
@@ -214,4 +243,4 @@ export const HISTAMINE_CANDIDATES = () =>
   Object.values(FOOD_BY_ID).filter((f) => f.histamine !== 'ok' || f.fish);
 
 /** Profil-Helfer */
-export const rulesOf = (p: Pick<Profile, 'rules'>): DietRules => ({ ...defaultRules(), ...(p.rules ?? {}) });
+export const rulesOf = (p: Pick<Profile, 'rules'> & Partial<Pick<Profile, 'prefs' | 'intolerances'>>): DietRules => rulesFromProfile(p);

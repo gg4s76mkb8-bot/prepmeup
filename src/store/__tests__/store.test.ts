@@ -8,6 +8,10 @@ import { proteinTarget } from '../../domain/protein';
 const W = '2026-12-14';
 
 import { useStore as store } from '../store';
+import { SEED_RECIPES } from '../../domain/__fixtures__/recipes';
+
+/** Testrezepte laden (die App selbst startet mit leerer Rezeptdatenbank) */
+const loadFixtures = () => store.setState({ recipes: Object.fromEntries(SEED_RECIPES.map((r) => [r.id, { ...r, createdAt: 1, updatedAt: 1 }])) });
 
 /** Simuliert einen Neustart: Arbeitsspeicher leeren, dann aus dem Gerätespeicher laden. */
 async function freshStore() {
@@ -27,6 +31,7 @@ beforeEach(async () => {
   await new Promise((r) => setTimeout(r, 5));
   await AsyncStorage.clear();
   store.getState().resetAll();
+  loadFixtures();
 });
 
 it('vollständiger Ablauf: Import → Entwurf korrigieren → speichern → Charge → Einkauf → Bilanz → Teilen → Neustart', async () => {
@@ -138,20 +143,24 @@ it('Merkmale umbenennen wirkt auf Rezepte und Filter', async () => {
   expect(s().profile.dietFilters).toEqual(['Pflanzlich']);
 });
 
-describe('Migration auf Datenstand 2 (Ernährungsbriefing)', () => {
-  test('altes Profil und alte Basisrezepte werden übernommen, eigene Rezepte bleiben unverändert', async () => {
+describe('Migration auf Datenstand 3 (leere Rezeptdatenbank)', () => {
+  test('alle bisherigen Rezepte werden entfernt, Pläne und Einkaufshaken bereinigt, Profil bleibt', async () => {
     const old = {
       state: {
         recipes: {
           seed_chicken: { id: 'seed_chicken', title: 'Alt', servings: 2, ingredients: [], steps: [], category: 'Sonstiges', mealTypes: ['lunch'], tags: [], favorite: true, createdAt: 1000, updatedAt: 1001 },
-          mine: { id: 'mine', title: 'Mein Rezept', servings: 1, ingredients: [{ id: 'x', name: 'Weizenmehl', amount: 50, unit: 'g' }], steps: [], category: 'Sonstiges', mealTypes: ['lunch'], tags: [], favorite: false, createdAt: 1000, updatedAt: 99999 },
+          mine: { id: 'mine', title: 'Mein Rezept', servings: 1, ingredients: [], steps: [], category: 'Sonstiges', mealTypes: ['lunch'], tags: [], favorite: false, createdAt: 1000, updatedAt: 99999 },
         },
         tags: [],
-        profile: { name: '', age: 70, weightKg: 60, condition: 'pregnant2', mealShares: { breakfast: 0.25, lunch: 0.3, dinner: 0.3, snack: 0.15 }, onboarded: true, dietFilters: [] },
-        weeks: {},
-        pantry: [],
+        profile: { name: 'Anna', age: 70, weightKg: 60, condition: 'pregnant2', mealShares: { breakfast: 0.25, lunch: 0.3, dinner: 0.3, snack: 0.15 }, onboarded: true, dietFilters: [] },
+        weeks: {
+          '2026-12-14': {
+            accepted: { weekStart: '2026-12-14', entries: [{ id: 'e1', day: 0, slot: 'lunch', recipeId: 'mine', servings: 1, pinned: false, batchId: 'b1' }], batches: [{ id: 'b1', recipeId: 'mine', cookDay: -1, totalServings: 2 }], createdAt: 1, auto: false },
+          },
+        },
+        pantry: [{ foodKey: 'reis', name: 'Reis', amount: 500, unit: 'g', opened: false }],
         packs: {},
-        checked: {},
+        checked: { '2026-12-14': { reis: 'x' } },
         regen: {},
       },
       version: 1,
@@ -159,17 +168,29 @@ describe('Migration auf Datenstand 2 (Ernährungsbriefing)', () => {
     await AsyncStorage.setItem('prepmeup-v1', JSON.stringify(old));
     await store.persist.rehydrate();
     const st = store.getState();
+    expect(Object.keys(st.recipes)).toHaveLength(0);
+    expect(st.weeks['2026-12-14']).toBeUndefined();
+    expect(st.checked['2026-12-14']).toBeUndefined();
+    expect(st.profile.name).toBe('Anna');
     expect(st.profile.condition).toBe('pregnant');
-    expect(st.profile.proteinFactor).toBe(1.0);
-    expect(st.profile.mealShares).toEqual({ breakfast: 35, lunch: 40, dinner: 40, snack: 25 });
-    expect(st.profile.rules.strictGluten).toBeDefined();
-    // unverändertes Basisrezept → neue Fassung, Favorit bleibt
-    expect(st.recipes.seed_chicken.title).not.toBe('Alt');
-    expect(st.recipes.seed_chicken.favorite).toBe(true);
-    // eigenes Rezept bleibt exakt erhalten
-    expect(st.recipes.mine.title).toBe('Mein Rezept');
-    expect(st.recipes.mine.ingredients[0].name).toBe('Weizenmehl');
-    // neue Basisrezepte sind ergänzt
-    expect(st.recipes.seed_hirsebrei).toBeDefined();
+    expect(st.pantry).toHaveLength(1);
+  });
+
+  test('nach Reset und Neustart werden keine Beispielrezepte wieder angelegt', async () => {
+    store.getState().resetAll();
+    expect(Object.keys(store.getState().recipes)).toHaveLength(0);
+    await new Promise((r) => setTimeout(r, 10));
+    await store.persist.rehydrate();
+    expect(Object.keys(store.getState().recipes)).toHaveLength(0);
+  });
+
+  test('Rezept löschen entfernt verknüpfte Planeinträge', () => {
+    const st = store.getState();
+    st.proposeWeek(W);
+    const used = store.getState().weeks[W].draft!.entries[0].recipeId;
+    st.deleteRecipe(used);
+    expect(store.getState().weeks[W].draft!.entries.some((e) => e.recipeId === used)).toBe(false);
+    store.getState().deleteAllRecipes();
+    expect(store.getState().weeks[W]).toBeUndefined();
   });
 });

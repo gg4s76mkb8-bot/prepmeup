@@ -62,7 +62,7 @@ export const ALLERGEN_LABEL: Record<Allergen, string> = {
 };
 
 /** Nennenswerte Quelle für … (keine Mengenangabe, keine Versorgungsgarantie) */
-export type Micro = 'iron' | 'calcium' | 'magnesium' | 'zinc' | 'folate' | 'b12' | 'vitD' | 'omega3' | 'vitC';
+export type Micro = 'iron' | 'calcium' | 'magnesium' | 'zinc' | 'folate' | 'b12' | 'vitD' | 'omega3' | 'vitC' | 'iodine';
 
 export interface Food {
   id: string;
@@ -98,6 +98,22 @@ export interface Food {
   season?: number[];
   /** Farbe für die Gericht-Vorschau */
   color: string;
+  /** Fleisch (für vegetarisch/vegan/pescetarisch) */
+  meat?: boolean;
+  /** Laktosegehalt: high = relevant, low = meist gut verträglich (z. B. Hartkäse) */
+  lactose?: 'high' | 'low';
+  /** Fruktose: high = bei Fruktosemalabsorption meist ungünstig */
+  fructose?: 'high';
+  /** tierischen Ursprungs (für vegan) */
+  animal?: boolean;
+  /** muss gekühlt transportiert werden (Brotdose, Picknick) */
+  perishable?: boolean;
+  /** Hinweis zur Lebensmittelsicherheit bei Kleinkindern */
+  childNote?: string;
+  /** Mindestalter in Jahren (z. B. Honig ab 1 Jahr) */
+  minAge?: number;
+  /** grober Preis je kg/l in Euro – nur für Budgetschätzungen */
+  price?: number;
   /** roh oder gegart – auf diesen Zustand beziehen sich die Werte */
   state?: 'roh' | 'gegart' | 'verzehrfertig';
 }
@@ -234,7 +250,7 @@ export const FOODS: Food[] = [
   f('tamari', 'Tamari / Sojasauce', OS, 'other', [10, 70, 0, 6, 0], '#4A2C1E', { density: 1.1, aliases: ['tamari', 'sojasauce', 'sojasoße', 'soy sauce', 'fischsauce', 'miso'], gluten: 'check', histamine: 'avoid', histamineNote: 'fermentiert', allergens: ['soy'] }),
   f('essig', 'Essig', OS, 'other', [0, 20, 0, 0.5, 0], '#D8C27A', { density: 1.0, aliases: ['balsamico', 'apfelessig', 'weißweinessig', 'reisessig', 'essig'], histamine: 'avoid', histamineNote: 'Essigprodukt', allergens: ['sulphites'] }),
   f('wein', 'Wein (zum Kochen)', GP, 'other', [0.1, 70, 0, 2.6, 0], '#8C2E3B', { density: 1.0, aliases: ['weißwein', 'rotwein', 'wein', 'bier', 'sekt', 'rum'], histamine: 'avoid', histamineNote: 'Alkohol', allergens: ['sulphites'] }),
-  f('ahornsirup', 'Ahornsirup', OS, 'other', [0, 260, 0, 67, 0], '#B7701F', { generic: true, density: 1.3, aliases: ['ahornsirup', 'agavendicksaft', 'honig', 'maple syrup', 'zucker'], addedSugar: true }),
+  f('ahornsirup', 'Ahornsirup', OS, 'other', [0, 260, 0, 67, 0], '#B7701F', { generic: true, density: 1.3, aliases: ['ahornsirup', 'agavendicksaft', 'maple syrup'], addedSugar: true }),
   f('currypaste', 'Currypaste', OS, 'other', [2, 120, 7, 12, 3], '#C64A2B', { density: 1.0, generic: true, aliases: ['rote currypaste', 'grüne currypaste'], gluten: 'check', histamine: 'check', histamineNote: 'kann Fischsauce/fermentierte Zutaten enthalten' }),
   f('gemuesebruehe', 'Gemüsebrühe', OS, 'spice', [0, 5, 0, 0.5, 0], '#D8B46A', { aliases: ['brühe', 'gemüsebrühe', 'hühnerbrühe', 'fond'], gluten: 'check', histamine: 'check', histamineNote: 'oft mit Hefeextrakt', allergens: ['celery'] }),
   f('gewuerz', 'Gewürze', OS, 'spice', [0, 0, 0, 0, 0], '#B8835A', {
@@ -248,7 +264,63 @@ export const FOODS: Food[] = [
   f('wasser', 'Wasser', GP, 'spice', [0, 0, 0, 0, 0], '#DCEAF2', { aliases: ['wasser', 'water'], density: 1 }),
   // Tiefkühl
   f('edamame', 'Edamame (TK, geschält)', TK, 'legume', [11, 120, 5, 4, 5], '#6DA544', { aliases: ['edamame', 'sojabohnen'], pack: { amount: 400, unit: 'g' }, allergens: ['soy'], histamine: 'check', histamineNote: 'Soja – individuell prüfen', micro: ['folate', 'iron'] }),
+
+  // Ergänzung 3.0 – Familie, Brotdose, Ereignisse
+  f('sonnenblumenoel', 'Sonnenblumenöl', OS, 'fat', [0, 884, 100, 0, 0], '#F2D46B', { density: 0.92, aliases: ['sonnenblumenöl', 'sunflower oil'], pack: { amount: 1000, unit: 'ml' }, state: 'verzehrfertig' }),
+  f('rapsoel', 'Rapsöl', OS, 'fat', [0, 884, 100, 0, 0], '#E8C84A', { density: 0.92, aliases: ['rapsöl', 'pflanzenöl', 'rapeseed oil'], pack: { amount: 1000, unit: 'ml' }, micro: ['omega3'], state: 'verzehrfertig' }),
+  f('butter', 'Butter', KR, 'fat', [0.7, 741, 83, 0.6, 0], '#F6E3A0', { aliases: ['butter'], pack: { amount: 250, unit: 'g' }, allergens: ['milk'], dairy: 'animal', lactose: 'low', state: 'verzehrfertig' }),
+  f('gouda', 'Gouda (jung)', KR, 'dairy', [25, 356, 27, 0, 0], '#F3CF6A', { aliases: ['gouda', 'käse', 'scheibenkäse', 'butterkäse'], pack: { amount: 250, unit: 'g' }, allergens: ['milk'], dairy: 'animal', lactose: 'low', histamine: 'avoid', histamineNote: 'gereifter Käse', micro: ['calcium'], state: 'verzehrfertig' }),
+  f('frischkaese', 'Frischkäse', KR, 'dairy', [6, 230, 21, 3.5, 0], '#FBF6EC', { aliases: ['frischkäse', 'cream cheese'], pack: { amount: 200, unit: 'g' }, allergens: ['milk'], dairy: 'animal', state: 'verzehrfertig' }),
+  f('milch_lf', 'Milch laktosefrei 1,5 %', KR, 'dairy', [3.4, 47, 1.5, 4.9, 0], '#FAF8F2', { density: 1.03, aliases: ['laktosefreie milch', 'milch laktosefrei'], pack: { amount: 1000, unit: 'ml' }, allergens: ['milk'], micro: ['calcium', 'b12', 'iodine'], dairy: 'animal', state: 'verzehrfertig' }),
+  f('sahne', 'Sahne 30 %', KR, 'dairy', [2.4, 292, 30, 3.2, 0], '#FFF9EE', { density: 1.0, aliases: ['sahne', 'schlagsahne', 'kochsahne'], pack: { amount: 200, unit: 'ml' }, allergens: ['milk'], dairy: 'animal', state: 'verzehrfertig' }),
+  f('kokosjoghurt', 'Kokosjoghurt ungesüßt', KR, 'dairy', [1, 150, 13, 5, 1], '#F7F3EA', { aliases: ['kokosjoghurt', 'kokos joghurt'], pack: { amount: 400, unit: 'g' }, dairy: 'plant', state: 'verzehrfertig' }),
+  f('putenaufschnitt', 'Putenbrust-Aufschnitt', FF, 'protein', [21, 105, 2, 1, 0], '#EBC2A9', { aliases: ['putenaufschnitt', 'putenbrust aufschnitt', 'geflügelaufschnitt'], pack: { amount: 100, unit: 'g' }, gluten: 'check', histamine: 'check', histamineNote: 'verarbeitetes Fleisch – frisch kaufen', state: 'verzehrfertig' }),
+  f('kabeljau', 'Kabeljau / Seelachs', FF, 'protein', [18, 80, 0.7, 0, 0], '#EFE9DF', { aliases: ['kabeljau', 'seelachs', 'dorsch', 'fischfilet', 'weißfisch'], pack: { amount: 400, unit: 'g' }, allergens: ['fish'], fish: true, micro: ['iodine', 'b12'], histamine: 'check', histamineNote: 'nur sehr frisch oder direkt tiefgekühlt' }),
+  f('erbsen', 'Erbsen (TK)', TK, 'veg', [6, 80, 0.4, 11, 5], '#7DB343', { aliases: ['erbsen', 'peas', 'erbsen tk'], pack: { amount: 450, unit: 'g' }, micro: ['folate'] }),
+  f('kohlrabi', 'Kohlrabi', OG, 'veg', [1.9, 27, 0.1, 3.7, 1.4], '#C7DFA0', { pieceG: 250, aliases: ['kohlrabi'], micro: ['vitC'], season: [5, 6, 7, 8, 9, 10] }),
+  f('radieschen', 'Radieschen', OG, 'veg', [1, 16, 0.1, 2, 1.6], '#E24A6A', { aliases: ['radieschen', 'radish'], pack: { amount: 1, unit: 'Stück' }, season: [4, 5, 6, 7, 8, 9] }),
+  f('weintrauben', 'Weintrauben', OG, 'fruit', [0.7, 70, 0.3, 16, 1.5], '#8DB255', { aliases: ['weintrauben', 'trauben', 'grapes'], pack: { amount: 500, unit: 'g' }, fructose: 'high', childNote: 'für Kinder unter 5 Jahren längs vierteln (Verschluckungsgefahr)', season: [8, 9, 10] }),
+  f('mandarine', 'Mandarine / Clementine', OG, 'fruit', [0.7, 46, 0.3, 10, 1.7], '#F29A2E', { pieceG: 70, aliases: ['mandarine', 'clementine', 'mandarinen', 'clementinen'], histamine: 'check', histamineNote: 'Zitrusfrucht – individuell prüfen', micro: ['vitC'], season: [11, 12, 1, 2] }),
+  f('kiwi', 'Kiwi', OG, 'fruit', [1, 61, 0.5, 11, 3], '#8BA73A', { pieceG: 75, aliases: ['kiwi', 'kiwis'], histamine: 'check', histamineNote: CANDIDATE, micro: ['vitC'] }),
+  f('mango', 'Mango', OG, 'fruit', [0.6, 60, 0.4, 13, 1.6], '#F5B335', { pieceG: 300, aliases: ['mango'], fructose: 'high' }),
+  f('melone', 'Melone', OG, 'fruit', [0.6, 34, 0.2, 8, 0.9], '#F2A65A', { pieceG: 1000, aliases: ['melone', 'honigmelone', 'wassermelone', 'cantaloupe'], fructose: 'high', season: SUMMER }),
+  f('aprikose', 'Aprikose', OG, 'fruit', [0.9, 43, 0.1, 8.5, 1.5], '#F0A040', { pieceG: 40, aliases: ['aprikose', 'aprikosen', 'marille'], season: [6, 7, 8] }),
+  f('kirschtomate', 'Kirschtomaten', OG, 'veg', [1, 18, 0.2, 2.6, 1.2], '#E5383B', { aliases: ['kirschtomaten', 'cherrytomaten', 'cocktailtomaten'], histamine: 'check', histamineNote: CANDIDATE, childNote: 'für Kinder unter 5 Jahren vierteln', season: SUMMER }),
+  f('brot_gf', 'Brot glutenfrei', BG, 'grain', [3, 240, 5, 44, 6], '#D9B07A', { pieceG: 40, aliases: ['glutenfreies brot', 'brot glutenfrei', 'gf brot'], pack: { amount: 500, unit: 'g' }, gluten: 'free', state: 'verzehrfertig' }),
+  f('reiswaffeln', 'Reiswaffeln (natur)', BG, 'grain', [8, 385, 3, 79, 3], '#EFE3C8', { pieceG: 8, aliases: ['reiswaffeln', 'reiswaffel', 'maiswaffeln'], pack: { amount: 100, unit: 'g' }, gluten: 'check', state: 'verzehrfertig' }),
+  f('nudeln_gf', 'Nudeln glutenfrei (Mais/Reis)', BG, 'grain', [7, 355, 1.5, 78, 2], '#F2D27A', { aliases: ['glutenfreie nudeln', 'nudeln glutenfrei', 'reisnudeln', 'maisnudeln'], pack: { amount: 500, unit: 'g' } }),
+  f('nudeln', 'Nudeln (Hartweizen)', BG, 'grain', [12, 355, 1.5, 70, 3], '#F0CF7A', { aliases: ['nudeln', 'pasta', 'spaghetti', 'penne', 'fusilli'], pack: { amount: 500, unit: 'g' }, gluten: 'contains', allergens: ['gluten'] }),
+  f('brot', 'Brot (Weizen/Roggen)', BG, 'grain', [8, 240, 1.5, 45, 6], '#C9945A', { pieceG: 50, aliases: ['brot', 'brötchen', 'toast', 'toastbrot', 'semmel'], pack: { amount: 500, unit: 'g' }, gluten: 'contains', allergens: ['gluten'], state: 'verzehrfertig' }),
+  f('amaranth', 'Amaranth (gepufft)', BG, 'grain', [14, 375, 7, 60, 7], '#E8D3A1', { aliases: ['amaranth', 'gepuffter amaranth', 'popcorn amaranth'], pack: { amount: 125, unit: 'g' }, micro: ['iron', 'magnesium'] }),
+  f('honig', 'Honig', OS, 'other', [0.4, 304, 0, 82, 0], '#E6A21B', { density: 1.4, aliases: ['honig', 'honey'], addedSugar: true, fructose: 'high', minAge: 1, childNote: 'nicht für Säuglinge unter 1 Jahr' }),
+  f('zucker', 'Zucker', NS, 'other', [0, 400, 0, 100, 0], '#FAFAFA', { density: 0.85, aliases: ['zucker', 'rohrzucker', 'puderzucker'], addedSugar: true, pack: { amount: 1000, unit: 'g' } }),
+  f('cashew', 'Cashewkerne', NS, 'fat', [18, 580, 44, 30, 3], '#E6CFA0', { aliases: ['cashews', 'cashewkerne', 'cashew'], allergens: ['nuts'], histamine: 'check', histamineNote: CANDIDATE, childNote: 'ganze Nüsse erst ab 4 Jahren – sonst gemahlen', micro: ['magnesium', 'zinc'] }),
+  f('erdnuesse', 'Erdnüsse', NS, 'fat', [25, 570, 48, 12, 8], '#C98F52', { aliases: ['erdnüsse', 'peanuts'], allergens: ['peanuts'], histamine: 'avoid', histamineNote: 'gilt als Histaminliberator', childNote: 'ganze Nüsse erst ab 4 Jahren', micro: ['magnesium'] }),
+  f('sonnenblumenkerne', 'Sonnenblumenkerne', NS, 'fat', [21, 580, 50, 12, 9], '#A9A38B', { aliases: ['sonnenblumenkerne'], micro: ['magnesium', 'zinc'] }),
+  f('sesam', 'Sesam / Tahin', NS, 'fat', [18, 600, 54, 10, 9], '#E4D2A6', { aliases: ['sesam', 'tahin', 'tahini', 'sesammus'], allergens: ['sesame'], micro: ['calcium', 'iron'] }),
+  f('jodsalz', 'Jodsalz', OS, 'spice', [0, 0, 0, 0, 0], '#F4F4F4', { aliases: ['jodsalz', 'salz mit jod', 'jodiertes speisesalz'], micro: ['iodine'] }),
+  f('kartoffelpueree', 'Kartoffeln (gegart)', OG, 'grain', [2, 80, 0.1, 17, 1.8], '#E8D28C', { aliases: ['gekochte kartoffeln', 'salzkartoffeln', 'kartoffelpüree'], state: 'gegart' }),
+  f('reis_gekocht', 'Reis (gegart)', BG, 'grain', [2.7, 130, 0.3, 28, 0.4], '#F4EEDF', { aliases: ['gekochter reis', 'reis gekocht'], state: 'gegart', childNote: 'gegarter Reis: schnell abkühlen, nicht lange warmhalten' }),
+  f('gemuese_tk', 'Gemüsemischung (TK)', TK, 'veg', [2.5, 40, 0.3, 6, 3], '#78A85A', { aliases: ['gemüsemischung', 'tk gemüse', 'pfannengemüse'], pack: { amount: 750, unit: 'g' } }),
 ];
+
+// Abgeleitete Merkmale für Familien- und Ereignisplanung
+const MEAT_IDS = ['haehnchen', 'pute', 'rind', 'rinderhack', 'schwein', 'speck', 'salami', 'putenaufschnitt'];
+const FISH_IDS = ['lachs', 'thunfisch', 'raeucherlachs', 'garnelen', 'kabeljau'];
+const LACTOSE_HIGH = ['milch', 'joghurt', 'magerquark', 'skyr', 'huettenkaese', 'frischkaese', 'sahne', 'mozzarella', 'feta'];
+const FRUCTOSE_HIGH = ['apfel', 'birne', 'mango', 'melone', 'weintrauben', 'honig', 'datteln', 'ahornsirup', 'agavendicksaft'];
+for (const x of FOODS) {
+  if (MEAT_IDS.includes(x.id)) x.meat = true;
+  if (FISH_IDS.includes(x.id)) x.fish = true;
+  if (x.meat || x.fish || x.dairy === 'animal' || x.id === 'ei' || x.id === 'honig') x.animal = true;
+  if (LACTOSE_HIGH.includes(x.id) && !x.lactose) x.lactose = 'high';
+  if (['parmesan'].includes(x.id)) x.lactose = 'low';
+  if (FRUCTOSE_HIGH.includes(x.id)) x.fructose = 'high';
+  if (x.meat || x.fish || (x.dairy === 'animal' && x.lactose !== 'low')) x.perishable = true;
+  if (x.id === 'nuesse' || x.id === 'mandeln') x.childNote = x.childNote ?? 'ganze Nüsse erst ab 4 Jahren – sonst gemahlen oder als Mus';
+  if (['milch', 'joghurt', 'ei', 'kabeljau', 'lachs', 'gouda', 'parmesan', 'huettenkaese', 'skyr', 'magerquark'].includes(x.id) && !x.micro?.includes('iodine'))
+    x.micro = [...(x.micro ?? []), 'iodine'];
+}
 export const FOOD_BY_ID: Record<string, Food> = Object.fromEntries(FOODS.map((x) => [x.id, x]));
 
 export const normalizeName = (s: string) =>

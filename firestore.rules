@@ -1,0 +1,188 @@
+rules_version = '2';
+
+// Prepmeup – Zugriffsregeln auf Datenbankebene.
+// Grundsätze:
+//  * Nur angemeldete Nutzer mit bestätigter E-Mail-Adresse.
+//  * Persönliche Daten (users/{uid}) ausschließlich für die Person selbst.
+//  * Familiendaten nur für Mitglieder der Familie; Rechte je Rolle.
+//  * Vollständige Profile (Gesundheitsdaten) getrennt: Kinder nur für Organisatoren,
+//    Erwachsene nur nach eigener Freigabe (share == 'full') – der Admin sieht sie NICHT automatisch.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+    function fam(fid) {
+      return get(/databases/$(database)/documents/families/$(fid)).data;
+    }
+    function isMember(fid) {
+      return signedIn() && request.auth.uid in fam(fid).memberUids;
+    }
+    function isOrganizer(fid) {
+      return signedIn() && request.auth.uid in fam(fid).adminUids;
+    }
+    function isOwner(fid) {
+      return signedIn() && fam(fid).ownerUid == request.auth.uid;
+    }
+    function myMember(fid) {
+      return get(/databases/$(database)/documents/families/$(fid)/members/$(request.auth.uid)).data;
+    }
+    function perm(fid, p) {
+      return isOrganizer(fid) || isMember(fid) && myMember(fid).perms[p] == true;
+    }
+    function inviteFor(fid) {
+      return /databases/$(database)/documents/invites/$(fid + '__' + myEmail());
+    }
+    function hasOpenInvite(fid) {
+      return signedIn() && exists(inviteFor(fid)) && get(inviteFor(fid)).data.status == 'open';
+    }
+    function invitedRole(fid) {
+      return get(inviteFor(fid)).data.role;
+    }
+    // Synchronisierte Dokumente: Nutzdaten als JSON-Text (v), Zeitstempel (u), Autor (by)
+    function validPayload() {
+      return request.resource.data.v is string && request.resource.data.v.size() < 900000;
+    }
+
+    // ---------- Persönliche Daten ----------
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+      match /{col}/{docId} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && col in ['state', 'recipes', 'weeks', 'checked', 'events', 'sport', 'extras'];
+      }
+    }
+
+    // ---------- Familie ----------
+    match /families/{fid} {
+      allow read: if signedIn() && request.auth.uid in resource.data.memberUids;
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.adminUids == [request.auth.uid]
+        && request.resource.data.memberUids == [request.auth.uid];
+      // Organisatoren: Name & Mitgliederliste; Admins (adminUids) und Besitz ändert nur der Admin
+      allow update: if isOrganizer(fid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'memberUids', 'adminUids', 'ownerUid', 'updatedAt'])
+          && (isOwner(fid) || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'memberUids', 'updatedAt']))
+          && request.resource.data.ownerUid in request.resource.data.memberUids
+        // Beitritt mit Einladung: nur sich selbst hinzufügen
+        || hasOpenInvite(fid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'adminUids'])
+          && request.resource.data.memberUids.toSet().difference(resource.data.memberUids.toSet()) == [request.auth.uid].toSet()
+          && resource.data.memberUids.toSet().difference(request.resource.data.memberUids.toSet()).size() == 0
+          && (request.resource.data.adminUids == resource.data.adminUids
+              || invitedRole(fid) == 'coadmin'
+                 && request.resource.data.adminUids.toSet().difference(resource.data.adminUids.toSet()) == [request.auth.uid].toSet())
+        // Verlassen: nur sich selbst entfernen (nicht der Admin)
+        || isMember(fid) && resource.data.ownerUid != request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'adminUids'])
+          && !(request.auth.uid in request.resource.data.memberUids)
+          && resource.data.memberUids.toSet().difference(request.resource.data.memberUids.toSet()) == [request.auth.uid].toSet()
+          && resource.data.adminUids.toSet().difference(request.resource.data.adminUids.toSet()).hasOnly([request.auth.uid]);
+      allow delete: if isOwner(fid);
+
+      // Mitgliedseinträge: ohne Gesundheitsprofil
+      match /members/{mid} {
+        allow read: if isMember(fid);
+        allow create: if isOrganizer(fid) && request.resource.data.role in ['child', 'adult', 'coadmin'] && validPayload()
+            && (request.resource.data.role != 'coadmin' || isOwner(fid))
+          || isOwner(fid) && mid == request.auth.uid && request.resource.data.role == 'admin'
+          // Beitritt: eigener Eintrag mit der eingeladenen Rolle
+          || hasOpenInvite(fid) && mid == request.auth.uid
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.role == invitedRole(fid)
+            && request.resource.data.perms == {'plan': true, 'shopping': true, 'recipes': true}
+            && request.resource.data.status == 'active' && validPayload();
+        allow update: if validPayload() && (
+            // Organisatoren verwalten Mitglieder; Rollen (Co-Admin/Admin) vergibt nur der Admin
+            isOrganizer(fid) && (request.resource.data.role == resource.data.role || isOwner(fid))
+            // jede Person pflegt den eigenen Eintrag, aber nicht die eigene Rolle
+            // (ohne Rolle, Rechte und Status zu ändern)
+            || isMember(fid) && mid == request.auth.uid && request.resource.data.role == resource.data.role
+              && request.resource.data.uid == resource.data.uid
+              && request.resource.data.perms == resource.data.perms
+              && request.resource.data.status == resource.data.status);
+        allow delete: if isOrganizer(fid) && resource.data.role != 'admin'
+          || isMember(fid) && mid == request.auth.uid && resource.data.role != 'admin'
+          || isOwner(fid)
+          || signedIn() && resource.data.status == 'invited' && resource.data.email == myEmail();
+      }
+
+      // Vollständige Profile – besonders geschützt
+      match /profiles/{mid} {
+        allow read: if isMember(fid) && (
+            resource.data.kind == 'child' && isOrganizer(fid)
+            || resource.data.share == 'full'
+            || resource.data.ownerUid == request.auth.uid);
+        // Kinderprofile: nur Organisatoren
+        allow create, update: if validPayload() && (
+            isOrganizer(fid) && request.resource.data.kind == 'child' && request.resource.data.ownerUid == null
+            && request.resource.data.share == 'none'
+            && (resource == null || resource.data.kind == 'child')
+            // Erwachsene: nur das eigene Profil, nur mit Freigabe „full“
+            || isMember(fid) && mid == request.auth.uid && request.resource.data.kind == 'adult'
+              && request.resource.data.ownerUid == request.auth.uid && request.resource.data.share == 'full');
+        allow delete: if isMember(fid) && mid == request.auth.uid
+          || isOrganizer(fid) && resource.data.kind == 'child'
+          || isOwner(fid);
+      }
+
+      match /weeks/{id} {
+        allow read: if isMember(fid);
+        allow write: if perm(fid, 'plan') && (request.method == 'delete' || validPayload());
+      }
+      match /events/{id} {
+        allow read: if isMember(fid);
+        allow write: if perm(fid, 'plan') && (request.method == 'delete' || validPayload());
+      }
+      match /recipes/{id} {
+        allow read: if isMember(fid);
+        allow write: if perm(fid, 'recipes') && (request.method == 'delete' || validPayload());
+      }
+      match /pantry/{id} {
+        allow read: if isMember(fid);
+        allow write: if perm(fid, 'shopping') && (request.method == 'delete' || validPayload());
+      }
+      // Abhaken dürfen alle erwachsenen Mitglieder (Live-Sync beim Einkaufen)
+      match /checked/{id} {
+        allow read, write: if isMember(fid);
+      }
+      // Aufgaben & Essensvorschläge: alle Mitglieder dürfen vorschlagen und erledigen,
+      // löschen dürfen Planende oder die Person, die den Eintrag angelegt hat
+      match /tasks/{id} {
+        allow read: if isMember(fid);
+        allow create, update: if isMember(fid) && validPayload();
+        allow delete: if perm(fid, 'plan') || isMember(fid) && resource.data.by == request.auth.uid;
+      }
+      // Brotdosen enthalten Vorlieben der Kinder – Verwaltung durch Organisatoren
+      match /lunchboxes/{id} {
+        allow read: if isMember(fid);
+        allow write: if isOrganizer(fid) && (request.method == 'delete' || validPayload());
+      }
+    }
+
+    // ---------- Einladungen ----------
+    match /invites/{id} {
+      allow read: if signedIn() && (resource.data.email == myEmail() || isOrganizer(resource.data.familyId));
+      allow create: if isOrganizer(request.resource.data.familyId)
+        && id == request.resource.data.familyId + '__' + request.resource.data.email
+        && request.resource.data.email == request.resource.data.email.lower()
+        && request.resource.data.role in ['adult', 'coadmin']
+        && (request.resource.data.role != 'coadmin' || isOwner(request.resource.data.familyId))
+        && request.resource.data.status == 'open';
+      allow update: if isOrganizer(resource.data.familyId)
+          && request.resource.data.familyId == resource.data.familyId
+          && request.resource.data.email == resource.data.email
+          && (request.resource.data.role != 'coadmin' || isOwner(resource.data.familyId))
+        || signedIn() && resource.data.email == myEmail() && resource.data.status == 'open'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['accepted', 'declined'];
+      allow delete: if isOrganizer(resource.data.familyId);
+    }
+  }
+}

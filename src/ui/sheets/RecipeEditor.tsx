@@ -7,7 +7,7 @@ import { FOODS, FOOD_BY_ID, matchFood, normalizeName } from '../../domain/foods'
 import { RecipeDraft } from '../../domain/instagram';
 import { recipeNutrition } from '../../domain/nutrition';
 import { GLUTEN_NOTE, STATUS_LABEL, allergenText, checkIngredient, checkRecipe, glutenOf, rulesOf } from '../../domain/rules';
-import { CATEGORIES } from '../../domain/seed';
+import { CATEGORIES } from '../../domain/catalog';
 import { Ingredient, Recipe, SLOTS, SLOT_LABEL, Slot, UNITS, Unit } from '../../domain/types';
 import { fmtNum } from '../../domain/units';
 import { useStore } from '../../store/store';

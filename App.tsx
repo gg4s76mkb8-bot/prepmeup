@@ -7,11 +7,13 @@ import {
   useFonts,
 } from '@expo-google-fonts/plus-jakarta-sans';
 import { StatusBar } from 'expo-status-bar';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppShell } from './src/ui/AppShell';
-import { BRAND } from './src/ui/theme';
+import { applyTheme, BRAND } from './src/ui/theme';
+import { useStore } from './src/store/store';
+import { initSession } from './src/sync/session';
 
 export default function App() {
   const [loaded, error] = useFonts({
@@ -21,12 +23,16 @@ export default function App() {
     PlusJakartaSans_700Bold,
     PlusJakartaSans_800ExtraBold,
   });
+  // Designmodus je Konto: Tokens umschalten und die Oberfläche neu zeichnen
+  const theme = useStore((s) => s.profile.theme ?? 'candy');
+  applyTheme(theme);
+  useEffect(() => initSession(), []);
   // Bei einem Ladefehler mit Systemschrift weiterarbeiten
   if (!loaded && !error) return <View style={{ flex: 1, backgroundColor: BRAND.harborNavy }} />;
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      <AppShell />
+      <AppShell key={theme} />
     </SafeAreaProvider>
   );
 }

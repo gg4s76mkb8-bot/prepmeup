@@ -1,4 +1,6 @@
 import { Profile, Slot } from './types';
+import { adultNeeds, bmrMifflin, childNeeds } from './needs';
+import { palOf } from './person';
 import { fmtNum } from './units';
 
 /**
@@ -52,6 +54,21 @@ export interface ProteinTarget {
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 export function proteinTarget(p: Profile): ProteinTarget {
+  if (p.age < 18) {
+    // Kinder/Jugendliche: altersbezogener Referenzwert statt Erwachsenenfaktor
+    const n = childNeeds(p);
+    const manual = p.manualProteinTarget !== undefined && p.manualProteinTarget > 0;
+    return {
+      suggested: n.protein,
+      exact: n.protein,
+      factor: n.proteinFactor,
+      calc: `${fmtNum(p.weightKg, 1)} kg × ${n.proteinFactor.toFixed(1).replace('.', ',')} g/kg = ${fmtNum(n.protein)} g pro Tag (Orientierungswert für das Alter)`,
+      target: manual ? p.manualProteinTarget! : n.protein,
+      manual,
+      needsReview: false,
+      hints: ['Kinder und Jugendliche: altersbezogener Orientierungswert, keine Erwachsenenformel.'],
+    };
+  }
   const factor = round1(p.proteinFactor > 0 ? p.proteinFactor : 0.8);
   const exact = round1(p.weightKg * factor);
   const suggested = Math.round(exact);
@@ -153,14 +170,16 @@ export interface EnergyEstimate {
 
 /** Optionale Energieschätzung nach Mifflin-St Jeor. Ohne Größe/Alter → undefined. */
 export function energyEstimate(p: Profile): EnergyEstimate | undefined {
-  if (!p.heightCm || !p.age || !p.weightKg || p.age < 18) return undefined;
-  const constant = p.sex === 'male' ? 5 : -161;
-  const bmr = 10 * p.weightKg + 6.25 * p.heightCm - 5 * p.age + constant;
-  const activity = p.activity > 0 ? p.activity : 1.4;
+  // Kinder: keine Kalorienvorgabe für die Planung (nur Orientierung im Profil)
+  if (!p.age || !p.weightKg || p.age < 18) return undefined;
+  if (!p.heightCm) return undefined;
+  const n = adultNeeds(p);
+  const activity = p.activityLevel ? palOf(p.activityLevel) : p.activity > 0 ? p.activity : 1.4;
+  const { bmr } = bmrMifflin(p.weightKg, p.heightCm ?? (p.sex === 'male' ? 178 : 166), p.age, p.sex);
   const tdee = bmr * activity;
-  const calc = `10 × ${fmtNum(p.weightKg, 1)} + 6,25 × ${fmtNum(p.heightCm, 0)} − 5 × ${p.age} ${constant < 0 ? '− 161' : '+ 5'} = ${fmtNum(Math.round(bmr))} kcal Grundumsatz × ${fmtNum(activity, 2)} = ${fmtNum(Math.round(tdee))} kcal`;
+  const calc = n.explain.find((e) => e.key === 'kcal')!.calc;
   const manual = p.manualKcal !== undefined && p.manualKcal > 0;
-  return { bmr, tdee, activity, calc, target: manual ? p.manualKcal! : Math.round(tdee), manual };
+  return { bmr, tdee, activity, calc, target: n.kcal, manual };
 }
 
 /** Allgemeine Startwerte (DGE „5 am Tag“: 400 g Gemüse, 250 g Obst; ca. 30 g Ballaststoffe). */

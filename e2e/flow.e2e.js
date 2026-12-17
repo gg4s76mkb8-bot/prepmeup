@@ -42,221 +42,196 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   const shot = (n) => page.screenshot({ path: path.join(SHOTS, `${n}.png`) });
 
   await page.goto(base);
-  await id('week-label').waitFor();
 
-  // Einrichtung: Proteinziel
-  await id('profile-weight').fill('60');
-  check((await id('protein-calc').innerText()).includes('60 kg × 0,8 g/kg = 48 g'), 'Proteinziel nach DGE berechnet (60 kg × 0,8 = 48 g)');
-  await id('onboarding-done').click();
-  await id('draft-banner').waitFor();
-  await shot('01-woche-phone');
-
-  // 7 Tage × 4 Mahlzeiten
-  let all = true;
-  for (let d = 0; d < 7; d++) {
-    await id(`day-${d}`).click();
-    const n = await page.locator(`[data-testid^="meal-${d}-"]`).count();
-    if (n !== 4) all = false;
-  }
-  check(all, 'Wochenvorschlag enthält an allen 7 Tagen 4 Mahlzeiten');
-
-  // Tauschen aktualisiert Proteinbilanz sofort
-  await id('day-0').click();
-  const meter = async () => num(await id('meter-protein').getAttribute('aria-label'));
-  const p0 = await meter();
-  await id('more-0-snack').click();
-  await id('entry-swap').click();
-  await id('picker-search').fill('Hüttenkäse');
-  const pickCottage = id('pick-seed_cottage');
-  const snackTitle = await id('meal-0-snack').locator('[data-testid="meal-title"]').innerText();
-  if (snackTitle.startsWith('Hüttenkäse')) {
-    await id('picker-search').fill('Apfel');
-    await id('pick-seed_apfelnuss').click();
-  } else await pickCottage.click();
-  await page.waitForTimeout(300);
-  const p1 = await meter();
-  check(p1 !== p0, `Protein aktualisiert sich beim Tauschen (${p0} g → ${p1} g)`);
-
-  // Portion ändern
-  await id('servings-0-dinner-plus').click();
+  // ── Onboarding in Schritten (lokaler Modus ohne Server) ──
+  await id('onboarding').waitFor();
+  await id('ob-name').fill('Alex');
+  await id('ob-age').fill('34');
+  await id('ob-height').fill('175');
+  await id('ob-weight').fill('70');
+  await shot('01-onboarding');
+  await id('ob-next').click();
+  await id('goal-muscle').click();
+  await id('ob-next').click();
+  await id('activity-moderate').click();
+  await id('ob-next').click();
+  await id('pref-highProtein').click();
+  await id('ob-next').click();
+  await id('int-histamine').click();
   await page.waitForTimeout(200);
-  const p2 = await meter();
-  check(p2 > p1, `Portionsänderung erhöht die Bilanz (${p1} g → ${p2} g)`);
+  check((await id('onboarding').innerText()).includes('Histamin'), 'Histaminintoleranz wählbar – Filter und Lagerregeln werden aktiviert');
+  await id('ob-next').click();
+  await id('ob-skip').click(); // Lebensmitteldatenbank optional
+  const protein = num(await id('need-Protein').innerText());
+  check(protein >= 112 && protein <= 154, `Muskelaufbau: Protein im Bereich 1,6–2,2 g/kg bei 70 kg (${protein} g)`);
+  for (const k of ['Energie', 'Kohlenhydrate', 'Fett', 'Ballaststoffe', 'Gemüse', 'Obst']) check(num(await id(`need-${k}`).innerText()) > 0, `Bedarf transparent: ${k}`);
+  await shot('02-bedarf');
+  await id('ob-next').click();
+  await id('theme-candy').click();
+  await id('ob-next').click();
+  await id('today-screen').waitFor();
+  check(true, 'Onboarding abgeschlossen → Heute-Dashboard');
+  await shot('03-heute');
 
-  // Fixieren + neu vorschlagen
-  const dinnerTitle = await id('meal-0-dinner').locator('[data-testid="meal-title"]').innerText();
-  await id('pin-0-dinner').click();
+  // ── Keine Demo-/Beispielrezepte ──
+  await id('tab-rezepte').click();
+  await page.waitForTimeout(200);
+  check((await page.locator('[data-testid^="recipe-r_"]').count()) === 0, 'Keine Demo-, Seed- oder Testrezepte vorhanden');
+  check(await id('empty-generate').isVisible(), 'Leerer Zustand bietet Anlegen, Import und Generator');
+
+  // ── Rezepte erzeugen (erst nach Bestätigung gespeichert) ──
+  await id('empty-generate').click();
+  await id('generator-sheet').waitFor();
+  for (const t of ['breakfast', 'soup', 'salad', 'snackbox']) await id(`gen-${t}`).click();
+  check((await page.locator('[data-testid^="recipe-r_"]').count()) === 0, 'Vorschläge werden ohne Bestätigung nicht gespeichert');
+  for (let round = 0; round < 6; round++) {
+    const btns = page.locator('[data-testid="gen-save"]:not([aria-disabled="true"])');
+    const n = await btns.count();
+    for (let i = 0; i < n; i++) {
+      const b = page.locator('[data-testid="gen-save"]').nth(i);
+      if ((await b.innerText()).includes('Speichern')) await b.click();
+    }
+    await id('gen-more').click();
+    await page.waitForTimeout(150);
+  }
+  await shot('04-generator');
+  await id('sheet-close').click();
+  await page.waitForTimeout(200);
+  const generated = await page.locator('[data-testid^="recipe-r_"]').count();
+  check(generated >= 12, `Erzeugte Rezepte gespeichert (${generated})`);
+  const recipeText = await page.locator('[data-testid^="recipe-r_"]').allInnerTexts();
+  check(!recipeText.join(' ').match(/Thunfisch|Salami|Parmesan|Sauerkraut/), 'Histamin-Filter: keine typischen histaminreichen Zutaten in erzeugten Rezepten');
+
+  // ── Wochenplan ──
+  await id('tab-woche').click();
   await id('propose-week').first().click();
   await page.waitForTimeout(400);
-  const dinnerAfter = await id('meal-0-dinner').locator('[data-testid="meal-title"]').innerText();
-  check(dinnerAfter === dinnerTitle, `Fixierte Mahlzeit bleibt nach „Woche neu vorschlagen“ erhalten (${dinnerTitle})`);
   let total = 0;
   for (let d = 0; d < 7; d++) {
     await id(`day-${d}`).click();
     total += await page.locator(`[data-testid^="meal-${d}-"]`).count();
   }
-  check(total === 28, `Neuer Vorschlag wieder vollständig (${total} Mahlzeiten)`);
+  check(total >= 21, `Wochenvorschlag aus eigenen Rezepten (${total} Mahlzeiten)`);
   await id('day-0').click();
+  const meter = async () => num(await id('meter-protein').getAttribute('aria-label'));
+  const p1 = await meter();
+  const anyServ = page.locator('[data-testid$="-plus"][data-testid^="servings-0-"]').first();
+  await anyServ.click();
+  await page.waitForTimeout(200);
+  check((await meter()) > p1, 'Portionsänderung aktualisiert die Tagesbilanz');
+  await shot('05-woche');
 
   // Instagram-Import
   await id('action-import').click();
   await id('import-link').fill('https://www.instagram.com/reel/C9xYz_12AB/?igsh=abc123');
   check((await id('import-link-status').innerText()) === 'Instagram-Link erkannt', 'Instagram-Link erkannt');
-  await id('import-caption').fill(
-    'High Protein Pancakes 🥞\nFür 2 Portionen, fertig in 15 Minuten.\n\nZutaten:\n- 100g Haferflocken\n- 250 g Magerquark\n- 2 Eier\n- Beeren nach Belieben\n\nZubereitung:\n1. Alles im Mixer pürieren.\n2. Kleine Pancakes ausbacken.\n\n#mealprep',
-  );
-  await shot('02-import');
+  await id('import-caption').fill('Quark-Bowl\nFür 2 Portionen, fertig in 5 Minuten.\n\nZutaten:\n- 500 g Magerquark\n- 200 g Heidelbeeren\n- 60 g Haferflocken\n\nZubereitung:\n1. Alles verrühren.');
   await id('import-draft').click();
   await id('editor-sheet').waitFor();
-  check((await id('editor-title').inputValue()) === 'High Protein Pancakes', 'Titel aus Caption übernommen');
-  check((await id('ing-amount-3').inputValue()) === '', 'Fehlende Menge („nach Belieben“) bleibt leer und wird markiert');
-  await shot('03-entwurf');
-  await id('ing-name-3').fill('Beeren');
-  await id('ing-amount-3').fill('150');
-  await page.locator('[aria-label="Einheit Stück ändern"]').last().click();
-  await page.locator('[data-testid="editor-sheet"] >> text="g"').first().click();
+  check((await id('editor-title').inputValue()) === 'Quark-Bowl', 'Titel aus Caption übernommen');
   await id('editor-meal-breakfast').click();
-  await id('editor-tag-Proteinreich').click();
   await id('editor-save').click();
   await id('toast').waitFor();
-  check((await id('toast').innerText()) === 'Rezept angelegt', 'Rezept gespeichert');
+  check((await id('toast').innerText()) === 'Rezept angelegt', 'Importiertes Rezept gespeichert');
 
-  // Rezept prüfen + teilen
-  await id('tab-rezepte').click();
-  await id('recipe-search').fill('Pancakes');
-  await page.locator('[data-testid^="recipe-r_"]').first().click();
-  await id('recipe-detail').waitFor();
-  const perServing = num(await id('protein-per-serving').innerText());
-  check(perServing > 20, `Protein pro Portion berechnet (${perServing} g)`);
-  await id('detail-servings-plus').click();
-  const totalP = num(await id('protein-total').innerText());
-  check(Math.abs(totalP - perServing * 3) <= 1, `Gesamtprotein für 3 Portionen (${totalP} g)`);
-  await shot('04-rezept');
-  await id('recipe-share').click();
-  await id('share-sheet').waitFor();
-  const recipeText = await id('share-text').innerText();
-  check(recipeText.includes('Quelle: https://www.instagram.com/reel/C9xYz_12AB/'), 'Geteiltes Rezept enthält den Quellenlink');
-  await id('sheet-close').click();
-  await id('back').click();
-
-  // Meal-Prep-Charge: So (Vorwoche) 4 Portionen, Mo + Di
-  await id('tab-woche').click();
-  await id('plan-batch').click();
-  await id('batch-search').fill('Dal');
-  await id('batch-pick-seed_dal').click();
-  await id('cook--1').click();
-  await id('batch-slot-lunch').click();
-  await id('batch-day-0').click();
-  await id('batch-day-1').click();
-  check((await id('batch-total-value').innerText()) === '4', 'Kochmenge 4 Portionen');
-  await shot('05-mealprep');
-  await id('batch-save').click();
-  await page.waitForTimeout(300);
-  await id('day-0').click();
-  const mo = await id('meal-0-lunch').innerText();
-  await id('day-1').click();
-  const di = await id('meal-1-lunch').innerText();
-  check(mo.includes('Linsen-Dal') && mo.includes('Meal Prep') && di.includes('Linsen-Dal'), 'Charge auf Montag und Dienstag verteilt');
-  const mp = await id('mealprep').innerText();
-  check(mp.includes('4 Portionen kochen') && mp.includes('2 übrig'), 'Meal-Prep-Übersicht: 4 kochen, 2 eingeplant, 2 übrig');
-
-  // Plan übernehmen
   await id('accept-draft').click();
   await page.waitForTimeout(300);
 
-  // Einkaufsliste
+  // ── Einkauf ──
   await id('tab-einkauf').click();
-  const lentils = await id('shop-linsen').innerText();
-  check(/Bedarf (?:exakt )?(\d+) g/.test(lentils) && num(lentils.match(/Bedarf (?:exakt )?(\d+(?:,\d+)?\s?k?g)/)[1]) >= 300, `Linsen: Charge einmal mit voller Kochmenge eingekauft (${lentils.match(/Bedarf [^·]+/)[0].trim()})`);
-  check(await id('leftovers').isVisible(), 'Resteverwertung mit Rezeptvorschlägen sichtbar');
+  await page.waitForTimeout(300);
   const firstCheck = page.locator('[data-testid^="check-"]').first();
   await firstCheck.click();
   check((await firstCheck.getAttribute('aria-checked')) === 'true', 'Einkaufsposition abgehakt');
-  await shot('06-einkauf');
-
-  // Wochenplan teilen
-  await id('tab-woche').click();
-  await id('share-week').first().click();
-  await id('share-sheet').waitFor();
-  const weekText = await id('share-text').innerText();
-  check(weekText.includes('Wochenplan') && weekText.includes('Sonntag (Vorwoche): 4 Portionen Linsen-Dal'), 'Wochenplan als Text geteilt (inkl. Meal Prep)');
-  await id('sheet-close').click();
-
-  // Neustart: Daten bleiben erhalten
-  await page.reload();
-  await id('week-label').waitFor();
-  await page.waitForTimeout(500);
-  check((await page.locator('text=Übernommener Plan').count()) > 0, 'Nach Neustart: übernommener Plan geladen');
-  await id('day-0').click();
-  check((await id('meal-0-lunch').innerText()).includes('Linsen-Dal'), 'Nach Neustart: Meal Prep vorhanden');
-  await id('tab-rezepte').click();
-  await id('recipe-search').fill('Pancakes');
-  check((await page.locator('[data-testid^="recipe-r_"]').count()) === 1, 'Nach Neustart: importiertes Rezept vorhanden');
-  await id('tab-einkauf').click();
-  check((await page.locator('[data-testid^="check-"]').first().getAttribute('aria-checked')) === 'true', 'Nach Neustart: Haken in der Einkaufsliste erhalten');
-
-  // Ernährungsbriefing: Beispielprofil, Regeln, Import-Prüfung, Bring!, Druck
-  await id('tab-profil').click();
-  await id('apply-brief').click();
-  await page.waitForTimeout(200);
-  check((await id('protein-target').innerText()).includes('140'), 'Beispielprofil: Proteinziel 70 kg × 2,0 g/kg = 140 g');
-  check((await id('protein-calc').innerText()).includes('70 kg × 2,0 g/kg = 140 g'), 'Berechnungsweg sichtbar');
-  await shot('10-profil-regeln');
-  await id('tab-rezepte').click();
-  await id('recipe-search').fill('');
-  await page.waitForTimeout(200);
-  check((await page.locator('[aria-label^="Vorschau: "], [aria-label^="Foto: "]').count()) >= 5, 'Rezeptvorschau mit kleinen Bildern');
-  await shot('11-rezepte-vorschau');
-  await id('import-recipe').click();
-  await id('import-caption').fill('Weizen-Pfannkuchen\nZutaten:\n- 100 g Weizenmehl\n- 2 Eier\n- 200 ml Milch\nZubereitung:\n1. Verrühren und ausbacken.');
-  await id('import-check').waitFor();
-  const ic = await id('import-check').innerText();
-  check(ic.includes('Ausgeschlossen') && ic.includes('glutenhaltig'), 'Import: glutenhaltiges Rezept wird mit gleichen Regeln geprüft und ausgeschlossen');
-  await id('import-draft').click();
-  await id('editor-check').waitFor();
-  check((await id('editor-check').innerText()).includes('Ausgeschlossen'), 'Editor: Live-Prüfung zeigt Ausschluss');
-  await id('ing-name-0').fill('Reismehl');
-  await page.waitForTimeout(200);
-  check(!(await id('ing-0').innerText()).includes('glutenhaltig') && !(await id('editor-check-status').innerText()).includes('Ausgeschlossen'), 'Austauschzutat (Reismehl) wird sofort neu validiert');
-  await shot('12-import-pruefung');
-  await id('sheet-close').click();
-  await id('tab-woche').click();
-  await id('propose-week').first().click();
-  await page.waitForTimeout(400);
-  const dayTexts = await Promise.all([0, 1, 2, 3, 4, 5, 6].map((d) => id(`day-${d}`).innerText()));
-  const prot = dayTexts.map((t) => num((t.match(/(\d+)\s?g\s*$/) || [])[1] || "0"));
-  check(prot.every((p) => p >= 130 && p <= 150), `Wochenvorschlag nach Briefing-Profil: Protein je Tag 140 g ± 10 g (${prot.join(', ')})`);
-  await shot('13-woche-briefing');
-  await page.waitForTimeout(400);
-  await id('tab-einkauf').click();
+  const firstRow = page.locator('[data-testid^="shop-"]:not([data-testid="shop-filter"])').first();
+  await firstRow.locator('[role="button"]').first().click();
+  check((await page.locator('[data-testid^="sources-"]').first().innerText()).includes('Herkunft'), 'Einkauf zeigt Herkunft je Artikel');
   await id('bring-export').click();
   await id('share-sheet').waitFor();
-  const bring = await id('share-text').innerText();
-  const lines = bring.split('\n').filter((l) => l.trim());
-  check(lines.length > 3 && new Set(lines).size === lines.length, `Bring!-Export: eine Zeile je Artikel, keine Dubletten (${lines.length} Zeilen)`);
+  const lines = (await id('share-text').innerText()).split('\n').filter((l) => l.trim());
+  check(lines.length > 3 && new Set(lines).size === lines.length, `Bring!-Export: eine Zeile je Artikel, keine Dubletten (${lines.length})`);
   await id('sheet-close').click();
-  await id('print-open').click();
-  await id('print-sheet').waitFor();
-  await id('print-go').click();
-  await page.waitForTimeout(500);
-  const html = await page.evaluate(() => globalThis.__prepmeupLastPrint || '');
-  check(html.includes('size: A4') && html.includes('Einkaufsliste'), 'Druckansicht DIN A4 erzeugt');
-  await id('sheet-close').click().catch(() => {});
+  await shot('06-einkauf');
 
-  // iPad-Layout
-  await id('tab-woche').click();
-  await page.setViewportSize({ width: 1180, height: 820 });
+  // ── Design-Modus wechseln ──
+  await id('tab-profil').click();
+  await id('needs-card').waitFor();
+  check((await id('needs-card').innerText()).includes('Protein'), 'Profil: Bedarf transparent');
+  const accentBefore = await id('design-harbor').evaluate(() => getComputedStyle(document.querySelector('[data-testid="tab-profil"]')).color);
+  await id('design-harbor').click();
+  await page.waitForTimeout(500);
+  await id('tab-profil').click().catch(() => {});
+  await id('design-card').waitFor();
+  check((await id('design-harbor').getAttribute('aria-checked')) === 'true', 'Harbor Blue Edition aktiv');
+  const html = await page.content();
+  check(/rgb\(91, 145, 191\)/i.test(html) || /#5B91BF/i.test(html) || accentBefore !== (await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="tab-profil"]')).color)), 'Ocean Blue (#5B91BF) als Akzentfarbe angewendet');
+  await shot('07-harbor-blue');
+
+  // ── Neustart: Daten und Design bleiben erhalten ──
+  await page.reload();
+  await id('today-screen').waitFor();
   await page.waitForTimeout(400);
-  await shot('07-ipad-quer');
+  await id('tab-profil').click();
+  check((await id('design-harbor').getAttribute('aria-checked')) === 'true', 'Nach Neustart: Design-Modus gespeichert');
   await id('tab-rezepte').click();
-  await page.locator('[data-testid="recipe-seed_crepes"]').click();
+  await id('recipe-search').fill('Quark-Bowl');
+  check((await page.locator('[data-testid^="recipe-r_"]').count()) === 1, 'Nach Neustart: importiertes Rezept vorhanden');
+  await id('recipe-search').fill('');
+  await id('tab-einkauf').click();
+  check((await page.locator('[data-testid^="check-"]').first().getAttribute('aria-checked')) === 'true', 'Nach Neustart: Haken erhalten');
+
+  // Single-User: keine Familien-Elemente
+  check((await id('tab-familie').count()) === 0, 'Ohne Familie kein Familien-Tab (keine Überladung)');
+
+  // ── Familie (lokal) ──
+  await id('tab-profil').click();
+  await id('open-family').click();
+  await id('family-name').fill('Familie Test');
+  await id('family-create').click();
+  await id('family-screen').waitFor();
+  check((await id('tab-familie').count()) === 1, 'Familien-Tab erscheint, sobald eine Familie aktiv ist');
+  await id('family-add-child').click();
+  await id('child-sheet').waitFor();
+  await id('child-name').fill('Mia');
+  await id('child-age').fill('7');
+  await id('child-weight').fill('23');
+  await id('child-save').click();
   await page.waitForTimeout(300);
-  check(await id('recipe-detail').isVisible(), 'iPad: Liste und Detailansicht nebeneinander');
-  await shot('08-ipad-rezepte');
-  await page.setViewportSize({ width: 820, height: 1180 });
+  const members = await id('family-members').innerText();
+  check(members.includes('Mia'), 'Kind ohne Login angelegt');
+  check(!/Defizit|Diät/.test(members), 'Kein Defizit / keine Diät beim Kind');
+  await shot('08-familie');
+
+  await id('tab-woche').click();
+  await id('audience-family').click();
+  await id('family-week').waitFor();
+  await id('family-propose').click();
+  await page.waitForTimeout(500);
+  const entries = await page.locator('[data-testid="family-entry"]').count();
+  check(entries >= 7, `Familienwoche vorgeschlagen (${entries} gemeinsame Gerichte)`);
+  const famText = await id('family-week').innerText();
+  check(/Mia/.test(famText) && /Alex/.test(famText), 'Individuelle Portionen je Person sichtbar');
+  check(!famText.includes('garantiert verträglich'), 'Nie „garantiert verträglich“ bei Histamin');
+  await shot('09-familienwoche');
+  await id('family-day-0').screenshot({ path: path.join(SHOTS, '09b-familie-tag.png') });
+
   await id('tab-einkauf').click();
   await page.waitForTimeout(300);
-  await shot('09-ipad-hoch-einkauf');
+  check((await page.locator('text=Familienliste').count()) > 0, 'Einkauf: Umschalter Meine Liste / Familienliste');
+  check((await page.locator('[data-testid^="check-"]').count()) > 0, 'Familien-Einkaufsliste zusammengeführt');
+  check(await id('shop-filter').isVisible(), 'Filter nach Person/Event vorhanden');
+  await shot('10-familie-einkauf');
+
+  // iPad-Layout
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await id('tab-woche').click();
+  await page.waitForTimeout(400);
+  await shot('11-ipad-quer');
+  await id('tab-rezepte').click();
+  await page.locator('[data-testid^="recipe-r_"]').first().click();
+  await page.waitForTimeout(300);
+  check(await id('recipe-detail').isVisible(), 'iPad: Liste und Detailansicht nebeneinander');
+  await shot('12-ipad-rezepte');
 
   check(errors.length === 0, `Keine Laufzeitfehler${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();

@@ -6,7 +6,7 @@ import { recipeNutrition, nutritionFor } from '../nutrition';
 import { dayBalance, dayHints, generateWeek, planHints, poolInfo, suggestSupplement, weekSummary } from '../planner';
 import { deviation, energyEstimate, mealTargets, proteinTarget } from '../protein';
 import { autoPlannable, checkRecipe, glutenOf, histamineOf, GLUTEN_NOTE } from '../rules';
-import { SEED_RECIPES } from '../seed';
+import { SEED_RECIPES } from '../__fixtures__/recipes';
 import { bringExportText, buildShoppingList, requirements } from '../shopping';
 import { mealPrepPlan, MEALPREP_SAFETY, HISTAMINE_PREP_NOTE } from '../mealprep';
 import { printHtml } from '../print';

@@ -47,8 +47,40 @@ export interface Recipe {
   /** Rezeptidee aus reinem Link – Zutaten/Schritte noch nicht ergänzt */
   isIdea?: boolean;
   /** Welche Felder aus der Quelle übernommen wurden */
-  importInfo?: { from: 'instagram'; taken: string[]; missing: string[] };
+  importInfo?: { from: 'instagram' | 'generator'; taken: string[]; missing: string[] };
+  /** Eignung für Anlässe: transportfähig, ohne Kühlung haltbar, für Fingerfood/Buffet … */
+  occasion?: { transport?: boolean; noCooling?: boolean; finger?: boolean; freezable?: boolean; costEUR?: number };
+  /** Persönliche Rezeptvarianten – mit dem Basisrezept verknüpft statt als Duplikat */
+  variants?: RecipeVariant[];
+  /** Gehört zur gemeinsamen Familiensammlung */
+  familyId?: string;
+  ownerId?: string;
   createdAt: number;
+  updatedAt: number;
+}
+
+/** Gespeicherte Anpassung je Person (Austausch, Ergänzung, Portion je Komponente). */
+export interface VariantChange {
+  kind: 'swap' | 'add' | 'portion' | 'side' | 'separate' | 'method' | 'omit';
+  /** betroffene Zutat (id im Basisrezept) */
+  ingredientId?: string;
+  /** neue/zusätzliche Zutat */
+  foodId?: string;
+  name?: string;
+  amount?: number;
+  unit?: Unit;
+  /** Faktor für eine Komponente (portion) */
+  factor?: number;
+  reason: string;
+  status: 'suggested' | 'accepted' | 'rejected';
+}
+
+export interface RecipeVariant {
+  id: string;
+  /** Person (uid, Mitglieds-id oder 'me') */
+  personId: string;
+  label: string;
+  changes: VariantChange[];
   updatedAt: number;
 }
 
@@ -61,6 +93,18 @@ export interface PlanEntry {
   servings: number;
   pinned: boolean;
   batchId?: string;
+  /** Wer isst mit (Personen-ids). Leer/undefined = nur ich */
+  people?: string[];
+  /** individuelle Portion je Person (Faktor zur Rezeptportion) */
+  portions?: Record<string, number>;
+  /** Wer kocht */
+  cook?: string;
+  /** tatsächlich verzehrt (je Person) */
+  eaten?: Record<string, boolean>;
+  /** verknüpfte Variante je Person */
+  variantFor?: Record<string, string>;
+  /** Vorschlag eines Familienmitglieds (noch nicht bestätigt) */
+  suggestedBy?: string;
 }
 
 export interface PrepBatch {
@@ -84,6 +128,14 @@ export interface WeekPlan {
   batches: PrepBatch[];
   createdAt: number;
   auto: boolean;
+  /** Für wen geplant wurde (Personen-ids); leer = nur ich */
+  people?: string[];
+  /** Abwesenheiten: Person → Liste von 'tag:slot' */
+  absent?: Record<string, string[]>;
+  /** Wer kauft ein */
+  shopper?: string;
+  /** Einkaufstag (0 = Mo) */
+  shopDay?: number;
 }
 
 export interface WeekState {
@@ -91,7 +143,7 @@ export interface WeekState {
   draft?: WeekPlan;
 }
 
-export type Sex = 'female' | 'male';
+export type Sex = 'female' | 'male' | 'unspecified';
 /** Besondere Situationen: keine automatische Standardempfehlung */
 export type Condition = 'none' | 'pregnant' | 'lactating' | 'kidney' | 'other';
 
@@ -114,10 +166,67 @@ export interface DietRules {
   tolerances: Record<string, Tolerance>;
   /** individuell gesperrte Zutaten */
   blocked: { key: string; name: string }[];
+  /** Allergene, die strikt ausgeschlossen werden (inkl. Kreuzkontakt-Hinweis) */
+  allergies?: import('./foods').Allergen[];
+  lactose?: boolean;
+  fructose?: boolean;
+  diet?: 'omni' | 'vegetarian' | 'vegan' | 'pescetarian';
 }
+
+export type Goal = 'maintain' | 'muscle' | 'recomp' | 'lose' | 'gain' | 'healthy' | 'family';
+export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'very' | 'athlete';
+export type DietPref =
+  | 'mixed'
+  | 'vegetarian'
+  | 'vegan'
+  | 'pescetarian'
+  | 'highProtein'
+  | 'lowSugar'
+  | 'highFiber'
+  | 'plantDairy'
+  | 'ironRich'
+  | 'easyDigest';
+export type IntoleranceKey =
+  | 'none'
+  | 'histamine'
+  | 'glutenfree'
+  | 'celiac'
+  | 'lactose'
+  | 'fructose'
+  | 'milkAllergy'
+  | 'nutAllergy'
+  | 'peanutAllergy'
+  | 'soyAllergy'
+  | 'eggAllergy'
+  | 'fishAllergy'
+  | 'sesameAllergy'
+  | 'other';
+export type ThemeMode = 'candy' | 'harbor';
 
 export interface Profile {
   name?: string;
+  birthDate?: string;
+  targetWeightKg?: number;
+  goal?: Goal;
+  activityLevel?: ActivityLevel;
+  /** Sportarten (frei) */
+  sports?: string[];
+  /** Sport ist im Aktivitätslevel bereits enthalten (verhindert Doppelzählung) */
+  sportIncluded?: boolean;
+  prefs?: DietPref[];
+  intolerances?: IntoleranceKey[];
+  otherIntolerance?: string;
+  /** Lebensmittel, die gern gegessen werden (Schlüssel wie foodKeyOf) */
+  likes?: string[];
+  /** nicht gemocht (weiche Vorliebe – kein Ausschluss) */
+  dislikes?: string[];
+  manualCarbsG?: number;
+  manualFatG?: number;
+  /** Ziel-Kaloriendefizit/-überschuss nur nach ausdrücklicher Bestätigung */
+  acceptEnergyAdjust?: boolean;
+  /** Stand der letzten Bedarfsberechnung – Änderungen bieten eine Neuberechnung an */
+  needsBasis?: { weightKg: number; activityLevel?: ActivityLevel; goal?: Goal; age: number };
+  theme?: ThemeMode;
   sex: Sex;
   age: number;
   weightKg: number;

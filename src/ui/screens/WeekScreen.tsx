@@ -1,3 +1,6 @@
+import { useRules } from '../people';
+import { useFamily } from '../../store/family';
+import { AudiencePicker, FamilyWeekView } from './FamilyWeek';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -79,6 +82,7 @@ export function WeekHeader() {
         />
         <Button testID="action-print" icon="print-outline" label="Drucken" kind="soft" small a11y="Druckansicht DIN A4 öffnen" onPress={() => ui.open({ type: 'print' })} />
       </Row>
+      <AudiencePicker />
       <RuleBadges />
       {kind === 'draft' ? (
         <View style={[{ backgroundColor: C.navy, borderRadius: R.lg, padding: S.xl, gap: S.md, overflow: 'hidden' }, shadow]} testID="draft-banner">
@@ -128,7 +132,7 @@ export function WeekHeader() {
 
 /** Aktive Regeln als Badges – Text + Symbol */
 function RuleBadges() {
-  const rules = useStore((s) => s.profile.rules);
+  const rules = useRules();
   const ui = useUi();
   const items: string[] = [];
   if (rules.strictGluten) items.push(rules.celiac ? 'Glutenfrei · Zöliakie' : 'Glutenfrei');
@@ -314,7 +318,7 @@ function MealCard({ entry }: { entry: PlanEntry }) {
   const r = useStore((s) => s.recipes[entry.recipeId]);
   const setServings = useStore((s) => s.setServings);
   const togglePin = useStore((s) => s.togglePin);
-  const rules = useStore((s) => s.profile.rules);
+  const rules = useRules();
   const ui = useUi();
   if (!r) return null;
   const n = recipeNutrition(r);
@@ -507,6 +511,15 @@ function Stat({ big, label }: { big: string; label: string }) {
 
 export function WeekScreen() {
   const { tablet } = useLayout();
+  const audience = useUi((s) => s.audience);
+  const familyActive = useFamily((s) => !!s.meta);
+  if (familyActive && audience !== 'me') {
+    return (
+      <ScrollView contentContainerStyle={{ padding: tablet ? S.xl : S.lg, gap: S.lg, paddingBottom: 48, maxWidth: 980 }}>
+        <FamilyWeekView />
+      </ScrollView>
+    );
+  }
   if (tablet) {
     return (
       <View style={{ flex: 1, flexDirection: 'row' }}>

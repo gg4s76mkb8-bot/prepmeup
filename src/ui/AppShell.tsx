@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
 import React, { useEffect } from 'react';
-import { AppState, BackHandler, Pressable, Text, View } from 'react-native';
+import { AppState, BackHandler, Modal, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { weekStartOf } from '../domain/dates';
 import { currentWeekStart, useStore } from '../store/store';
@@ -16,14 +16,35 @@ import { PrintSheet } from './sheets/PrintSheet';
 import { BatchSheet, EntrySheet, PickerSheet } from './sheets/PlanSheets';
 import { RecipeEditor } from './sheets/RecipeEditor';
 import { C, F, R, S, FONT } from './theme';
-import { Tab, useUi } from './uiStore';
+import { Route, Tab, useUi } from './uiStore';
+import { useFamily } from '../store/family';
+import { useSession } from '../sync/session';
+import { AuthScreen, VerifyScreen } from './screens/AuthScreen';
+import { ProfileWizard } from './screens/Onboarding';
+import { TodayScreen } from './screens/TodayScreen';
+import { CalendarScreen, PrepScreen } from './screens/CalendarScreen';
+import { EventSheet, EventsScreen } from './screens/EventsScreen';
+import { SportScreen, SportSheet } from './screens/SportScreen';
+import { ChildSheet, FamilyScreen, InviteSheet, LunchboxSheet, MemberSheet } from './screens/FamilyScreen';
+import { DeleteAccountSheet, PrivacyScreen } from './screens/PrivacyScreen';
+import { GeneratorSheet } from './sheets/GeneratorSheet';
+import { AdaptSheet } from './sheets/AdaptSheet';
+import { Logo } from './Logo';
+export { Logo };
 
-const TABS: { id: Tab; label: string; icon: IconName; iconOn: IconName }[] = [
+const ALL_TABS: { id: Tab; label: string; icon: IconName; iconOn: IconName }[] = [
+  { id: 'heute', label: 'Heute', icon: 'sunny-outline', iconOn: 'sunny' },
   { id: 'woche', label: 'Woche', icon: 'calendar-outline', iconOn: 'calendar' },
   { id: 'rezepte', label: 'Rezepte', icon: 'book-outline', iconOn: 'book' },
   { id: 'einkauf', label: 'Einkauf', icon: 'cart-outline', iconOn: 'cart' },
+  { id: 'familie', label: 'Familie', icon: 'people-outline', iconOn: 'people' },
   { id: 'profil', label: 'Profil', icon: 'person-circle-outline', iconOn: 'person-circle' },
 ];
+/** Der Bereich „Familie“ erscheint nur, wenn eine Familie aktiv ist (keine Familienfunktionen für Einzelpersonen). */
+function useTabs() {
+  const active = useFamily((s) => !!s.meta);
+  return ALL_TABS.filter((t) => t.id !== 'familie' || active);
+}
 
 /** Erkennt Deep-Links wie prepmeup://import?url=… oder geteilten Text mit Instagram-Link. */
 export function importTextFromUrl(url: string | null): string | undefined {
@@ -91,11 +112,39 @@ function Sheets() {
       return <ShareSheet s={sheet} />;
     case 'print':
       return <PrintSheet />;
+    case 'event':
+      return <EventSheet key={sheet.eventId ?? 'new'} s={sheet} />;
+    case 'sport':
+      return <SportSheet key={sheet.sessionId ?? 'new'} s={sheet} />;
+    case 'child':
+      return <ChildSheet key={sheet.memberId ?? 'new'} s={sheet} />;
+    case 'invite':
+      return <InviteSheet />;
+    case 'member':
+      return <MemberSheet s={sheet} />;
+    case 'generator':
+      return <GeneratorSheet s={sheet} />;
+    case 'adapt':
+      return <AdaptSheet key={sheet.recipeId} s={sheet} />;
+    case 'lunchbox':
+      return <LunchboxSheet key={sheet.memberId} s={sheet} />;
+    case 'deleteAccount':
+      return <DeleteAccountSheet />;
+    case 'profileEdit':
+      return (
+        <Modal visible animationType="slide" onRequestClose={() => useUi.getState().close()}>
+          <ProfileWizard mode="edit" onDone={() => useUi.getState().close()} />
+        </Modal>
+      );
   }
 }
 
 function TabRoot({ tab }: { tab: Tab }) {
   switch (tab) {
+    case 'heute':
+      return <TodayScreen />;
+    case 'familie':
+      return <FamilyScreen />;
     case 'woche':
       return <WeekScreen />;
     case 'rezepte':
@@ -104,6 +153,25 @@ function TabRoot({ tab }: { tab: Tab }) {
       return <ShoppingScreen />;
     case 'profil':
       return <ProfileScreen />;
+  }
+}
+
+function RouteView({ route }: { route: Route }) {
+  switch (route.name) {
+    case 'recipe':
+      return <RecipeDetail key={route.id + (route.servings ?? '')} id={route.id} initialServings={route.servings} />;
+    case 'calendar':
+      return <CalendarScreen />;
+    case 'events':
+      return <EventsScreen />;
+    case 'sport':
+      return <SportScreen />;
+    case 'prep':
+      return <PrepScreen />;
+    case 'privacy':
+      return <PrivacyScreen />;
+    case 'family':
+      return <FamilyScreen />;
   }
 }
 
@@ -121,7 +189,7 @@ function Content() {
           <Text style={[F.body, { fontFamily: FONT[700] }]}>Zurück</Text>
         </Pressable>
       </View>
-      <RecipeDetail key={top.id + (top.servings ?? '')} id={top.id} initialServings={top.servings} />
+      <RouteView route={top} />
     </View>
   );
 }
@@ -147,6 +215,7 @@ function TabBar() {
   const tab = useUi((s) => s.tab);
   const setTab = useUi((s) => s.setTab);
   const insets = useSafeAreaInsets();
+  const TABS = useTabs();
   return (
     <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: C.navy, paddingBottom: Math.max(insets.bottom, 8), paddingTop: 8, paddingHorizontal: 6 }}>
       {TABS.map((t) => {
@@ -164,10 +233,10 @@ function TabBar() {
             }}
             style={{ flex: 1, alignItems: 'center', gap: 3, minHeight: 52, justifyContent: 'center' }}
           >
-            <View style={{ paddingHorizontal: 18, paddingVertical: 5, borderRadius: R.pill, backgroundColor: on ? C.pink : 'transparent' }}>
+            <View style={{ paddingHorizontal: TABS.length > 5 ? 10 : 18, paddingVertical: 5, borderRadius: R.pill, backgroundColor: on ? C.pink : 'transparent' }}>
               <Ionicons name={on ? t.iconOn : t.icon} size={23} color={on ? C.ink : NAV_MUTED} />
             </View>
-            <Text style={[F.tiny, { color: on ? C.white : NAV_MUTED, fontFamily: on ? FONT[800] : FONT[600] }]}>{t.label}</Text>
+            <Text numberOfLines={1} style={[F.tiny, { fontSize: TABS.length > 5 ? 11 : 13, color: on ? C.white : NAV_MUTED, fontFamily: on ? FONT[800] : FONT[600] }]}>{t.label}</Text>
           </Pressable>
         );
       })}
@@ -178,24 +247,11 @@ function TabBar() {
 /** helle Schrift auf Harbor Navy für inaktive Navigation (Kontrast 6,4 : 1) */
 const NAV_MUTED = '#C9D4E0';
 
-/** Wortmarke: „Prepmeup“ in Weiß auf Navy mit Candy-Pink-Punkt */
-export function Logo({ size = 24, onDark = true }: { size?: number; onDark?: boolean }) {
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }} accessibilityRole="header" accessibilityLabel="Prepmeup">
-      <View style={{ width: size * 1.5, height: size * 1.5, borderRadius: size * 0.5, backgroundColor: C.pink, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ fontFamily: FONT[800], fontSize: size * 0.95, color: C.ink, marginTop: -size * 0.06 }}>p</Text>
-      </View>
-      <Text style={{ fontFamily: FONT[800], fontSize: size, letterSpacing: -0.6, color: onDark ? C.white : C.navy }}>
-        Prepmeup<Text style={{ color: C.pink }}>.</Text>
-      </Text>
-    </View>
-  );
-}
-
 function Sidebar() {
   const tab = useUi((s) => s.tab);
   const ui = useUi();
   const insets = useSafeAreaInsets();
+  const TABS = useTabs();
   const item = (id: Tab | null, label: string, icon: IconName, onPress: () => void, on = false, testID?: string) => (
     <Pressable
       key={label}
@@ -221,6 +277,8 @@ function Sidebar() {
       <Text style={[F.eyebrow, { paddingHorizontal: 8, color: NAV_MUTED }]}>Schnellaktionen</Text>
       {item(null, 'Mahlzeit hinzufügen', 'add-circle-outline', () => { ui.setTab('woche'); ui.open({ type: 'picker', day: ui.day, slot: 'lunch', mode: 'add' }); })}
       {item(null, 'Rezept importieren', 'logo-instagram', () => ui.open({ type: 'import' }))}
+      {item(null, 'Rezepte erzeugen', 'sparkles-outline', () => ui.open({ type: 'generator' }))}
+      {item(null, 'Kalender', 'calendar-number-outline', () => { ui.setTab('heute'); ui.push({ name: 'calendar' }); })}
       {item(null, 'Einkaufsliste öffnen', 'cart-outline', () => ui.setTab('einkauf'))}
       {item(null, 'Drucken (A4)', 'print-outline', () => ui.open({ type: 'print' }))}
     </View>
@@ -230,16 +288,21 @@ function Sidebar() {
 export function AppShell() {
   useAppLifecycle();
   const hydrated = useStore((s) => s.hydrated);
+  const onboarded = useStore((s) => s.profile.onboarded);
+  const mode = useSession((s) => s.mode);
   const { tablet } = useLayout();
   const insets = useSafeAreaInsets();
-  if (!hydrated) {
+  if (mode === 'signedOut') return <AuthScreen />;
+  if (mode === 'unverified') return <VerifyScreen />;
+  if (!hydrated || mode === 'checking' || mode === 'loading') {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: C.navy, gap: 10 }}>
         <Logo size={30} />
-        <Text style={[F.small, { color: NAV_MUTED }]}>Lade deine Daten …</Text>
+        <Text style={[F.small, { color: NAV_MUTED }]}>{mode === 'loading' ? 'Synchronisiere dein Konto …' : 'Lade deine Daten …'}</Text>
       </View>
     );
   }
+  if (!onboarded) return <ProfileWizard mode="onboarding" onDone={() => useUi.getState().setTab('heute')} />;
   if (tablet) {
     return (
       <View style={{ flex: 1, flexDirection: 'row', backgroundColor: C.sand }}>

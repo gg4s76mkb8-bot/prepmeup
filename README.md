@@ -1,14 +1,16 @@
 # Prepmeup
 
-Prepmeup ist eine App für Meal Prep, Rezepte und Wochenplanung für iPhone, iPad und Android (eine Codebasis: Expo SDK 58, React Native, TypeScript). Die Ernährungslogik folgt verbindlich dem Dokument „Prepmeup – Ernährungsbriefing“. Alles läuft lokal und offline, ein Konto braucht es nicht.
+Prepmeup ist eine App für Meal Prep, Rezepte und Wochenplanung für iPhone, iPad und Android (eine Codebasis: Expo SDK 58, React Native, TypeScript). Die Ernährungslogik folgt verbindlich dem Dokument „Prepmeup – Ernährungsbriefing“ und den Erweiterungsbriefings (Teil 1 und 2): sichere Konten mit Synchronisierung zwischen Handy und iPad, Onboarding in Schritten, zwei Design-Modi, Prepmeup Family, Smart Recipe Adaptation, Events, Brotdosen, Sport, zentraler Kalender und Prep-Assistent.
 
-| Woche (Briefing-Profil) | Rezepte mit Vorschaubildern | iPad (quer) |
-| --- | --- | --- |
-| ![Woche](docs/screenshots/13-woche-briefing.png) | ![Rezepte](docs/screenshots/11-rezepte-vorschau.png) | ![iPad](docs/screenshots/07-ipad-quer.png) |
+Die App enthält **keine Demo- oder Beispielrezepte**. Rezepte entstehen durch Anlegen, Import oder den Rezept-Generator (gespeichert wird erst nach Bestätigung).
 
-| Profil & Regeln | Import mit Prüfung |
-| --- | --- |
-| ![Profil](docs/screenshots/10-profil-regeln.png) | ![Import](docs/screenshots/12-import-pruefung.png) |
+| Onboarding | Bedarf (transparent) | Heute | Harbor Blue Edition |
+| --- | --- | --- | --- |
+| ![Onboarding](docs/screenshots/01-onboarding.png) | ![Bedarf](docs/screenshots/02-bedarf.png) | ![Heute](docs/screenshots/03-heute.png) | ![Harbor Blue](docs/screenshots/07-harbor-blue.png) |
+
+| Familie | Familienwoche | Familien-Einkauf | iPad (quer) |
+| --- | --- | --- | --- |
+| ![Familie](docs/screenshots/08-familie.png) | ![Familienwoche](docs/screenshots/09-familienwoche.png) | ![Einkauf](docs/screenshots/10-familie-einkauf.png) | ![iPad](docs/screenshots/11-ipad-quer.png) |
 
 ## Marke & Design-Tokens
 
@@ -60,7 +62,7 @@ Bei jedem Push auf `main` baut `.github/workflows/pages.yml` die Web-Version, f�
 2. Pushen (oder unter **Actions** den Workflow manuell starten).
 3. Auf iPhone/iPad die Adresse in **Safari** öffnen → **Teilen** → **Zum Home-Bildschirm**. Auf Android in Chrome: Menü → **App installieren**.
 
-Die Web-App startet im Vollbild mit eigenem Icon und funktioniert nach dem ersten Öffnen auch offline. Daten liegen im Speicher des Browsers auf dem Gerät. Wer die Website-Daten in Safari löscht, löscht auch die Rezepte.
+Die Web-App startet im Vollbild mit eigenem Icon und funktioniert nach dem ersten Öffnen auch offline. Mit Konto liegen die Daten zusätzlich in Firestore und sind auf allen Geräten gleich; im lokalen Modus nur im Browser-Speicher des Geräts.
 
 Lokal mit Unterpfad testen: `EXPO_BASE_URL=/prepmeup npx expo export --platform web`.
 
@@ -78,7 +80,12 @@ Lokal mit Unterpfad testen: `EXPO_BASE_URL=/prepmeup npx expo export --platform 
 | Einkaufsliste, Einheiten, Vorrat, Packungen, Reste | `src/domain/shopping.ts`, `src/domain/units.ts` |
 | Instagram-Link und Caption-Parser | `src/domain/instagram.ts` |
 | Text zum Teilen | `src/domain/shareText.ts` |
-| Gespeicherter Zustand (AsyncStorage) | `src/store/store.ts` |
+| Personen, Ziele, Unverträglichkeiten, Bedarf | `src/domain/person.ts`, `src/domain/needs.ts` |
+| Eignung je Person, Smart Recipe Adaptation, Ausgleich | `src/domain/suitability.ts`, `src/domain/adaptation.ts`, `src/domain/balance.ts` |
+| Familie, Rollen, Familienwoche | `src/domain/family.ts`, `src/domain/familyPlan.ts` |
+| Events, Brotdosen, Sport, Kalender, Prep-Assistent, Rezept-Generator | `src/domain/events.ts`, `kids.ts`, `sport.ts`, `calendar.ts`, `generator.ts` |
+| Gespeicherter Zustand (persönlich / Familie) | `src/store/store.ts`, `src/store/family.ts` |
+| Konto, Sync-Engine, Familiendienst, Sicherheitsregeln | `src/sync/`, `firestore.rules` |
 | Oberfläche (Tabs / iPad-Seitenleiste, Ansichten, Dialoge) | `src/ui/` |
 
 Die Navigation ist bewusst eigenständig gehalten statt mit Expo Router umgesetzt. So kann dieselbe Ansicht am Smartphone als Tab-Leiste und auf dem iPad als Seitenleiste mit Detailansicht erscheinen.
@@ -131,9 +138,44 @@ Alle Regeln gelten systemübergreifend und an denselben Stellen im Code. Betroff
   - Fehlende Werte oder Dichten werden benannt, nie erfunden.
 - **Datenstand:** Ältere gespeicherte Daten werden beim Update migriert. Unveränderte Basisrezepte werden durch regelkonforme Fassungen ersetzt, eigene Rezepte bleiben unverändert.
 
-## Daten & Geräte
+## Konto, Synchronisierung & Familie (Firebase)
 
-Rezepte, Fotos, Wochenpläne, Vorräte, Packungsgrößen, Haken und Einstellungen liegen nur auf dem jeweiligen Gerät. Fotos werden ins Dokumentenverzeichnis der App kopiert. **Zwischen Geräten wird nichts synchronisiert.** Rezepte, Wochenpläne und Einkaufslisten lassen sich als Text über das System-Teilen-Menü weitergeben.
+Konten, die Synchronisierung zwischen Geräten und Prepmeup Family laufen über **Firebase Authentication** (E-Mail + Passwort, E-Mail-Bestätigung, Passwort zurücksetzen) und **Cloud Firestore** (Echtzeit-Sync, offlinefähig). Ohne Firebase-Konfiguration startet die App im **lokalen Modus**: alles funktioniert auf einem Gerät, aber ohne Konto, Sync und Familienmitglieder mit eigenem Login.
+
+### Einmalige Einrichtung
+
+1. In der [Firebase-Konsole](https://console.firebase.google.com) ein Projekt anlegen. Als Firestore-Standort eine EU-Region wählen (z. B. `europe-west3`, Frankfurt).
+2. **Authentication → Sign-in method → E-Mail/Passwort** aktivieren. Unter **Authentication → Settings → Authorized domains** die Pages-Domain `<github-name>.github.io` eintragen. Optional unter **Templates** die E-Mails auf Deutsch stellen.
+3. **Firestore Database** anlegen (Produktionsmodus).
+4. **Projekteinstellungen → Allgemein → Meine Apps → Web-App hinzufügen**. Die angezeigten Werte sind öffentliche Konfiguration, keine Geheimnisse.
+5. Auf GitHub unter **Settings → Secrets and variables → Actions → Variables** anlegen:
+   `EXPO_PUBLIC_FIREBASE_API_KEY`, `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`, `EXPO_PUBLIC_FIREBASE_PROJECT_ID`, `EXPO_PUBLIC_FIREBASE_APP_ID`, `EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`.
+   Für lokale Builds dieselben Werte in eine `.env.local` schreiben (wird nicht eingecheckt).
+6. Sicherheitsregeln und Indizes veröffentlichen:
+   ```bash
+   cp .firebaserc.example .firebaserc   # Projekt-ID eintragen
+   npx firebase-tools login
+   npx firebase-tools deploy --only firestore
+   ```
+7. Pushen – der Pages-Workflow baut die Web-App mit Konto-Funktionen.
+
+### Datenmodell und Schutz
+
+- `users/{uid}/…` – persönliche Daten (Profil, Rezepte, Wochen, Haken, Events, Sport, Einwilligungen). Nur der Kontoinhaber kann lesen und schreiben.
+- `families/{fid}/…` – Familiendaten getrennt davon: Mitglieder, Kinderprofile, freigegebene Profile, Familienwochen, Einkaufshaken, Aufgaben, Rezepte, Events, Brotdosen, Vorrat, Einladungen.
+- Alle Regeln verlangen eine **bestätigte E-Mail-Adresse**. Rechte (Plan, Einkauf, Rezepte) werden serverseitig geprüft; Rollenwechsel und Co-Admins nur durch den Admin.
+- **Gesundheitsdaten Erwachsener sieht der Admin nicht automatisch.** Jede Person wählt selbst: keine Freigabe, nur Planungsangaben (Ausschlüsse, Portionsfaktor) oder volles Profil. Kinderprofile sehen nur Admin und Co-Admins.
+- Übertragung per TLS, Speicherung bei Google verschlüsselt. Export (JSON), Löschen des Kontos samt Daten, Verlassen und Löschen der Familie sowie Widerruf der Einwilligungen unter **Profil → Konto & Datenschutz**.
+
+## Tests
+
+| Befehl | Prüft |
+| --- | --- |
+| `npm test` | Fachlogik: Bedarf (inkl. Muskelaufbau 1,6–2,2 g/kg), Gewichts- und Zieländerung, Unverträglichkeitsfilter, Rollen, Kinder, Portionen, Familienplan, Einkauf, Events, Brotdosen, Sport, Rezeptentfernung, Design-Modi |
+| `npm run test:emulator` | Mit Firebase-Emulator (Java nötig): Registrierung, Bestätigung, Login, Passwort-Reset, Persistenz und Sync Handy ↔ iPad, Einladungen, Rollen, Freigaben, Einkaufs-Sync, Austritt, Konto löschen, Zugriffsschutz |
+| `npx expo export --platform web && node e2e/flow.e2e.js` | End-to-End im Browser (Playwright): Onboarding, Generator, Woche, Import, Einkauf, Design-Wechsel, Neustart, Familie, iPad-Layout |
+
+Hinweis: Die Referenzwerte für Kinder (Energie, Protein, Portionsgrößen nach Altersgruppen) sind Orientierungswerte und sollten fachlich (Kinderärztin/-arzt bzw. Ernährungsfachkraft) validiert werden. Für Kinder gibt es bewusst keine Erwachsenenformeln, kein Kaloriendefizit und keine Diäten.
 
 ## Rezept-Import (Instagram, Text, Screenshot)
 

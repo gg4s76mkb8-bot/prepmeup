@@ -20,7 +20,7 @@ export const BRAND = {
 } as const;
 
 /** Semantische Tokens – alle aus den drei Markenfarben abgeleitet (Tönungen/Schattierungen, Weiß). */
-export const T = {
+export const T: { background: string; primary: string; accent: string; onPrimary: string; onAccent: string; ink: string } = {
   background: BRAND.softLinen,
   primary: BRAND.harborNavy,
   accent: BRAND.candyPink,
@@ -30,7 +30,11 @@ export const T = {
   ink: '#13263A',
 };
 
-export const C = {
+export const C: Record<
+  | 'sand' | 'sandDeep' | 'card' | 'line' | 'sea' | 'navy' | 'navySoft' | 'coast' | 'coastStrong' | 'muted' | 'ink'
+  | 'pink' | 'pinkSoft' | 'pinkDeep' | 'white' | 'warnBg' | 'warnInk' | 'placeholder',
+  string
+> = {
   // Flächen (Soft Linen)
   sand: BRAND.softLinen, // App-Hintergrund
   sandDeep: '#E1D2C9', // dunklere Leinen-Tönung: Spuren, Trenner
@@ -54,6 +58,34 @@ export const C = {
   warnInk: T.ink,
   placeholder: '#6B7C8D',
 };
+
+/**
+ * Zwei Designmodi – unabhängig vom Geschlecht frei wählbar, je Konto gespeichert:
+ *   Candy Pink Edition: Soft Linen, Harbor Navy, Candy Pink #F275A6
+ *   Harbor Blue Edition: Soft Linen, Harbor Navy, Ocean Blue #5B91BF
+ * Kontraste: Ink (#13263A) auf Ocean Blue 4,6 : 1 (AA) – Schrift auf dem Akzent ist immer Ink,
+ * nie Weiß (3,3 : 1) und nie Navy (2,9 : 1).
+ */
+export type ThemeId = 'candy' | 'harbor';
+export const THEMES: Record<ThemeId, { name: string; text: string; accent: string; accentSoft: string; accentDeep: string }> = {
+  candy: { name: 'Candy Pink Edition', text: 'Soft Linen, Harbor Navy und Candy Pink', accent: BRAND.candyPink, accentSoft: '#FCE3ED', accentDeep: '#E35A92' },
+  harbor: { name: 'Harbor Blue Edition', text: 'Soft Linen, Harbor Navy und Ocean Blue', accent: '#5B91BF', accentSoft: '#DCE9F4', accentDeep: '#3F78A8' },
+};
+export const OCEAN_BLUE = THEMES.harbor.accent;
+
+let currentTheme: ThemeId = 'candy';
+export const themeId = () => currentTheme;
+
+/** Akzentfarbe zentral umschalten (Tokens werden in place aktualisiert, die App wird neu gezeichnet). */
+export function applyTheme(id: ThemeId | undefined) {
+  const t = THEMES[id ?? 'candy'] ?? THEMES.candy;
+  currentTheme = id ?? 'candy';
+  T.accent = t.accent;
+  C.pink = t.accent;
+  C.pinkSoft = t.accentSoft;
+  C.pinkDeep = t.accentDeep;
+  C.warnBg = t.accentSoft;
+}
 
 /** Plus Jakarta Sans – moderne, sportliche Grotesk. Familien je Schnitt (kein fontWeight nötig). */
 export const FONT = {

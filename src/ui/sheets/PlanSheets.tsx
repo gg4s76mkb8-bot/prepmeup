@@ -1,3 +1,4 @@
+import { rulesOf } from '../../domain/rules';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -81,12 +82,12 @@ export function PickerSheet({ s }: { s: Extract<SheetState, { type: 'picker' }> 
       .filter((r) => plannable(r) && (all || r.mealTypes.includes(slot)))
       .filter((r) => !ql || r.title.toLowerCase().includes(ql) || r.ingredients.some((i) => i.name.toLowerCase().includes(ql)))
       .map((r) => {
-        const check = checkRecipe(r, store.profile.rules);
+        const check = checkRecipe(r, rulesOf(store.profile));
         const rank = check.status === 'ok' ? 0 : check.status === 'review' ? 1000 : 2000;
         return { r, check, fit: rank + Math.abs(recipeNutrition(r).perServing.protein * servings - need) - (r.favorite ? 3 : 0) };
       })
       .sort((a, z) => a.fit - z.fit);
-  }, [store.recipes, store.profile.rules, q, all, slot, servings, need]);
+  }, [store.recipes, rulesOf(store.profile), q, all, slot, servings, need]);
 
   const choose = (r: Recipe) => {
     if (s.mode === 'swap' && s.entryId) {
@@ -243,7 +244,7 @@ export function BatchSheet({ s }: { s: Extract<SheetState, { type: 'batch' }> })
           <Text style={F.h3}>1. Rezept wählen</Text>
           <Field label="Suchen" value={q} onChangeText={setQ} placeholder="z. B. Dal" testID="batch-search" />
           {candidates.map((r) => (
-            <RecipeRow key={r.id} r={r} check={checkRecipe(r, store.profile.rules)} servings={1} onPress={() => { setRecipeId(r.id); setTotal(r.servings); }} testID={`batch-pick-${r.id}`} />
+            <RecipeRow key={r.id} r={r} check={checkRecipe(r, rulesOf(store.profile))} servings={1} onPress={() => { setRecipeId(r.id); setTotal(r.servings); }} testID={`batch-pick-${r.id}`} />
           ))}
         </>
       ) : (

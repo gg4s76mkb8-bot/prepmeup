@@ -28,7 +28,7 @@ export const SOURCES: Source[] = [
   { id: 'bls', title: 'Bundeslebensmittelschlüssel (BLS)', publisher: 'Max Rubner-Institut', version: '4.0 (gerundet)', url: 'https://www.blsdb.de/', usedFor: 'Nährwerte je 100 g' },
 ];
 
-export const MICRO_LABEL: Record<Exclude<Micro, 'vitC'>, string> = {
+export const MICRO_LABEL: Record<Micro, string> = {
   iron: 'Eisen',
   calcium: 'Calcium',
   magnesium: 'Magnesium',
@@ -37,10 +37,12 @@ export const MICRO_LABEL: Record<Exclude<Micro, 'vitC'>, string> = {
   b12: 'Vitamin B12',
   vitD: 'Vitamin D',
   omega3: 'Omega-3',
+  iodine: 'Jod',
+  vitC: 'Vitamin C',
 };
-export const MICROS = Object.keys(MICRO_LABEL) as Exclude<Micro, 'vitC'>[];
+export const MICROS = Object.keys(MICRO_LABEL) as Micro[];
 
-export const MICRO_SOURCES_TEXT: Record<Exclude<Micro, 'vitC'>, string> = {
+export const MICRO_SOURCES_TEXT: Record<Micro, string> = {
   iron: 'frisches Rind, Kürbiskerne, Hirse, Quinoa, glutenfreie Haferflocken – mit Vitamin-C-Quellen wie Brokkoli oder Paprika kombinieren',
   calcium: 'calciumangereicherte Pflanzendrinks, Quark, Brokkoli, Mandeln, Chiasamen',
   magnesium: 'Kürbiskerne, Hirse, Quinoa, Mandeln, Haferflocken (glutenfrei)',
@@ -48,14 +50,16 @@ export const MICRO_SOURCES_TEXT: Record<Exclude<Micro, 'vitC'>, string> = {
   folate: 'Brokkoli, grünes Blattgemüse, Hülsenfrüchte bei Verträglichkeit',
   b12: 'Eier, Fleisch, Milchprodukte, Fisch bei Verträglichkeit',
   vitD: 'Eier, fetter Fisch bei Verträglichkeit; Eigensynthese über Sonnenlicht',
-  omega3: 'Leinsamen, Chiasamen, Leinöl, Lachs bei Verträglichkeit',
+  omega3: 'Leinsamen, Chiasamen, Leinöl, Rapsöl, Lachs bei Verträglichkeit',
+  iodine: 'Jodsalz, Milchprodukte, Eier, Seefisch bei Verträglichkeit',
+  vitC: 'Paprika, Brokkoli, Kohlrabi, Beeren, Kiwi bei Verträglichkeit',
 };
 
 /**
  * Referenzwerte (D-A-CH) für Erwachsene – Stand der Hinterlegung Dezember 2026.
  * Werte vor Produktivbetrieb fachlich prüfen; Lebensphase berücksichtigen.
  */
-export function microReference(p: Pick<Profile, 'sex' | 'age' | 'condition'>): Record<Exclude<Micro, 'vitC'>, string> {
+export function microReference(p: Pick<Profile, 'sex' | 'age' | 'condition'>): Record<Micro, string> {
   const f = p.sex === 'female';
   const preg = p.condition === 'pregnant';
   const lact = p.condition === 'lactating';
@@ -73,6 +77,8 @@ export function microReference(p: Pick<Profile, 'sex' | 'age' | 'condition'>): R
     b12: preg ? '4,5 µg/Tag (Schätzwert)' : lact ? '5,5 µg/Tag (Schätzwert)' : '4,0 µg/Tag (Schätzwert)',
     vitD: '20 µg/Tag bei fehlender Eigensynthese (Schätzwert)',
     omega3: 'α-Linolensäure 0,5 % der Energie (Richtwert)',
+    iodine: preg ? '230 µg/Tag' : lact ? '260 µg/Tag' : '150 µg/Tag (D-A-CH-Wert vor Veröffentlichung prüfen)',
+    vitC: f ? '95 mg/Tag' : '110 mg/Tag',
   };
 }
 

@@ -2,7 +2,7 @@ import { FOOD_BY_ID, matchFood } from '../foods';
 import { recipeNutrition, scaleIngredients } from '../nutrition';
 import { generateWeek, dayBalance, suggestSupplement } from '../planner';
 import { proteinTarget, mealTargets } from '../protein';
-import { SEED_RECIPES } from '../seed';
+import { SEED_RECIPES } from '../__fixtures__/recipes';
 import { buildShoppingList, leftoverHints, requirements } from '../shopping';
 import { extractInstagramUrl, parseCaption, parseIngredientLine } from '../instagram';
 import { recipeShareText, weekShareText } from '../shareText';

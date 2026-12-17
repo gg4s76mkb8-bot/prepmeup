@@ -5,8 +5,22 @@ import { uid, weekStartOf } from '../domain/dates';
 import { generateWeek } from '../domain/planner';
 import { DEFAULT_FIBER_G, DEFAULT_FRUIT_G, DEFAULT_MEAL_SHARES, DEFAULT_TOLERANCE_G, DEFAULT_VEG_G } from '../domain/protein';
 import { defaultRules } from '../domain/rules';
-import { DEFAULT_TAGS, SEED_RECIPES } from '../domain/seed';
-import { DietRules, PackSize, PantryItem, PlanEntry, PrepBatch, Profile, Recipe, Slot, Tolerance, WeekPlan, WeekState } from '../domain/types';
+import { DEFAULT_TAGS } from '../domain/catalog';
+import { pruneOrphans } from '../domain/integrity';
+import { DietRules, PackSize, PantryItem, PlanEntry, PrepBatch, Profile, Recipe, RecipeVariant, Slot, Tolerance, WeekPlan, WeekState } from '../domain/types';
+import type { PlanEvent } from '../domain/events';
+import type { SportSession } from '../domain/sport';
+import type { ExtraIntake } from '../domain/balance';
+
+/** DSGVO-Einwilligungen (Zeitpunkt der Zustimmung, Version des Textes) */
+export interface Consents {
+  privacy?: number;
+  health?: number;
+  version?: string;
+  /** optionale Einwilligung: Familienfunktionen dürfen Planungsdaten teilen */
+  familySharing?: number;
+}
+export const CONSENT_VERSION = '2026-12';
 
 export type PlanKind = 'draft' | 'accepted';
 
@@ -19,10 +33,19 @@ export interface AppState {
   packs: Record<string, PackSize | null>;
   checked: Record<string, Record<string, string>>;
   regen: Record<string, number>;
+  /** persönliche Ereignisse (Geburtstag, Grillabend, …) */
+  events: Record<string, PlanEvent>;
+  /** Trainingseinheiten */
+  sport: Record<string, SportSession>;
+  /** zusätzlich Gegessenes je Woche (für den Ausgleich geplant ↔ gegessen) */
+  extras: Record<string, ExtraIntake[]>;
+  consents: Consents;
   hydrated: boolean;
 
   upsertRecipe: (r: Recipe) => void;
   deleteRecipe: (id: string) => void;
+  /** Rezeptdatenbank leeren (Pläne und Einkaufslisten werden bereinigt) */
+  deleteAllRecipes: () => void;
   duplicateRecipe: (id: string) => string | undefined;
   toggleFavorite: (id: string) => void;
   addTag: (t: string) => void;
@@ -61,6 +84,19 @@ export interface AppState {
   removePantry: (foodKey: string) => void;
   setPack: (key: string, pack: PackSize | null | undefined) => void;
   toggleChecked: (w: string, key: string, sig: string) => void;
+  /** Planeintrag teilweise ändern (Personen, Portionen, Koch, gegessen, …) */
+  patchEntry: (w: string, kind: PlanKind, id: string, patch: Partial<PlanEntry>) => void;
+  /** Wochenplan-Metadaten (Abwesenheiten, Einkäufer, Personen) */
+  patchWeek: (w: string, kind: PlanKind, patch: Partial<WeekPlan>) => void;
+  /** Personalisierte Variante speichern (bleibt mit dem Basisrezept verknüpft) */
+  saveVariant: (recipeId: string, v: RecipeVariant) => void;
+  deleteVariant: (recipeId: string, variantId: string) => void;
+  upsertEvent: (e: PlanEvent) => void;
+  deleteEvent: (id: string) => void;
+  upsertSport: (s: SportSession) => void;
+  deleteSport: (id: string) => void;
+  setExtras: (w: string, extras: ExtraIntake[]) => void;
+  setConsents: (c: Partial<Consents>) => void;
   resetAll: () => void;
 }
 
@@ -135,12 +171,10 @@ export function migrateProfile(old: Omit<Partial<Profile>, 'condition'> & { cond
   };
 }
 
-const seedRecipes = () => {
-  const now = Date.now();
-  return Object.fromEntries(SEED_RECIPES.map((r) => [r.id, { ...r, createdAt: now, updatedAt: now }]));
-};
+/** Die Rezeptdatenbank startet leer – es werden keine Beispiel- oder Demorezepte angelegt. */
+const seedRecipes = (): Record<string, Recipe> => ({});
 
-const initial = () => ({
+export const initialState = () => ({
   recipes: seedRecipes(),
   tags: [...DEFAULT_TAGS],
   profile: { ...defaultProfile },
@@ -149,6 +183,10 @@ const initial = () => ({
   packs: {} as Record<string, PackSize | null>,
   checked: {} as Record<string, Record<string, string>>,
   regen: {} as Record<string, number>,
+  events: {} as Record<string, PlanEvent>,
+  sport: {} as Record<string, SportSession>,
+  extras: {} as Record<string, ExtraIntake[]>,
+  consents: {} as Consents,
 });
 
 /** Plan nach Änderung bereinigen: Chargen-Gesamtmenge ≥ eingeplante Portionen. */
@@ -195,14 +233,20 @@ export const useStore = create<AppState>()(
       };
 
       return {
-        ...initial(),
+        ...initialState(),
         hydrated: false,
 
         upsertRecipe: (r) => set((s) => ({ recipes: { ...s.recipes, [r.id]: { ...r, updatedAt: Date.now() } } })),
         deleteRecipe: (id) =>
           set((s) => {
             const { [id]: _, ...rest } = s.recipes;
-            return { recipes: rest };
+            const pr = pruneOrphans(s.weeks, s.checked, rest);
+            return { recipes: rest, weeks: pr.weeks, checked: pr.checked };
+          }),
+        deleteAllRecipes: () =>
+          set((s) => {
+            const pr = pruneOrphans(s.weeks, s.checked, {});
+            return { recipes: {}, weeks: pr.weeks, checked: pr.checked };
           }),
         duplicateRecipe: (id) => {
           const r = get().recipes[id];
@@ -354,30 +398,57 @@ export const useStore = create<AppState>()(
             else cur[key] = sig;
             return { checked: { ...s.checked, [w]: cur } };
           }),
-        resetAll: () => set({ ...initial() }),
+        patchEntry: (w, kind, id, patch) => editEntry(w, kind, id, (e) => ({ ...e, ...patch })),
+        patchWeek: (w, kind, patch) => mutate(w, kind, (p) => ({ ...p, ...patch })),
+        saveVariant: (recipeId, v) =>
+          set((s) => {
+            const r = s.recipes[recipeId];
+            if (!r) return {};
+            const variants = [...(r.variants ?? []).filter((x) => x.id !== v.id && x.personId !== v.personId), { ...v, updatedAt: Date.now() }];
+            return { recipes: { ...s.recipes, [recipeId]: { ...r, variants, updatedAt: Date.now() } } };
+          }),
+        deleteVariant: (recipeId, variantId) =>
+          set((s) => {
+            const r = s.recipes[recipeId];
+            if (!r) return {};
+            return { recipes: { ...s.recipes, [recipeId]: { ...r, variants: (r.variants ?? []).filter((x) => x.id !== variantId) } } };
+          }),
+        upsertEvent: (e) => set((s) => ({ events: { ...s.events, [e.id]: { ...e, updatedAt: Date.now() } } })),
+        deleteEvent: (id) =>
+          set((s) => {
+            const { [id]: _, ...rest } = s.events;
+            return { events: rest };
+          }),
+        upsertSport: (x) => set((s) => ({ sport: { ...s.sport, [x.id]: { ...x, updatedAt: Date.now() } } })),
+        deleteSport: (id) =>
+          set((s) => {
+            const { [id]: _, ...rest } = s.sport;
+            return { sport: rest };
+          }),
+        setExtras: (w, extras) => set((s) => ({ extras: { ...s.extras, [w]: extras } })),
+        setConsents: (c) => set((s) => ({ consents: { ...s.consents, ...c } })),
+        resetAll: () => set({ ...initialState() }),
       };
     },
     {
       name: 'prepmeup-v1',
-      version: 2,
+      version: 3,
       migrate: (persisted, version) => {
         const st = (persisted ?? {}) as Partial<AppState>;
-        if (version < 2) {
-          if (st.profile) st.profile = migrateProfile(st.profile);
-          // unveränderte Basisrezepte auf die neue, regelkonforme Fassung bringen; neue ergänzen
-          const recipes = { ...(st.recipes ?? {}) };
-          for (const seed of SEED_RECIPES) {
-            const cur = recipes[seed.id];
-            if (!cur) recipes[seed.id] = { ...seed, createdAt: Date.now(), updatedAt: Date.now() };
-            else if (Math.abs(cur.updatedAt - cur.createdAt) < 1000)
-              recipes[seed.id] = { ...seed, favorite: cur.favorite, createdAt: cur.createdAt, updatedAt: cur.createdAt };
-          }
-          st.recipes = recipes;
+        if (version < 2 && st.profile) st.profile = migrateProfile(st.profile);
+        if (version < 3) {
+          // Erweiterung 2026-12: Alle bisherigen Rezepte (inkl. Beispiel-, Demo- und Testrezepte) werden entfernt;
+          // Wochenpläne, Meal-Prep-Chargen und Einkaufshaken werden bereinigt.
+          st.recipes = {};
+          const pr = pruneOrphans(st.weeks ?? {}, st.checked ?? {}, {});
+          st.weeks = pr.weeks;
+          st.checked = pr.checked;
+          st.regen = {};
         }
-        return st as AppState;
+        return { ...initialState(), ...st } as AppState;
       },
       storage: createJSONStorage(() => AsyncStorage),
-      partialize: ({ recipes, tags, profile, weeks, pantry, packs, checked, regen }) => ({
+      partialize: ({ recipes, tags, profile, weeks, pantry, packs, checked, regen, events, sport, extras, consents }) => ({
         recipes,
         tags,
         profile,
@@ -386,6 +457,10 @@ export const useStore = create<AppState>()(
         packs,
         checked,
         regen,
+        events,
+        sport,
+        extras,
+        consents,
       }),
       onRehydrateStorage: () => () => {
         useStore.setState({ hydrated: true });

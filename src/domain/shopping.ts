@@ -1,6 +1,6 @@
 import { AISLES, Aisle, FOOD_BY_ID, Food, foodKeyOf } from './foods';
 import { toBase, fmtQty } from './units';
-import { PackSize, PantryItem, Recipe, WeekPlan } from './types';
+import { Ingredient, PackSize, PantryItem, Recipe, WeekPlan } from './types';
 
 /** Menge als Summe je Basiseinheit: { g: 300, Stück: 2 } */
 export type Qty = Record<string, number>;
@@ -12,6 +12,7 @@ export interface Requirement {
   qty: Qty;
   amountMissing: boolean;
   usedIn: string[];
+  sources?: SourceRef[];
 }
 
 const addQty = (q: Qty, unit: string, v: number) => {
@@ -50,36 +51,105 @@ export function cookedPortions(plan: WeekPlan): { recipeId: string; servings: nu
   return out;
 }
 
-/**
- * Wochenbedarf über alle Rezepte. `people` skaliert alle Mengen (Standard: eine Person).
- * Identische Zutaten und kompatible Einheiten werden zusammengeführt.
- */
-export function requirements(plan: WeekPlan, recipes: Record<string, Recipe>, people = 1): Requirement[] {
-  const map = new Map<string, Requirement>();
-  for (const { recipeId, servings } of cookedPortions(plan)) {
-    const r = recipes[recipeId];
+/** Herkunft eines Bedarfs: Mahlzeit, Person, Ereignis, Brotdose. */
+export interface IngredientSource {
+  id: string;
+  kind: 'meal' | 'batch' | 'event' | 'lunchbox' | 'extra';
+  label: string;
+  /** absolute Mengen für diese Quelle */
+  ingredients: Ingredient[];
+  /** beteiligte Personen (für den Filter) */
+  people: string[];
+  eventId?: string;
+  recipeTitle?: string;
+}
+
+export interface SourceRef {
+  id: string;
+  kind: IngredientSource['kind'];
+  label: string;
+  people: string[];
+  eventId?: string;
+}
+
+/** Quellen aus einem Wochenplan (Standard: proportionale Portionen; Chargen einmal mit voller Kochmenge). */
+export function planSources(plan: WeekPlan, recipes: Record<string, Recipe>, people = 1): IngredientSource[] {
+  const out: IngredientSource[] = [];
+  const batchIds = new Set(plan.batches.map((b) => b.id));
+  const DAY = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  const SL: Record<string, string> = { breakfast: 'Frühstück', lunch: 'Mittagessen', dinner: 'Abendessen', snack: 'Snack' };
+  for (const e of plan.entries) {
+    if (e.batchId && batchIds.has(e.batchId)) continue;
+    const r = recipes[e.recipeId];
     if (!r) continue;
-    const k = (servings * Math.max(1, people)) / Math.max(1, r.servings);
-    for (const ing of r.ingredients) {
+    const k = (e.servings * Math.max(1, people)) / Math.max(1, r.servings);
+    out.push({
+      id: e.id,
+      kind: 'meal',
+      label: `${DAY[e.day]} · ${SL[e.slot]} · ${r.title}`,
+      recipeTitle: r.title,
+      ingredients: r.ingredients.map((i) => ({ ...i, amount: i.amount === undefined ? undefined : i.amount * k })),
+      people: e.people?.length ? e.people : ['me'],
+    });
+  }
+  for (const b of plan.batches) {
+    const r = recipes[b.recipeId];
+    if (!r) continue;
+    const k = (b.totalServings * Math.max(1, people)) / Math.max(1, r.servings);
+    const ppl = [...new Set(plan.entries.filter((e) => e.batchId === b.id).flatMap((e) => (e.people?.length ? e.people : ['me'])))];
+    out.push({
+      id: b.id,
+      kind: 'batch',
+      label: `Meal Prep · ${r.title}`,
+      recipeTitle: r.title,
+      ingredients: r.ingredients.map((i) => ({ ...i, amount: i.amount === undefined ? undefined : i.amount * k })),
+      people: ppl.length ? ppl : ['me'],
+    });
+  }
+  return out;
+}
+
+/** Führt alle Quellen zusammen – gleiche Zutaten und kompatible Einheiten werden summiert, ohne Dubletten. */
+export function requirementsFromSources(sources: IngredientSource[]): Requirement[] {
+  const map = new Map<string, Requirement>();
+  for (const src of sources) {
+    for (const ing of src.ingredients) {
       if (ing.foodId === 'wasser') continue;
       const key = foodKeyOf(ing);
       const food = ing.foodId ? FOOD_BY_ID[ing.foodId] : undefined;
       let req = map.get(key);
       if (!req) {
-        req = { key, name: food && !food.generic ? food.name : ing.name, food, qty: {}, amountMissing: false, usedIn: [] };
+        req = { key, name: food && !food.generic ? food.name : ing.name, food, qty: {}, amountMissing: false, usedIn: [], sources: [] };
         map.set(key, req);
       }
-      if (!req.usedIn.includes(r.title)) req.usedIn.push(r.title);
+      const title = src.recipeTitle ?? src.label;
+      if (!req.usedIn.includes(title)) req.usedIn.push(title);
+      if (!req.sources!.some((x) => x.id === src.id)) req.sources!.push({ id: src.id, kind: src.kind, label: src.label, people: src.people, eventId: src.eventId });
       if (ing.amount === undefined) {
         req.amountMissing = true;
         continue;
       }
-      const b = toBase(ing.amount * k, ing.unit);
+      const b = toBase(ing.amount, ing.unit);
       addQty(req.qty, b.unit, b.value);
     }
   }
   for (const req of map.values()) req.qty = normalizeQty(req.qty, req.food);
   return [...map.values()];
+}
+
+/**
+ * Wochenbedarf über alle Rezepte. `people` skaliert alle Mengen (Standard: eine Person).
+ * Identische Zutaten und kompatible Einheiten werden zusammengeführt.
+ */
+export function requirements(plan: WeekPlan, recipes: Record<string, Recipe>, people = 1): Requirement[] {
+  return requirementsFromSources(planSources(plan, recipes, people));
+}
+
+/** Quellen nach Person oder Ereignis filtern. */
+export function filterSources(sources: IngredientSource[], f: { personId?: string; eventId?: string; kind?: IngredientSource['kind'] }): IngredientSource[] {
+  return sources.filter(
+    (s) => (!f.personId || s.people.includes(f.personId)) && (!f.eventId || s.eventId === f.eventId) && (!f.kind || s.kind === f.kind),
+  );
 }
 
 /** Rechnet eine Menge in die Einheit `unit` um, sofern möglich. */
@@ -112,6 +182,8 @@ export interface ShoppingItem {
   lines: ShoppingLine[];
   amountMissing: boolean;
   usedIn: string[];
+  /** Für welche Mahlzeiten/Ereignisse/Personen */
+  sources: SourceRef[];
   /** Gewürze & Basics: nur „Vorrat prüfen“ */
   basic: boolean;
   /** Signatur des Kaufbedarfs – Haken bleibt erhalten, solange sie gleich bleibt */
@@ -131,9 +203,10 @@ export function buildShoppingList(
   pantry: PantryItem[],
   packs: Record<string, PackSize | null>,
   people = 1,
+  sources?: IngredientSource[],
 ): ShoppingItem[] {
-  if (!plan) return [];
-  const reqs = requirements(plan, recipes, people);
+  if (!plan && !sources) return [];
+  const reqs = sources ? requirementsFromSources(sources) : requirements(plan!, recipes, people);
   const items: ShoppingItem[] = [];
   for (const req of reqs) {
     const food = req.food;
@@ -191,6 +264,7 @@ export function buildShoppingList(
       lines,
       amountMissing: req.amountMissing,
       usedIn: req.usedIn,
+      sources: req.sources ?? [],
       basic,
       sig,
       needsPurchase: needsPurchase || (req.amountMissing && !basic),

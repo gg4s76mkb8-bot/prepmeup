@@ -1,0 +1,415 @@
+/**
+ * Integrationstests gegen die Firebase-Emulatoren:
+ * Registrierung, E-Mail-Bestätigung, Anmeldung, Passwort-Reset, Persistenz nach erneutem Anmelden,
+ * Synchronisierung zwischen zwei Geräten, Zugriffsregeln (fremde Profile, Admin vs. Erwachsene,
+ * Kinderprofile), Einladungen, Rollen, Live-Abhaken der Einkaufsliste, Familie verlassen, Konto löschen.
+ */
+import { deleteApp, FirebaseApp, initializeApp } from 'firebase/app';
+import { applyActionCode, Auth, connectAuthEmulator, getAuth, signOut } from 'firebase/auth';
+import { collection, connectFirestoreEmulator, doc, Firestore, getDoc, getDocs, initializeFirestore, setDoc, updateDoc, arrayUnion } from 'firebase/firestore';
+import { createStore, StoreApi } from 'zustand/vanilla';
+import * as A from '../auth';
+import { familyBindings, FamilySlices, personalBindings, PersonalSlices } from '../bindings';
+import { SyncEngine } from '../engine';
+import * as F from '../familyService';
+import { DEFAULT_PERMS, Invite, Member } from '../../domain/family';
+import { defaultRules } from '../../domain/rules';
+import type { Profile, Recipe } from '../../domain/types';
+
+const PROJECT = 'demo-prepmeup';
+const HOST = '127.0.0.1';
+const cfg = { apiKey: 'demo-key', authDomain: `${PROJECT}.firebaseapp.com`, projectId: PROJECT, appId: '1:1:web:1' };
+
+interface Client {
+  app: FirebaseApp;
+  auth: Auth;
+  db: Firestore;
+}
+const clients: Client[] = [];
+let n = 0;
+function client(): Client {
+  const app = initializeApp(cfg, `c${n++}`);
+  const auth = getAuth(app);
+  connectAuthEmulator(auth, `http://${HOST}:9099`, { disableWarnings: true });
+  const db = initializeFirestore(app, { ignoreUndefinedProperties: true });
+  connectFirestoreEmulator(db, HOST, 8080);
+  const c = { app, auth, db };
+  clients.push(c);
+  return c;
+}
+
+async function oobCodes(): Promise<{ email: string; requestType: string; oobCode: string }[]> {
+  const r = await fetch(`http://${HOST}:9099/emulator/v1/projects/${PROJECT}/oobCodes`);
+  return ((await r.json()) as { oobCodes: { email: string; requestType: string; oobCode: string }[] }).oobCodes;
+}
+
+async function verify(c: Client, email: string) {
+  const codes = (await oobCodes()).filter((o) => o.email === email && o.requestType === 'VERIFY_EMAIL');
+  await applyActionCode(c.auth, codes[codes.length - 1].oobCode);
+  return A.refreshVerification(c.auth.currentUser!);
+}
+
+async function account(name: string, email: string): Promise<Client> {
+  const c = client();
+  await A.register(c.auth, { firstName: name, email, password: 'Sicher123', acceptPrivacy: true, acceptHealth: true });
+  await verify(c, email);
+  return c;
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until(fn: () => boolean | Promise<boolean>, ms = 8000) {
+  const t = Date.now();
+  while (Date.now() - t < ms) {
+    if (await fn()) return;
+    await wait(100);
+  }
+  throw new Error('Zeitüberschreitung');
+}
+const denied = async (p: Promise<unknown>) => {
+  await expect(p).rejects.toMatchObject({ code: 'permission-denied' });
+};
+
+const profile = (over: Partial<Profile> = {}): Profile => ({
+  sex: 'female',
+  age: 35,
+  weightKg: 70,
+  heightCm: 185,
+  condition: 'none',
+  proteinFactor: 2,
+  proteinTolerance: 10,
+  activity: 1.6,
+  vegGoalG: 600,
+  fruitGoalG: 250,
+  fiberGoalG: 30,
+  people: 1,
+  mealShares: { breakfast: 25, lunch: 35, dinner: 30, snack: 10 },
+  dietFilters: [],
+  rules: defaultRules(),
+  onboarded: true,
+  ...over,
+});
+
+const personalStore = (): StoreApi<PersonalSlices> =>
+  createStore<PersonalSlices>(() => ({
+    recipes: {},
+    tags: [],
+    profile: profile({ onboarded: false }),
+    weeks: {},
+    pantry: [],
+    packs: {},
+    checked: {},
+    regen: {},
+    events: {},
+    sport: {},
+    extras: {},
+    consents: {},
+  }));
+
+const familyStore = (over: Partial<FamilySlices> = {}): StoreApi<FamilySlices> =>
+  createStore<FamilySlices>(() => ({
+    meta: undefined,
+    myMemberId: undefined,
+    members: {},
+    childProfiles: {},
+    sharedProfiles: {},
+    weeks: {},
+    checked: {},
+    tasks: {},
+    recipes: {},
+    events: {},
+    lunchboxes: {},
+    pantry: {},
+    invites: {},
+    ...over,
+  }));
+
+function syncPersonal(c: Client, store: StoreApi<PersonalSlices>) {
+  const e = new SyncEngine(c.db, { uid: c.auth.currentUser!.uid, debounceMs: 50 });
+  for (const b of personalBindings(store, c.auth.currentUser!.uid)) e.bind(b);
+  store.subscribe(() => e.schedule());
+  return e;
+}
+function syncFamily(c: Client, store: StoreApi<FamilySlices>, myProfile?: () => Profile) {
+  const s = store.getState();
+  const e = new SyncEngine(c.db, { uid: c.auth.currentUser!.uid, debounceMs: 50 });
+  for (const b of familyBindings(store, { uid: c.auth.currentUser!.uid, fid: s.meta!.id, myProfile: myProfile ?? (() => undefined) })) e.bind(b);
+  store.subscribe(() => e.schedule());
+  return e;
+}
+
+const recipe = (id: string, title: string): Recipe => ({
+  id,
+  title,
+  servings: 2,
+  minutes: 20,
+  category: 'Hauptgericht',
+  mealTypes: ['lunch'],
+  tags: [],
+  ingredients: [{ id: 'i1', name: 'Reis', amount: 150, unit: 'g', foodId: 'reis' }],
+  steps: ['Kochen'],
+  favorite: false,
+  createdAt: 1,
+  updatedAt: 1,
+});
+
+beforeAll(async () => {
+  await fetch(`http://${HOST}:8080/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
+  await fetch(`http://${HOST}:9099/emulator/v1/projects/${PROJECT}/accounts`, { method: 'DELETE' });
+});
+
+afterAll(async () => {
+  for (const c of clients) await deleteApp(c.app).catch(() => undefined);
+});
+
+describe('Registrierung & Anmeldung', () => {
+  test('Validierung: Vorname, E-Mail, Passwortrichtlinie, Einwilligungen', () => {
+    const errs = A.validateRegistration({ firstName: '', email: 'x', password: 'kurz', acceptPrivacy: false, acceptHealth: false });
+    expect(errs).toHaveLength(5);
+    expect(A.checkPassword('Sicher123').ok).toBe(true);
+    expect(A.checkPassword('nurbuchstaben').problems).toContain('mindestens eine Ziffer');
+  });
+
+  test('Registrierung → Bestätigungs-Mail → unbestätigt kein Datenzugriff → nach Bestätigung Zugriff', async () => {
+    const c = client();
+    const user = await A.register(c.auth, { firstName: 'Lena', email: 'Lena@Example.com', password: 'Sicher123', acceptPrivacy: true, acceptHealth: true });
+    expect(user.displayName).toBe('Lena');
+    expect(user.email).toBe('lena@example.com');
+    expect(user.emailVerified).toBe(false);
+    expect((await oobCodes()).some((o) => o.email === 'lena@example.com' && o.requestType === 'VERIFY_EMAIL')).toBe(true);
+    await denied(setDoc(doc(c.db, 'users', user.uid, 'state', 'profile'), { v: '{}' }));
+    expect(await verify(c, 'lena@example.com')).toBe(true);
+    await setDoc(doc(c.db, 'users', user.uid, 'state', 'profile'), { v: '{}' });
+    await A.logout(c.auth);
+    expect(c.auth.currentUser).toBeNull();
+  });
+
+  test('doppelte E-Mail, falsches Passwort, Passwort zurücksetzen', async () => {
+    const c = client();
+    await expect(A.register(c.auth, { firstName: 'X', email: 'lena@example.com', password: 'Sicher123', acceptPrivacy: true, acceptHealth: true })).rejects.toMatchObject({
+      code: 'auth/email-already-in-use',
+    });
+    await expect(A.login(c.auth, 'lena@example.com', 'Falsch123')).rejects.toBeTruthy();
+    await A.resetPassword(c.auth, 'lena@example.com');
+    await A.resetPassword(c.auth, 'gibtsnicht@example.com'); // keine Auskunft über Konten
+    expect((await oobCodes()).some((o) => o.email === 'lena@example.com' && o.requestType === 'PASSWORD_RESET')).toBe(true);
+    const r = await A.login(c.auth, 'LENA@example.com ', 'Sicher123');
+    expect(r.verified).toBe(true);
+    expect(A.authErrorText({ code: 'auth/invalid-credential' })).toMatch(/falsch/);
+  });
+});
+
+describe('Persistenz & Sync zwischen Geräten', () => {
+  test('Profil, Rezepte und Pläne bleiben nach Ab-/Anmeldung erhalten und erscheinen auf dem iPad', async () => {
+    const phone = await account('Mara', 'mara@example.com');
+    const uid = phone.auth.currentUser!.uid;
+    const s1 = personalStore();
+    const e1 = syncPersonal(phone, s1);
+    await e1.whenReady();
+    s1.setState({
+      profile: profile({ name: 'Mara', weightKg: 70, goal: 'recomp', prefs: ['highProtein'], intolerances: ['histamine'], theme: 'harbor' }),
+      recipes: { r1: { ...recipe('r1', 'Reis-Bowl'), photoUri: 'file:///lokal.jpg' } },
+      weeks: { '2026-12-14': { accepted: { weekStart: '2026-12-14', entries: [{ id: 'e1', day: 0, slot: 'lunch', recipeId: 'r1', servings: 1, pinned: false }], batches: [], createdAt: 1, auto: false } } },
+      sport: { s1: { id: 's1', personId: 'me', sport: 'strength', date: '2026-12-15', minutes: 60, intensity: 'moderate', goal: 'strength', recurrence: 'weekly', updatedAt: 1 } },
+    });
+    await e1.flush();
+
+    // zweites Gerät (iPad), gleiches Konto
+    const ipad = client();
+    await A.login(ipad.auth, 'mara@example.com', 'Sicher123');
+    const s2 = personalStore();
+    const e2 = syncPersonal(ipad, s2);
+    await e2.whenReady();
+    expect(s2.getState().profile.name).toBe('Mara');
+    expect(s2.getState().profile.theme).toBe('harbor');
+    expect(s2.getState().profile.intolerances).toEqual(['histamine']);
+    expect(s2.getState().recipes.r1.title).toBe('Reis-Bowl');
+    expect(s2.getState().recipes.r1.photoUri).toBeUndefined(); // lokale Fotos bleiben auf dem Gerät
+    expect(s2.getState().weeks['2026-12-14'].accepted?.entries).toHaveLength(1);
+    expect(s2.getState().sport.s1.recurrence).toBe('weekly');
+
+    // Änderung am iPad erscheint live am Smartphone (lokales Foto bleibt dort erhalten)
+    s2.setState({ profile: { ...s2.getState().profile, weightKg: 72 }, recipes: { r1: { ...s2.getState().recipes.r1, favorite: true } } });
+    await e2.flush();
+    await until(() => s1.getState().profile.weightKg === 72 && s1.getState().recipes.r1.favorite);
+    expect(s1.getState().recipes.r1.photoUri).toBe('file:///lokal.jpg');
+
+    // Löschen eines Rezepts wird übertragen
+    s1.setState({ recipes: {} });
+    await e1.flush();
+    await until(() => !s2.getState().recipes.r1);
+
+    // Abmelden und neu anmelden: alles kommt aus dem Konto zurück
+    e1.stop();
+    e2.stop();
+    await signOut(phone.auth);
+    await A.login(phone.auth, 'mara@example.com', 'Sicher123');
+    const s3 = personalStore();
+    const e3 = syncPersonal(phone, s3);
+    await e3.whenReady();
+    expect(s3.getState().profile.weightKg).toBe(72);
+    expect(s3.getState().profile.goal).toBe('recomp');
+    expect(Object.keys(s3.getState().recipes)).toHaveLength(0);
+    e3.stop();
+    expect(uid).toBe(phone.auth.currentUser!.uid);
+  });
+
+  test('kein Zugriff auf fremde Profile', async () => {
+    const a = await account('Anna', 'anna@example.com');
+    const b = await account('Ben', 'ben@example.com');
+    const ua = a.auth.currentUser!.uid;
+    await setDoc(doc(a.db, 'users', ua, 'state', 'profile'), { v: JSON.stringify(profile({ name: 'Anna' })) });
+    await denied(getDoc(doc(b.db, 'users', ua, 'state', 'profile')));
+    await denied(getDocs(collection(b.db, 'users', ua, 'recipes')));
+    await denied(setDoc(doc(b.db, 'users', ua, 'recipes', 'x'), { v: '{}' }));
+  });
+});
+
+describe('Familie: Rollen, Einladungen, Datenschutz, Live-Sync', () => {
+  let admin: Client;
+  let partner: Client;
+  let outsider: Client;
+  let fid: string;
+  let fa: StoreApi<FamilySlices>;
+  let fb: StoreApi<FamilySlices>;
+  let ea: SyncEngine;
+  let eb: SyncEngine;
+  let invite: Invite;
+  const childId = 'k_mia';
+
+  beforeAll(async () => {
+    admin = await account('Julia', 'julia@example.com');
+    partner = await account('Tom', 'tom@example.com');
+    outsider = await account('Eve', 'eve@example.com');
+  });
+
+  test('Admin legt Familie an, Kind ohne Login, Einladung per E-Mail', async () => {
+    const uid = admin.auth.currentUser!.uid;
+    fid = 'f_test';
+    const now = Date.now();
+    const me: Member = { id: uid, uid, name: 'Julia', role: 'admin', relation: 'self', email: 'julia@example.com', status: 'active', share: 'planning', perms: { ...DEFAULT_PERMS.admin }, joinedAt: now };
+    const meta = { id: fid, name: 'Familie Sommer', ownerUid: uid, adminUids: [uid], memberUids: [uid], createdAt: now, updatedAt: now };
+    await F.createFamilyRemote(admin.db, meta, me);
+    const child: Member = { id: childId, name: 'Mia', role: 'child', relation: 'child', status: 'active', share: 'planning', perms: { ...DEFAULT_PERMS.child }, joinedAt: now + 1 };
+    invite = { id: `${fid}__tom@example.com`, familyId: fid, familyName: 'Familie Sommer', email: 'tom@example.com', role: 'adult', relation: 'partner', invitedBy: uid, createdAt: now, status: 'open' };
+    fa = familyStore({
+      meta,
+      myMemberId: uid,
+      members: { [uid]: me, [childId]: child },
+      childProfiles: { [childId]: profile({ name: 'Mia', age: 6, weightKg: 21, heightCm: 118, intolerances: ['nutAllergy'] }) },
+      invites: { [invite.id]: invite },
+    });
+    ea = syncFamily(admin, fa);
+    await ea.whenReady();
+    await ea.flush();
+    const snap = await getDoc(doc(admin.db, 'families', fid, 'profiles', childId));
+    expect(snap.data()?.kind).toBe('child');
+  });
+
+  test('Außenstehende sehen nichts und können nicht beitreten', async () => {
+    await denied(getDoc(doc(outsider.db, 'families', fid)));
+    await denied(getDocs(collection(outsider.db, 'families', fid, 'members')));
+    await denied(updateDoc(doc(outsider.db, 'families', fid), { memberUids: arrayUnion(outsider.auth.currentUser!.uid) }));
+    await denied(getDoc(doc(outsider.db, 'invites', invite.id)));
+    expect(await F.myOpenInvites(outsider.db, 'eve@example.com')).toHaveLength(0);
+  });
+
+  test('Partner findet Einladung und tritt mit der eingeladenen Rolle bei', async () => {
+    const list = await F.myOpenInvites(partner.db, 'tom@example.com');
+    expect(list.map((i) => i.familyName)).toEqual(['Familie Sommer']);
+    // eigene Rolle hochstufen ist nicht möglich
+    await expect(F.acceptInvite(partner.db, { uid: partner.auth.currentUser!.uid, email: 'tom@example.com', name: 'Tom' }, { ...list[0], role: 'coadmin' })).rejects.toBeTruthy();
+    const m = await F.acceptInvite(partner.db, { uid: partner.auth.currentUser!.uid, email: 'tom@example.com', name: 'Tom' }, list[0]);
+    expect(m.role).toBe('adult');
+    const fam = await F.findMyFamily(partner.db, partner.auth.currentUser!.uid);
+    expect(fam?.id).toBe(fid);
+    expect((await getDoc(doc(admin.db, 'invites', invite.id))).data()?.status).toBe('accepted');
+    // Einladung nicht doppelt verwendbar: zweiter Beitritt eines anderen Kontos scheitert
+    await denied(updateDoc(doc(outsider.db, 'families', fid), { memberUids: arrayUnion(outsider.auth.currentUser!.uid) }));
+  });
+
+  test('Datenschutz: Kinderprofil nur für Organisatoren, Admin sieht Partnerprofil nur nach Freigabe', async () => {
+    const tom = partner.auth.currentUser!.uid;
+    fb = familyStore({ meta: (await F.findMyFamily(partner.db, tom))!, myMemberId: tom });
+    let tomProfile = profile({ name: 'Tom', sex: 'male', weightKg: 85, intolerances: ['lactose'] });
+    eb = syncFamily(partner, fb, () => tomProfile);
+    await eb.whenReady();
+    await until(() => !!fb.getState().members[childId] && !!fb.getState().members[tom]);
+    // Partner sieht Mitglieder (inkl. Planungsdaten), aber kein Kinderprofil
+    await denied(getDoc(doc(partner.db, 'families', fid, 'profiles', childId)));
+    expect(fb.getState().childProfiles[childId]).toBeUndefined();
+    // Partner darf Rolle/Rechte nicht selbst ändern
+    const myDoc = doc(partner.db, 'families', fid, 'members', tom);
+    await denied(updateDoc(myDoc, { role: 'coadmin' }));
+    await denied(updateDoc(myDoc, { perms: { plan: true, shopping: true, recipes: true, extra: true } }));
+    // ohne Freigabe kann der Admin Toms Profil nicht lesen
+    await denied(getDoc(doc(admin.db, 'families', fid, 'profiles', tom)));
+    // Tom gibt sein Profil frei → Admin sieht es
+    fb.setState({ members: { ...fb.getState().members, [tom]: { ...fb.getState().members[tom], share: 'full' } } });
+    await eb.flush();
+    const shared = await getDoc(doc(admin.db, 'families', fid, 'profiles', tom));
+    expect(JSON.parse(shared.data()!.v).name).toBe('Tom');
+    // Freigabe zurückziehen → Profil wird gelöscht
+    fb.setState({ members: { ...fb.getState().members, [tom]: { ...fb.getState().members[tom], share: 'planning' } } });
+    tomProfile = { ...tomProfile };
+    await eb.flush();
+    await until(async () => !(await getDoc(doc(admin.db, 'families', fid, 'profiles', tom)).catch(() => ({ exists: () => false }))).exists());
+    // fremdes Profil schreiben/als Kind tarnen geht nicht
+    await denied(setDoc(doc(partner.db, 'families', fid, 'profiles', childId), { v: '{}', kind: 'child', share: 'none', ownerUid: null }));
+  });
+
+  test('Einkaufsliste: gleichzeitiges Abhaken auf zwei Geräten wird live zusammengeführt', async () => {
+    const w = '2026-12-14';
+    fa.setState({ checked: { [w]: { ...(fa.getState().checked[w] ?? {}), 'food:reis': '300g' } } });
+    fb.setState({ checked: { [w]: { ...(fb.getState().checked[w] ?? {}), 'food:brokkoli': '500g' } } });
+    await Promise.all([ea.flush(), eb.flush()]);
+    await until(() => fa.getState().checked[w]?.['food:brokkoli'] === '500g' && fb.getState().checked[w]?.['food:reis'] === '300g');
+    // Papa hakt im Laden ab, Mama sieht es
+    fb.setState({ checked: { [w]: { ...fb.getState().checked[w], 'food:milch_lf': '1l' } } });
+    await eb.flush();
+    await until(() => fa.getState().checked[w]?.['food:milch_lf'] === '1l');
+    // Haken entfernen
+    const { ['food:reis']: _r, ...rest } = fa.getState().checked[w];
+    fa.setState({ checked: { [w]: rest } });
+    await ea.flush();
+    await until(() => fb.getState().checked[w]?.['food:reis'] === undefined);
+  });
+
+  test('Rechte: Wochenplan nur mit Planungsrecht; Aufgaben erledigen dürfen alle', async () => {
+    const tom = partner.auth.currentUser!.uid;
+    // Admin entzieht Tom das Planungsrecht
+    fa.setState({ members: { ...fa.getState().members, [tom]: { ...fa.getState().members[tom], perms: { plan: false, shopping: true, recipes: true } } } });
+    await ea.flush();
+    await until(() => fb.getState().members[tom]?.perms.plan === false);
+    await denied(setDoc(doc(partner.db, 'families', fid, 'weeks', 'x'), { v: '{}' }));
+    fa.setState({ tasks: { t1: { id: 't1', title: 'Wocheneinkauf', kind: 'shop', done: false } } });
+    await ea.flush();
+    await until(() => !!fb.getState().tasks.t1);
+    fb.setState({ tasks: { t1: { ...fb.getState().tasks.t1, done: true, doneBy: tom } } });
+    await eb.flush();
+    await until(() => fa.getState().tasks.t1?.done === true);
+  });
+
+  test('Familie verlassen; Admin kann nicht ohne Nachfolge gehen', async () => {
+    await expect(F.leaveFamilyRemote(admin.db, fid, admin.auth.currentUser!.uid)).rejects.toMatchObject({ code: 'prepmeup/needs-admin' });
+    eb.stop();
+    await F.leaveFamilyRemote(partner.db, fid, partner.auth.currentUser!.uid);
+    expect(await F.findMyFamily(partner.db, partner.auth.currentUser!.uid)).toBeUndefined();
+    await denied(getDocs(collection(partner.db, 'families', fid, 'members')));
+    ea.stop();
+    await F.deleteFamilyRemote(admin.db, fid);
+    expect(await F.findMyFamily(admin.db, admin.auth.currentUser!.uid)).toBeUndefined();
+  });
+});
+
+describe('Konto löschen', () => {
+  test('löscht alle persönlichen Daten und das Konto', async () => {
+    const c = await account('Tina', 'tina@example.com');
+    const uid = c.auth.currentUser!.uid;
+    await setDoc(doc(c.db, 'users', uid, 'recipes', 'r1'), { v: '{}' });
+    await expect(A.deleteAccount(c.auth, c.db, 'Falsch999')).rejects.toBeTruthy();
+    await A.deleteAccount(c.auth, c.db, 'Sicher123');
+    expect(c.auth.currentUser).toBeNull();
+    const again = client();
+    await expect(A.login(again.auth, 'tina@example.com', 'Sicher123')).rejects.toBeTruthy();
+  });
+});

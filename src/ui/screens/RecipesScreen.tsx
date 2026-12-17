@@ -1,3 +1,5 @@
+import { useRules } from '../people';
+import { rulesOf } from '../../domain/rules';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Image, Linking, Pressable, ScrollView, Text, View } from 'react-native';
@@ -10,6 +12,9 @@ import { FoodThumb } from '../FoodThumb';
 import { Recipe, SLOT_LABEL } from '../../domain/types';
 import { fmtAmount, fmtNum } from '../../domain/units';
 import { useStore } from '../../store/store';
+import { useFamily } from '../../store/family';
+import { checkForRules, Suitability, SUITABILITY_ICON, SUITABILITY_LABEL, worst } from '../../domain/suitability';
+import { useAllRecipes, useFamilyCtx } from '../people';
 import { Button, Card, Chip, Empty, Field, IconButton, Notice, Row, SectionTitle, Stepper, Tag } from '../components';
 import { useLayout } from '../hooks';
 import { C, F, R, S, shadow, FONT } from '../theme';
@@ -36,7 +41,7 @@ export function StatusBadge({ status, short }: { status: RecipeCheck['status']; 
 function RecipeCard({ r, selected, onPress }: { r: Recipe; selected?: boolean; onPress: () => void }) {
   const n = recipeNutrition(r);
   const toggleFavorite = useStore((s) => s.toggleFavorite);
-  const rules = useStore((s) => s.profile.rules);
+  const rules = useRules();
   const chk = useMemo(() => checkRecipe(r, rules), [r, rules]);
   return (
     <Pressable
@@ -68,6 +73,7 @@ function RecipeCard({ r, selected, onPress }: { r: Recipe; selected?: boolean; o
         </Text>
         <Row gap={5}>
           {!r.isIdea && <StatusBadge status={chk.status} short />}
+          {r.familyId && <Tag label="Familie" tone="pink" />}
           {r.tags.slice(0, 2).map((t) => (
             <Tag key={t} label={t} />
           ))}
@@ -80,7 +86,7 @@ function RecipeCard({ r, selected, onPress }: { r: Recipe; selected?: boolean; o
 }
 
 export function RecipeList() {
-  const recipes = useStore((s) => s.recipes);
+  const recipes = useAllRecipes();
   const tags = useStore((s) => s.tags);
   const ui = useUi();
   const { tablet } = useLayout();
@@ -88,7 +94,7 @@ export function RecipeList() {
   const [filters, setFilters] = useState<string[]>([]);
   const [fav, setFav] = useState(false);
   const [fit, setFit] = useState(false);
-  const rules = useStore((s) => s.profile.rules);
+  const rules = useRules();
   const list = useMemo(() => {
     const ql = q.trim().toLowerCase();
     return Object.values(recipes)
@@ -127,22 +133,41 @@ export function RecipeList() {
       {list.map((r) => (
         <RecipeCard key={r.id} r={r} selected={tablet && ui.selectedRecipe === r.id} onPress={() => open(r.id)} />
       ))}
-      {list.length === 0 && <Empty icon="search-outline" title="Nichts gefunden" text="Ändere Suche oder Filter – oder lege ein neues Rezept an." />}
+      {list.length === 0 && Object.keys(recipes).length > 0 && <Empty icon="search-outline" title="Nichts gefunden" text="Ändere Suche oder Filter – oder lege ein neues Rezept an." />}
+      {Object.keys(recipes).length === 0 && (
+        <Empty
+          icon="book-outline"
+          title="Noch keine Rezepte"
+          text="Lege dein erstes Rezept an, importiere eines aus einem Text oder Link – oder lass dir passende Rezepte zu deinem Profil vorschlagen."
+          action={
+            <Row>
+              <Button testID="empty-new" icon="add" label="Neues Rezept" onPress={() => ui.open({ type: 'editor' })} />
+              <Button testID="empty-import" kind="soft" icon="download-outline" label="Importieren" onPress={() => ui.open({ type: 'import' })} />
+              <Button testID="empty-generate" kind="accent" icon="sparkles-outline" label="Rezepte erzeugen" onPress={() => ui.open({ type: 'generator' })} />
+            </Row>
+          }
+        />
+      )}
     </ScrollView>
   );
 }
 
 export function RecipeDetail({ id, initialServings }: { id: string; initialServings?: number }) {
-  const r = useStore((s) => s.recipes[id]);
+  const all = useAllRecipes();
+  const r = all[id];
   const store = useStore();
   const ui = useUi();
+  const fam = useFamilyCtx();
+  const famRecipes = useFamily((s) => s.recipes);
+  const upsertFam = useFamily((s) => s.upsertRecipe);
+  const isFamilyRecipe = !!famRecipes[id];
   const [servings, setServings] = useState(initialServings ?? r?.servings ?? 1);
   const [confirmDelete, setConfirmDelete] = useState(false);
   if (!r) return <Empty icon="restaurant-outline" title="Rezept nicht gefunden" text="Es wurde gelöscht oder noch nicht ausgewählt." />;
   const n = recipeNutrition(r);
   const scaled = scaleIngredients(r, servings);
   const totalProtein = n.perServing.protein * servings;
-  const rules = store.profile.rules;
+  const rules = rulesOf(store.profile);
   const chk = checkRecipe(r, rules);
   const confirmGluten = (ingId: string) =>
     store.upsertRecipe({ ...r, ingredients: r.ingredients.map((i) => (i.id === ingId ? { ...i, glutenFreeConfirmed: true } : i)) });
@@ -171,12 +196,16 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
         </Row>
       </View>
       <Row>
-        <Button testID="recipe-fav" icon={r.favorite ? 'heart' : 'heart-outline'} label={r.favorite ? 'Favorit' : 'Merken'} kind={r.favorite ? 'accent' : 'soft'} small onPress={() => store.toggleFavorite(r.id)} />
-        <Button testID="recipe-edit" icon="create-outline" label="Bearbeiten" kind="soft" small onPress={() => ui.open({ type: 'editor', recipeId: r.id })} />
+        <Button testID="recipe-fav" icon={r.favorite ? 'heart' : 'heart-outline'} label={r.favorite ? 'Favorit' : 'Merken'} kind={r.favorite ? 'accent' : 'soft'} small onPress={() => (isFamilyRecipe ? upsertFam({ ...r, favorite: !r.favorite }) : store.toggleFavorite(r.id))} />
+        {!isFamilyRecipe && <Button testID="recipe-edit" icon="create-outline" label="Bearbeiten" kind="soft" small onPress={() => ui.open({ type: 'editor', recipeId: r.id })} />}
+        {!r.isIdea && r.ingredients.length > 0 && <Button testID="recipe-adapt" icon="people-outline" label={fam.active ? 'Für Personen anpassen' : 'Anpassen'} kind="soft" small onPress={() => ui.open({ type: 'adapt', recipeId: r.id })} />}
+        {fam.active && !isFamilyRecipe && fam.can('editRecipes') && <Button icon="share-social-outline" label="Mit Familie teilen" kind="ghost" small onPress={() => { upsertFam({ ...r, id: `${r.id}_f`, familyId: fam.family?.id }); ui.showToast('In Familienrezepten gespeichert'); }} />}
         <Button testID="recipe-share" icon="share-outline" label="Teilen" kind="soft" small onPress={() => shareText(r.title, recipeShareText(r, servings, store.profile))} />
         <Button testID="recipe-duplicate" icon="copy-outline" label="Duplizieren" kind="ghost" small onPress={() => { const nid = store.duplicateRecipe(r.id); if (nid) { ui.showToast('Kopie angelegt'); ui.open({ type: 'editor', recipeId: nid }); } }} />
         {!r.isIdea && r.ingredients.length > 0 && <Button icon="flame-outline" label="Als Meal Prep planen" kind="ghost" small onPress={() => ui.open({ type: 'batch', recipeId: r.id })} />}
       </Row>
+      <SuitabilityCard recipe={r} />
+      {isFamilyRecipe && <Notice icon="people-outline" text="Gemeinsames Familienrezept – Änderungen sehen alle Familienmitglieder." />}
       {r.isIdea && (
         <Notice tone="pink" icon="bulb-outline" text="Rezeptidee aus einem Link. Füge die Caption ein oder ergänze Zutaten und Schritte, damit das Rezept geplant werden kann.">
           <Button label="Jetzt ergänzen" small kind="accent" onPress={() => ui.open({ type: 'editor', recipeId: r.id })} />
@@ -335,3 +364,37 @@ export function RecipesScreen() {
 }
 
 export const foodName = (id?: string) => (id ? FOOD_BY_ID[id]?.name : undefined);
+
+/** Für wen passt das Rezept? Geeignet / Mit Anpassung / Nicht geeignet / Verträglichkeit nicht ausreichend bekannt */
+function SuitabilityCard({ recipe }: { recipe: Recipe }) {
+  const fam = useFamilyCtx();
+  const ui = useUi();
+  const rows = Object.values(fam.diners).map((d) => {
+    if (!d.rules) return { d, status: 'unknown' as Suitability, notes: ['keine Ernährungsangaben freigegeben'] };
+    const c = checkForRules(recipe, d.rules);
+    return { d, status: c.status, notes: [...c.substitutions.map((x) => (x.to ? `${x.from} → ${x.to.name}: ${x.reason}` : `${x.from} weglassen: ${x.reason}`)), ...c.notes] };
+  });
+  if (recipe.isIdea || !recipe.ingredients.length) return null;
+  return (
+    <Card testID="suitability-card">
+      <SectionTitle title={fam.active ? 'Passt für' : 'Verträglichkeit'} />
+      {rows.map(({ d, status, notes }) => (
+        <View key={d.id} style={{ gap: 2 }}>
+          <Row gap={6} style={{ flexWrap: 'nowrap' }}>
+            <Ionicons name={SUITABILITY_ICON[status] as React.ComponentProps<typeof Ionicons>['name']} size={18} color={C.navy} />
+            <Text style={[F.body, { fontFamily: FONT[700], flex: 1 }]}>
+              {d.name}: {SUITABILITY_LABEL[status]}
+            </Text>
+          </Row>
+          {notes.slice(0, 3).map((n) => (
+            <Text key={n} style={F.tiny}>
+              {n}
+            </Text>
+          ))}
+        </View>
+      ))}
+      {status(rows) !== 'suitable' && <Button small kind="soft" icon="swap-horizontal-outline" label="Anpassungen & Alternativen ansehen" onPress={() => ui.open({ type: 'adapt', recipeId: recipe.id })} />}
+    </Card>
+  );
+}
+const status = (rows: { status: Suitability }[]) => rows.reduce<Suitability>((w, r) => worst(w, r.status), 'suitable');

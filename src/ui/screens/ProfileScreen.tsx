@@ -22,6 +22,8 @@ import { FoodDot } from '../FoodDot';
 import { useLayout } from '../hooks';
 import { C, F, R, S, FONT } from '../theme';
 import { useUi } from '../uiStore';
+import { useSession } from '../../sync/session';
+import { AccountCard, DesignCard, LinksCard, NeedsCard } from './ProfileHeader';
 
 const num = (s: string) => {
   const n = Number(s.trim().replace(',', '.'));
@@ -156,6 +158,7 @@ export function ProfileScreen() {
   const store = useStore();
   const ui = useUi();
   const { tablet } = useLayout();
+  const mode = useSession((st) => st.mode);
   const { profile, setProfile } = store;
   const rules = profile.rules;
   const t = proteinTarget(profile);
@@ -198,6 +201,11 @@ export function ProfileScreen() {
           Profil
         </Text>
       </View>
+
+      <AccountCard />
+      <NeedsCard />
+      <DesignCard />
+      <LinksCard />
 
       <BriefPreset
         onApplied={() => {
@@ -457,10 +465,12 @@ export function ProfileScreen() {
       <Card>
         <SectionTitle title="Daten & Speicherung" />
         <Text style={F.small}>
-          Prepmeup speichert Rezepte, Fotos, Wochenpläne, Vorräte und Einstellungen nur lokal auf diesem Gerät – ohne Konto und offline. Es gibt keine automatische Synchronisierung zwischen iPhone, iPad oder Android. Rezepte und Wochenpläne kannst du über „Teilen“ als Text an andere Geräte oder Personen senden.
+          {mode === 'local'
+            ? 'Im lokalen Modus speichert Prepmeup Rezepte, Pläne, Vorräte und Einstellungen nur auf diesem Gerät.'
+            : 'Deine persönlichen Daten werden verschlüsselt übertragen und in deinem Konto gespeichert – so sind sie auf Handy und iPad gleich und bleiben nach Ab- und Anmelden erhalten. Familiendaten liegen getrennt davon.'}
         </Text>
         {confirmReset ? (
-          <Notice tone="pink" text="Alle eigenen Rezepte, Pläne und Vorräte löschen und Beispielrezepte wiederherstellen?">
+          <Notice tone="pink" text="Alle eigenen Rezepte, Pläne, Vorräte und Einstellungen auf den Ausgangszustand zurücksetzen? Es werden keine Beispielrezepte angelegt.">
             <Row>
               <Button label="Ja, zurücksetzen" kind="accent" small onPress={() => { store.resetAll(); store.ensureWeek(ui.week); setConfirmReset(false); ui.showToast('Daten zurückgesetzt'); }} />
               <Button label="Abbrechen" kind="ghost" small onPress={() => setConfirmReset(false)} />
