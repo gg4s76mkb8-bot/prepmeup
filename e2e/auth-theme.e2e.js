@@ -99,8 +99,10 @@ async function waitFor(fn, ms = 10000) {
   await a.id('verify-card').waitFor();
   check(await a.id('start-theme').isVisible(), 'Bestätigungsbildschirm: Umschalter ebenfalls verfügbar');
   // Bestätigungslink aus dem Emulator anwenden
-  const codes = (await (await fetch(`http://${HOST}:9099/emulator/v1/projects/${PROJECT}/oobCodes`)).json()).oobCodes;
-  const code = codes.filter((c) => c.email === EMAIL && c.requestType === 'VERIFY_EMAIL').pop();
+  const code = await waitFor(async () => {
+    const codes = (await (await fetch(`http://${HOST}:9099/emulator/v1/projects/${PROJECT}/oobCodes`)).json()).oobCodes ?? [];
+    return codes.filter((c) => c.email === EMAIL && c.requestType === 'VERIFY_EMAIL').pop();
+  });
   await fetch(`http://${HOST}:9099/identitytoolkit.googleapis.com/v1/accounts:update?key=demo-key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ oobCode: code.oobCode }) });
   await a.id('verify-check').click();
   await a.id('welcome').waitFor({ timeout: 20000 });
