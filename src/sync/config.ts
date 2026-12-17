@@ -22,7 +22,11 @@ export function readConfig(env: Record<string, string | undefined> = process.env
   const appId = env === process.env ? process.env.EXPO_PUBLIC_FIREBASE_APP_ID : env.EXPO_PUBLIC_FIREBASE_APP_ID;
   const messagingSenderId = env === process.env ? process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID : env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID;
   if (!apiKey || !projectId || !appId) return undefined;
-  return { apiKey, authDomain: authDomain || `${projectId}.firebaseapp.com`, projectId, appId, messagingSenderId };
+  // Eingabefehler tolerieren: Leerzeichen, Anführungszeichen, „https://“ und abschließender Schrägstrich
+  const clean = (v: string | undefined) => v?.trim().replace(/^["']|["',]+$/g, '').trim() || undefined;
+  const domain = clean(authDomain)?.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  const pid = clean(projectId)!;
+  return { apiKey: clean(apiKey)!, authDomain: domain || `${pid}.firebaseapp.com`, projectId: pid, appId: clean(appId)!, messagingSenderId: clean(messagingSenderId) };
 }
 
 /** Emulator (nur Entwicklung/Tests), z. B. „127.0.0.1“ */
