@@ -10,7 +10,7 @@ import { CONSENT_VERSION, useStore } from '../../store/store';
 import { Button, Card, Field, Notice } from '../components';
 import { C, F, FONT, R, S } from '../theme';
 import { Logo } from '../Logo';
-import { Claim } from '../brand';
+import { Claim, ThemeSwitch } from '../brand';
 import { PrivacyText } from './PrivacyScreen';
 
 type Mode = 'login' | 'register' | 'reset';
@@ -35,6 +35,7 @@ function Frame({ children }: { children: React.ReactNode }) {
             <Claim variant="inline" onDark />
           </View>
           {children}
+          <ThemeSwitch />
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

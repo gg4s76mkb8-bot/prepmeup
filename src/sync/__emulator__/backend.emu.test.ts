@@ -14,7 +14,8 @@ import { SyncEngine } from '../engine';
 import * as F from '../familyService';
 import { DEFAULT_PERMS, Invite, Member } from '../../domain/family';
 import { defaultRules } from '../../domain/rules';
-import type { Profile, Recipe } from '../../domain/types';
+import type { Profile, Recipe, ThemeMode } from '../../domain/types';
+import { resolveLoginTheme } from '../../store/device';
 
 const PROJECT = 'demo-prepmeup';
 const HOST = '127.0.0.1';
@@ -275,6 +276,43 @@ describe('Persistenz & Sync zwischen Geräten', () => {
     expect(Object.keys(s3.getState().recipes)).toHaveLength(0);
     e3.stop();
     expect(uid).toBe(phone.auth.currentUser!.uid);
+  });
+
+  test('Farbschema vom Startbildschirm: Registrierung übernimmt es, Login lädt das Profilschema, Neuauswahl gewinnt', async () => {
+    // Login-Logik wie in session.attach, auf einem Gerät mit eigener Startbildschirm-Auswahl
+    const login = (s: StoreApi<PersonalSlices>, device: { theme: ThemeMode; pendingPick: boolean }) => {
+      const p = s.getState().profile;
+      const r = resolveLoginTheme({ deviceTheme: device.theme, pendingPick: device.pendingPick, profileTheme: p.theme, onboarded: !!p.onboarded });
+      if (r.writeProfile) s.setState({ profile: { ...p, theme: r.theme } });
+      return r.theme;
+    };
+    // Registrierung auf dem Smartphone mit „Harbor Blue“ auf dem Startbildschirm
+    const phone = await account('Lio', 'lio@example.com');
+    const s1 = personalStore();
+    const e1 = syncPersonal(phone, s1);
+    await e1.whenReady();
+    expect(login(s1, { theme: 'harbor', pendingPick: true })).toBe('harbor');
+    s1.setState({ profile: { ...s1.getState().profile, onboarded: true } });
+    await e1.flush();
+
+    // iPad (Gerät steht noch auf Candy, keine bewusste Wahl): Profilschema wird geladen
+    const ipad = client();
+    await A.login(ipad.auth, 'lio@example.com', 'Sicher123');
+    const s2 = personalStore();
+    const e2 = syncPersonal(ipad, s2);
+    await e2.whenReady();
+    expect(login(s2, { theme: 'candy', pendingPick: false })).toBe('harbor');
+
+    // bewusste Neuauswahl „Candy Pink“ auf dem Login-Bildschirm des iPads → Profil und Smartphone folgen
+    e2.stop();
+    const s3 = personalStore();
+    const e3 = syncPersonal(ipad, s3);
+    await e3.whenReady();
+    expect(login(s3, { theme: 'candy', pendingPick: true })).toBe('candy');
+    await e3.flush();
+    await until(() => s1.getState().profile.theme === 'candy');
+    e1.stop();
+    e3.stop();
   });
 
   test('kein Zugriff auf fremde Profile', async () => {

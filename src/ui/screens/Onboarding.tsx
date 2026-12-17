@@ -26,6 +26,7 @@ import { fmtNum } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { Button, Card, Chip, Field, IconName, Notice, Row, Segmented } from '../components';
 import { useLayout } from '../hooks';
+import { useDevice } from '../../store/device';
 import { applyTheme, C, F, FONT, R, S, THEMES } from '../theme';
 
 const num = (s: string) => {
@@ -159,7 +160,8 @@ export function ProfileWizard({ mode, onDone, startStep = 0 }: { mode: 'onboardi
   const insets = useSafeAreaInsets();
   const { tablet } = useLayout();
   const [step, setStep] = useState(startStep);
-  const [p, setP] = useState<Profile>(() => ({ ...stored }));
+  // vorausgewählt: das bereits auf dem Startbildschirm gewählte Farbschema (kein Pflichtschritt)
+  const [p, setP] = useState<Profile>(() => ({ ...stored, theme: stored.theme ?? useDevice.getState().theme }));
   const up = (x: Partial<Profile>) => setP((cur) => ({ ...cur, ...x }));
 
   // Schritt 1: Eingabefelder als Text

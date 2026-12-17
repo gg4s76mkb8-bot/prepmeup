@@ -48,6 +48,19 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   const welcome = await id('welcome').innerText();
   check(welcome.includes('Less planning. More living.') && welcome.includes('Deine Ernährung. Deine Familie. Dein Leben.'), 'Willkommen: Claim „Less planning. More living.“ mit Subclaim');
   await shot('00-willkommen');
+
+  // ── Farbschema schon auf dem Willkommensbildschirm wählen (ohne Pflichtschritt) ──
+  const startBg = () => id('welcome-start').evaluate((el) => getComputedStyle(el).backgroundColor);
+  check(await id('start-theme').isVisible(), 'Willkommen: dezenter Farbschema-Umschalter mit Palettenvorschau');
+  check((await id('start-theme-candy').getAttribute('aria-checked')) === 'true' && (await startBg()) === 'rgb(242, 117, 166)', 'Standard: Candy Pink Edition (#F275A6)');
+  await id('start-theme-harbor').click();
+  await id('start-theme-harbor').waitFor();
+  check((await id('start-theme-harbor').getAttribute('aria-checked')) === 'true' && (await startBg()) === 'rgb(91, 145, 191)', 'Harbor Blue gewählt → gesamtes Farbschema wechselt sofort (Ocean Blue #5B91BF)');
+  check((await id('welcome').innerText()).includes('Less planning. More living.'), 'Claim bleibt im Harbor-Blue-Design erhalten');
+  await shot('00b-willkommen-harbor');
+  await page.reload();
+  await id('welcome').waitFor();
+  check((await id('start-theme-harbor').getAttribute('aria-checked')) === 'true' && (await startBg()) === 'rgb(91, 145, 191)', 'Auswahl vor dem Login lokal auf dem Gerät gespeichert (nach Neustart erhalten)');
   await id('welcome-start').click();
 
   // ── Onboarding in Schritten (lokaler Modus ohne Server) ──
@@ -93,6 +106,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   for (const k of ['Energie', 'Kohlenhydrate', 'Fett', 'Ballaststoffe', 'Gemüse', 'Obst']) check(num(await id(`need-${k}`).innerText()) > 0, `Bedarf transparent: ${k}`);
   await shot('02-bedarf');
   await id('ob-next').click();
+  check((await id('theme-harbor').getAttribute('aria-checked')) === 'true', 'Design-Schritt übernimmt die Auswahl vom Startbildschirm');
   await id('theme-candy').click();
   await id('ob-next').click();
   await id('today-screen').waitFor();

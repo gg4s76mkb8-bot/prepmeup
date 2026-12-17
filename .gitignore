@@ -45,3 +45,4 @@ e2e/screenshots/
 .firebaserc
 firebase-debug.log
 firestore-debug.log
+dist-emu/

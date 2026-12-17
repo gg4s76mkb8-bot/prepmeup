@@ -14,6 +14,8 @@ import { create } from 'zustand';
 import { Invite, Member, planningInfoFrom } from '../domain/family';
 import { initialState, useStore } from '../store/store';
 import { familyInitial, FamilyMeta, useFamily } from '../store/family';
+import { resolveLoginTheme, useDevice } from '../store/device';
+import type { ThemeMode } from '../domain/types';
 import { familyBindings, personalBindings } from './bindings';
 import { SyncEngine, stableJson, SyncStatus } from './engine';
 import { backendConfigured, getBackend } from './firebase';
@@ -275,8 +277,41 @@ async function attach(u: User) {
   await engine.whenReady();
   const s = useStore.getState();
   if (!s.profile.name && user.name) s.setProfile({ name: user.name });
+  await applyLoginTheme();
   useSession.setState({ mode: 'ready' });
   await connectFamily(user).catch((e) => console.warn('[family]', e));
+}
+
+/**
+ * Farbschema nach dem Login festlegen: Neuregistrierung übernimmt die Auswahl vom Startbildschirm,
+ * bestehende Konten behalten ihr Profilschema – außer es wurde auf dem Login-Bildschirm bewusst neu gewählt.
+ */
+export async function applyLoginTheme(): Promise<ThemeMode> {
+  if (!useDevice.persist.hasHydrated()) await useDevice.persist.rehydrate();
+  const dev = useDevice.getState();
+  const { profile, setProfile } = useStore.getState();
+  const r = resolveLoginTheme({ deviceTheme: dev.theme, pendingPick: dev.pendingPick, profileTheme: profile.theme, onboarded: !!profile.onboarded });
+  if (r.writeProfile) setProfile({ theme: r.theme });
+  dev.mirrorTheme(r.theme);
+  dev.clearPick();
+  return r.theme;
+}
+
+/**
+ * Farbschema auf Willkommens-, Login- oder Bestätigungsbildschirm wählen. Ist bereits ein Profil aktiv
+ * (lokaler Modus oder angemeldet), wird es direkt dort gespeichert und synchronisiert; sonst merkt sich
+ * das Gerät die bewusste Auswahl bis zum Login.
+ */
+export function chooseStartTheme(t: ThemeMode) {
+  const mode = useSession.getState().mode;
+  const dev = useDevice.getState();
+  if (mode === 'local' || mode === 'ready') {
+    useStore.getState().setProfile({ theme: t });
+    dev.mirrorTheme(t);
+    dev.clearPick();
+  } else {
+    dev.pickTheme(t);
+  }
 }
 
 /** Einmalig beim App-Start aufrufen. */

@@ -1,0 +1,172 @@
+/**
+ * End-to-End: Farbschema auf Login-/Registrierungsbildschirm – gegen die Firebase-Emulatoren.
+ *
+ *   EXPO_PUBLIC_FIREBASE_API_KEY=demo-key EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=demo-prepmeup.firebaseapp.com \
+ *   EXPO_PUBLIC_FIREBASE_PROJECT_ID=demo-prepmeup EXPO_PUBLIC_FIREBASE_APP_ID=1:1:web:1 \
+ *   EXPO_PUBLIC_FIREBASE_EMULATOR_HOST=127.0.0.1 npx expo export --platform web --output-dir dist-emu
+ *   firebase emulators:exec --project demo-prepmeup --only auth,firestore "node e2e/auth-theme.e2e.js"
+ *
+ * Prüft: Auswahl vor dem Login (lokal gespeichert), Übernahme bei Neuregistrierung, Profilschema
+ * eines bestehenden Kontos auf einem neuen Gerät, bewusste Neuauswahl auf dem Login-Bildschirm,
+ * Synchronisierung über Firestore.
+ */
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+
+const DIST = process.env.DIST || path.join(__dirname, '..', 'dist-emu');
+const SHOTS = process.env.SHOTS || path.join(__dirname, 'screenshots');
+const PROJECT = 'demo-prepmeup';
+const HOST = '127.0.0.1';
+fs.mkdirSync(SHOTS, { recursive: true });
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.ttf': 'font/ttf', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
+const server = http.createServer((req, res) => {
+  let p = path.join(DIST, decodeURIComponent(req.url.split('?')[0]));
+  if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) p = path.join(DIST, 'index.html');
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream' });
+  fs.createReadStream(p).pipe(res);
+});
+
+let failures = 0;
+const check = (cond, msg) => {
+  console.log(`${cond ? '✔' : '✘'} ${msg}`);
+  if (!cond) failures++;
+};
+const OCEAN = 'rgb(91, 145, 191)';
+const PINK = 'rgb(242, 117, 166)';
+const EMAIL = 'theme-e2e@example.com';
+const PASSWORD = 'Sicher123';
+
+const owner = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
+async function profileDoc(uid) {
+  const r = await fetch(`http://${HOST}:8080/v1/projects/${PROJECT}/databases/(default)/documents/users/${uid}/state/profile`, { headers: owner });
+  if (!r.ok) return undefined;
+  const d = await r.json();
+  return JSON.parse(d.fields.v.stringValue);
+}
+async function waitFor(fn, ms = 10000) {
+  const t = Date.now();
+  while (Date.now() - t < ms) {
+    const v = await fn().catch(() => undefined);
+    if (v) return v;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return undefined;
+}
+
+(async () => {
+  await fetch(`http://${HOST}:8080/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
+  await fetch(`http://${HOST}:9099/emulator/v1/projects/${PROJECT}/accounts`, { method: 'DELETE' });
+  await new Promise((r) => server.listen(0, r));
+  const base = `http://localhost:${server.address().port}/`;
+  const browser = await chromium.launch();
+  const errors = [];
+
+  async function device() {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'de-DE' });
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('dialog', (d) => d.accept());
+    const id = (t) => page.locator(`[data-testid="${t}"]`);
+    const html = () => page.content();
+    const deviceTheme = () => page.evaluate(() => JSON.parse(localStorage.getItem('prepmeup-device') || '{}').state);
+    return { ctx, page, id, html, deviceTheme };
+  }
+
+  // ── Gerät 1: Auswahl auf dem Login-Bildschirm, dann Neuregistrierung ──
+  const a = await device();
+  await a.page.goto(base);
+  await a.id('auth-card').waitFor();
+  check(await a.id('start-theme').isVisible(), 'Login: Farbschema-Umschalter vor der Anmeldung sichtbar');
+  check((await a.id('start-theme-candy').getAttribute('aria-checked')) === 'true', 'Login: Standard Candy Pink');
+  check((await a.page.locator('text=Less planning. More living.').count()) > 0, 'Login: Claim vorhanden');
+  await a.id('start-theme-harbor').click();
+  await a.id('auth-card').waitFor();
+  check((await a.id('start-theme-harbor').getAttribute('aria-checked')) === 'true' && (await a.html()).includes(OCEAN), 'Login: Harbor Blue sofort aktiv');
+  check((await a.page.locator('text=Less planning. More living.').count()) > 0, 'Login: Claim bleibt im Harbor-Blue-Design');
+  check((await a.deviceTheme())?.theme === 'harbor' && (await a.deviceTheme())?.pendingPick === true, 'Auswahl vor dem Login lokal auf dem Gerät gespeichert');
+  await a.page.screenshot({ path: path.join(SHOTS, '00c-login-harbor.png') });
+
+  await a.id('auth-to-register').click();
+  await a.id('auth-name').fill('Theo');
+  await a.id('auth-email').fill(EMAIL);
+  await a.id('auth-password').fill(PASSWORD);
+  await a.id('auth-privacy').click();
+  await a.id('auth-health').click();
+  await a.id('auth-register').click();
+  await a.id('verify-card').waitFor();
+  check(await a.id('start-theme').isVisible(), 'Bestätigungsbildschirm: Umschalter ebenfalls verfügbar');
+  // Bestätigungslink aus dem Emulator anwenden
+  const codes = (await (await fetch(`http://${HOST}:9099/emulator/v1/projects/${PROJECT}/oobCodes`)).json()).oobCodes;
+  const code = codes.filter((c) => c.email === EMAIL && c.requestType === 'VERIFY_EMAIL').pop();
+  await fetch(`http://${HOST}:9099/identitytoolkit.googleapis.com/v1/accounts:update?key=demo-key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ oobCode: code.oobCode }) });
+  await a.id('verify-check').click();
+  await a.id('welcome').waitFor({ timeout: 20000 });
+  check((await a.id('start-theme-harbor').getAttribute('aria-checked')) === 'true' && (await a.html()).includes(OCEAN), 'Nach Registrierung: gewähltes Schema bleibt aktiv – kein zusätzlicher Pflichtschritt');
+  const uid = await a.page.evaluate(() => Object.keys(localStorage).find((k) => k.startsWith('prepmeup-u-') && !k.includes('family'))?.slice('prepmeup-u-'.length));
+  const p1 = await waitFor(async () => {
+    const p = await profileDoc(uid);
+    return p?.theme === 'harbor' ? p : undefined;
+  });
+  check(!!p1, 'Neuregistrierung: Harbor Blue automatisch ins Profil übernommen und synchronisiert');
+  check((await a.deviceTheme())?.pendingPick === false, 'Auswahl nach Übernahme nicht mehr als offen markiert');
+
+  // Profil als eingerichtet markieren (Onboarding wird im Haupt-E2E geprüft)
+  await fetch(`http://${HOST}:8080/v1/projects/${PROJECT}/databases/(default)/documents/users/${uid}/state/profile?updateMask.fieldPaths=v`, {
+    method: 'PATCH',
+    headers: owner,
+    body: JSON.stringify({ fields: { v: { stringValue: JSON.stringify({ ...p1, onboarded: true, name: 'Theo' }) } } }),
+  });
+  await a.id('today-screen').waitFor({ timeout: 15000 });
+  check(true, 'Gerät 1: Profil synchronisiert → Dashboard');
+
+  // ── Gerät 2 (neu, Standard Candy): bestehendes Konto lädt das Profilschema ──
+  const b = await device();
+  await b.page.goto(base);
+  await b.id('auth-card').waitFor();
+  check((await b.id('start-theme-candy').getAttribute('aria-checked')) === 'true', 'Gerät 2: vor dem Login Standard Candy Pink');
+  await b.id('auth-email').fill(EMAIL);
+  await b.id('auth-password').fill(PASSWORD);
+  await b.id('auth-login').click();
+  await b.id('today-screen').waitFor({ timeout: 20000 });
+  check((await b.html()).includes(OCEAN) && !(await b.html()).includes(PINK), 'Bestehendes Konto: zuletzt im Profil gespeichertes Schema (Harbor Blue) nach Login geladen');
+  check((await b.deviceTheme())?.theme === 'harbor', 'Gerät 2 merkt sich das Profilschema für den nächsten Login-Bildschirm');
+  await b.page.screenshot({ path: path.join(SHOTS, '00d-login-profilschema.png') });
+
+  // Abmelden → Login-Bildschirm im zuletzt genutzten Schema
+  await b.id('tab-profil').click();
+  await b.id('logout').first().click();
+  await b.id('auth-card').waitFor({ timeout: 15000 });
+  check((await b.id('start-theme-harbor').getAttribute('aria-checked')) === 'true', 'Nach Abmelden: Login-Bildschirm im zuletzt genutzten Schema');
+
+  // bewusste Neuauswahl auf dem Login-Bildschirm → wird übernommen und synchronisiert
+  await b.id('start-theme-candy').click();
+  await b.id('auth-email').fill(EMAIL);
+  await b.id('auth-password').fill(PASSWORD);
+  await b.id('auth-login').click();
+  await b.id('tab-heute').waitFor({ timeout: 20000 });
+  await b.page.screenshot({ path: path.join(SHOTS, '00e-login-neuauswahl.png') });
+  check((await b.html()).includes(PINK), 'Neuauswahl auf dem Login-Bildschirm übernommen (Candy Pink)');
+  const p2 = await waitFor(async () => ((await profileDoc(uid))?.theme === 'candy' ? true : undefined));
+  check(!!p2, 'Neuauswahl im Profil gespeichert');
+  // Gerät 1 folgt live
+  const followed = await waitFor(async () => ((await a.html()).includes(PINK) ? true : undefined));
+  check(!!followed, 'Gerät 1 übernimmt das neue Schema geräteübergreifend');
+
+  // Änderung später in den Profileinstellungen
+  await b.id('tab-profil').click();
+  await b.id('design-harbor').click();
+  const p3 = await waitFor(async () => ((await profileDoc(uid))?.theme === 'harbor' ? true : undefined));
+  check(!!p3, 'Profileinstellungen: Schema jederzeit änderbar und synchronisiert');
+
+  check(errors.length === 0, `Keine Laufzeitfehler${errors.length ? ': ' + errors.join(' | ') : ''}`);
+  await browser.close();
+  server.close();
+  console.log(failures ? `\n${failures} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen bestanden');
+  process.exit(failures ? 1 : 0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

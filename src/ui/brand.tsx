@@ -5,11 +5,70 @@
  */
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from './components';
 import { Logo } from './Logo';
-import { C, F, FONT, R, S } from './theme';
+import { BRAND, C, F, FONT, R, S, THEMES, themeId } from './theme';
+import type { ThemeMode } from '../domain/types';
+import { chooseStartTheme } from '../sync/session';
+
+const LINEN = '#ECE1DB';
+const SHORT: Record<ThemeMode, string> = { candy: 'Candy Pink', harbor: 'Harbor Blue' };
+
+/**
+ * Dezenter Farbschema-Umschalter für Willkommens-, Login- und Bestätigungsbildschirm:
+ * zwei Segmente mit Palettenvorschau (Soft Linen · Harbor Navy · Akzent). Die Wahl gilt sofort,
+ * wird auf dem Gerät gespeichert und nach Login/Registrierung ins Profil übernommen.
+ */
+export function ThemeSwitch({ testID = 'start-theme', onDark = true }: { testID?: string; onDark?: boolean }) {
+  const active = themeId() as ThemeMode;
+  const fg = onDark ? C.white : C.navy;
+  return (
+    <View style={{ alignItems: 'center', gap: 6 }} testID={testID}>
+      <Text style={[F.tiny, { color: onDark ? '#C9D4E0' : C.muted, letterSpacing: 0.4 }]}>Farbschema</Text>
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Farbschema wählen"
+        style={{ flexDirection: 'row', padding: 4, gap: 4, borderRadius: R.pill, backgroundColor: onDark ? 'rgba(255,255,255,0.08)' : 'rgba(33,70,105,0.06)', borderWidth: 1, borderColor: onDark ? 'rgba(255,255,255,0.14)' : C.line }}
+      >
+        {(Object.keys(THEMES) as ThemeMode[]).map((id) => {
+          const on = active === id;
+          return (
+            <Pressable
+              key={id}
+              testID={`${testID}-${id}`}
+              accessibilityRole="radio"
+              aria-checked={on}
+              accessibilityLabel={THEMES[id].name}
+              onPress={() => !on && chooseStartTheme(id)}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                minHeight: 40,
+                paddingHorizontal: 12,
+                borderRadius: R.pill,
+                backgroundColor: on ? (onDark ? 'rgba(255,255,255,0.16)' : C.white) : 'transparent',
+                opacity: pressed ? 0.75 : 1,
+              })}
+            >
+              <View style={{ flexDirection: 'row' }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                {[LINEN, BRAND.harborNavy, THEMES[id].accent].map((col, i) => (
+                  <View
+                    key={col}
+                    style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: col, marginLeft: i ? -4 : 0, borderWidth: 1.5, borderColor: onDark ? 'rgba(255,255,255,0.55)' : C.white }}
+                  />
+                ))}
+              </View>
+              <Text style={{ fontFamily: on ? FONT[700] : FONT[500], fontSize: 13, color: fg, opacity: on ? 1 : 0.75 }}>{SHORT[id]}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
 
 export const BRAND_CLAIM = 'Less planning. More living.';
 export const BRAND_SUBCLAIM = 'Deine Ernährung. Deine Familie. Dein Leben.';
@@ -61,6 +120,7 @@ export function WelcomeScreen({ onStart }: { onStart: () => void }) {
             </View>
           ))}
         </View>
+        <ThemeSwitch />
         <Button testID="welcome-start" kind="accent" icon="arrow-forward" label="Los geht’s" onPress={onStart} />
       </View>
     </ScrollView>

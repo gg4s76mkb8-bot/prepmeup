@@ -7,13 +7,14 @@ import {
   useFonts,
 } from '@expo-google-fonts/plus-jakarta-sans';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppShell } from './src/ui/AppShell';
 import { applyTheme, BRAND } from './src/ui/theme';
 import { useStore } from './src/store/store';
-import { initSession } from './src/sync/session';
+import { initSession, useSession } from './src/sync/session';
+import { useDevice } from './src/store/device';
 import { startAgeRefresh } from './src/store/ages';
 
 export default function App() {
@@ -24,13 +25,27 @@ export default function App() {
     PlusJakartaSans_700Bold,
     PlusJakartaSans_800ExtraBold,
   });
-  // Designmodus je Konto: Tokens umschalten und die Oberfläche neu zeichnen
-  const theme = useStore((s) => s.profile.theme ?? 'candy');
+  // Farbschema: vor dem Login gilt die Geräteauswahl (Start-/Login-Bildschirm), danach das Profil.
+  // Tokens umschalten und die Oberfläche neu zeichnen.
+  const mode = useSession((s) => s.mode);
+  const deviceTheme = useDevice((s) => s.theme);
+  const profileTheme = useStore((s) => s.profile.theme);
+  const profileActive = mode === 'ready' || mode === 'local';
+  const theme = (profileActive ? profileTheme : undefined) ?? deviceTheme;
   applyTheme(theme);
+  const [deviceReady, setDeviceReady] = useState(() => useDevice.persist.hasHydrated());
+  useEffect(() => {
+    if (useDevice.persist.hasHydrated()) setDeviceReady(true);
+    return useDevice.persist.onFinishHydration(() => setDeviceReady(true));
+  }, []);
+  // zuletzt genutztes Profilschema merken – der nächste Login-Bildschirm erscheint darin
+  useEffect(() => {
+    if (profileActive && profileTheme) useDevice.getState().mirrorTheme(profileTheme);
+  }, [profileActive, profileTheme]);
   useEffect(() => initSession(), []);
   useEffect(() => startAgeRefresh(), []);
   // Bei einem Ladefehler mit Systemschrift weiterarbeiten
-  if (!loaded && !error) return <View style={{ flex: 1, backgroundColor: BRAND.harborNavy }} />;
+  if ((!loaded && !error) || !deviceReady) return <View style={{ flex: 1, backgroundColor: BRAND.harborNavy }} />;
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />

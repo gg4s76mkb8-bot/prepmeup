@@ -6,9 +6,13 @@ Prepmeup ist eine App für Meal Prep, Rezepte und Wochenplanung für iPhone, iPa
 
 Die App enthält **keine Demo- oder Beispielrezepte**. Rezepte entstehen durch Anlegen, Import oder den Rezept-Generator (gespeichert wird erst nach Bestätigung).
 
-| Willkommen | Ziele (Mehrfachauswahl) | Maßeinheiten |
+| Willkommen | Farbschema vor dem Start | Login in Harbor Blue |
 | --- | --- | --- |
-| ![Willkommen](docs/screenshots/00-willkommen.png) | ![Ziele](docs/screenshots/01b-ziele-hauptziel.png) | ![Einheiten](docs/screenshots/04b-einheiten.png) |
+| ![Willkommen](docs/screenshots/00-willkommen.png) | ![Farbschema](docs/screenshots/00b-willkommen-harbor.png) | ![Login](docs/screenshots/00c-login-harbor.png) |
+
+| Ziele (Mehrfachauswahl) | Maßeinheiten |
+| --- | --- |
+| ![Ziele](docs/screenshots/01b-ziele-hauptziel.png) | ![Einheiten](docs/screenshots/04b-einheiten.png) |
 
 | Onboarding | Bedarf (transparent) | Heute | Harbor Blue Edition |
 | --- | --- | --- | --- |
@@ -39,6 +43,21 @@ Die Markenfarben sind zentral in `src/ui/theme.ts` (`BRAND`, `T`, `C`) hinterleg
   - Bedienelemente haben Screenreader-Labels.
 - **Typografie:** Plus Jakarta Sans (`@expo-google-fonts/plus-jakarta-sans`).
 - **Vorschaubilder:** Rezeptkarten zeigen kleine Bilder (`src/ui/FoodThumb.tsx`). Ist ein eigenes Foto vorhanden, wird es angezeigt. Sonst entsteht automatisch eine Teller-Illustration aus den Farben der Zutaten.
+
+### Farbschema schon vor dem Login
+
+Willkommens-, Login-, Registrierungs- und Bestätigungsbildschirm zeigen unten einen dezenten Umschalter **Candy Pink | Harbor Blue** mit Palettenvorschau (Soft Linen · Harbor Navy · Akzent). Es gibt keinen zusätzlichen Pflichtschritt; der Claim bleibt in beiden Varianten.
+
+- **Sofort:** Die ganze Oberfläche wechselt beim Tippen (Tokens in `theme.ts`, Neuaufbau über `App.tsx`).
+- **Unabhängig vom Geschlecht:** Standard ist Candy Pink, die Wahl ist rein persönlich.
+- **Vor dem Login:** Die Auswahl liegt im Gerätespeicher (`src/store/device.ts`, Schlüssel `prepmeup-device`), nicht im Konto.
+- **Nach dem Login** (`resolveLoginTheme`, aufgerufen in `session.attach`):
+  - Neuregistrierung: Die Auswahl wird automatisch ins Profil übernommen.
+  - Bestehendes Konto: Das zuletzt im Profil gespeicherte Schema wird geladen.
+  - Wurde auf dem Login-Bildschirm bewusst neu gewählt, gilt diese Wahl und wird ins Profil geschrieben.
+- **Danach** ist das Profil maßgeblich: änderbar unter **Profil → Design**, über `users/{uid}/state/profile` geräteübergreifend synchronisiert. Das Gerät merkt sich das zuletzt genutzte Schema für den nächsten Login-Bildschirm.
+- **Familie:** Jedes Familienmitglied hat ein eigenes Konto und damit ein eigenes Schema.
+- **Lokaler Modus** (ohne Firebase): Die Wahl auf dem Willkommensbildschirm geht direkt ins Profil; der Design-Schritt im Onboarding ist damit vorausgewählt.
 
 ## Starten
 
@@ -187,9 +206,11 @@ Konten, die Synchronisierung zwischen Geräten und Prepmeup Family laufen über 
 
 | Befehl | Prüft |
 | --- | --- |
-| `npm test` | Fachlogik: Altersberechnung, Ziele (Mehrfachauswahl, Hauptziel, Planung), Maßeinheiten (Brüche, Nährwerte, Import, Einkauf), Bedarf (inkl. Muskelaufbau 1,6–2,2 g/kg), Gewichts- und Zieländerung, Unverträglichkeitsfilter, Rollen, Kinder, Portionen, Familienplan, Einkauf, Events, Brotdosen, Sport, Rezeptentfernung, Design-Modi |
-| `npm run test:emulator` | Mit Firebase-Emulator (Java nötig): Registrierung, Bestätigung, Login, Passwort-Reset, Persistenz und Sync Handy ↔ iPad, Einladungen, Rollen, Freigaben, Einkaufs-Sync, Austritt, Konto löschen, Zugriffsschutz |
-| `npx expo export --platform web && node e2e/flow.e2e.js` | End-to-End im Browser (Playwright): Willkommen mit Claim, Geburtsdatum → Alter, Ziele mit Hauptziel, neue Einheiten, Onboarding, Generator, Woche, Import, Einkauf, Design-Wechsel, Neustart, Familie, iPad-Layout |
+| `npm test` | Fachlogik: Altersberechnung, Ziele (Mehrfachauswahl, Hauptziel, Planung), Maßeinheiten (Brüche, Nährwerte, Import, Einkauf), Bedarf (inkl. Muskelaufbau 1,6–2,2 g/kg), Gewichts- und Zieländerung, Unverträglichkeitsfilter, Rollen, Kinder, Portionen, Familienplan, Einkauf, Events, Brotdosen, Sport, Rezeptentfernung, Design-Modi, Farbschema vor dem Login (Gerätespeicher, Übernahme bei Registrierung, Profilschema, Neuauswahl) |
+| `npm run test:emulator` | Mit Firebase-Emulator (Java nötig): Registrierung, Bestätigung, Login, Passwort-Reset, Persistenz und Sync Handy ↔ iPad, Farbschema-Übernahme nach Login, Einladungen, Rollen, Freigaben, Einkaufs-Sync, Austritt, Konto löschen, Zugriffsschutz |
+| `npx expo export --platform web && node e2e/flow.e2e.js` | End-to-End im Browser (Playwright): Willkommen mit Claim und Farbschema-Umschalter, Geburtsdatum → Alter, Ziele mit Hauptziel, neue Einheiten, Onboarding, Generator, Woche, Import, Einkauf, Design-Wechsel, Neustart, Familie, iPad-Layout |
+
+| `npm run test:e2e-auth` | End-to-End gegen die Emulatoren: Farbschema auf dem Login-Bildschirm, Registrierung übernimmt es, zweites Gerät lädt das Profilschema, Neuauswahl beim Login gewinnt, Sync zwischen Geräten |
 
 Hinweis: Die Referenzwerte für Kinder (Energie, Protein, Portionsgrößen nach Altersgruppen) sind Orientierungswerte und sollten fachlich (Kinderärztin/-arzt bzw. Ernährungsfachkraft) validiert werden. Für Kinder gibt es bewusst keine Erwachsenenformeln, kein Kaloriendefizit und keine Diäten.
 

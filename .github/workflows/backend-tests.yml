@@ -3,7 +3,7 @@ name: Backend-Tests (Firebase-Emulator)
 on:
   push:
     branches: [main]
-    paths: ['firestore.rules', 'firestore.indexes.json', 'src/sync/**', 'src/store/**', 'package.json', '.github/workflows/backend-tests.yml']
+    paths: ['firestore.rules', 'firestore.indexes.json', 'src/sync/**', 'src/store/**', 'src/ui/**', 'e2e/**', 'App.tsx', 'package.json', '.github/workflows/backend-tests.yml']
   pull_request:
   workflow_dispatch:
 
@@ -26,3 +26,7 @@ jobs:
       - run: npm ci
       - name: Registrierung, Login, Sync, Familie und Sicherheitsregeln testen
         run: npm run test:emulator
+      - name: Playwright (Chromium) bereitstellen
+        run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - name: Farbschema auf Login-Bildschirm (End-to-End gegen Emulator)
+        run: npm run test:e2e-auth
