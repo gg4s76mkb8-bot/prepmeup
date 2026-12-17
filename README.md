@@ -194,6 +194,16 @@ Konten, die Synchronisierung zwischen Geräten und Prepmeup Family laufen über 
    ```
 7. Pushen – der Pages-Workflow baut die Web-App mit Konto-Funktionen.
 
+### Nur auf Einladung (empfohlen für private Nutzung)
+
+Die Seite auf GitHub Pages ist öffentlich erreichbar; die Daten sind durch Konto und Sicherheitsregeln geschützt. Damit sich niemand Fremdes registriert:
+
+1. In Firebase unter **Authentication → Settings → Nutzeraktionen** den Haken bei **„Kontoerstellung aktivieren“** entfernen.
+2. Konten für eingeladene Personen (auch erwachsene Familienmitglieder mit eigenem Login) unter **Authentication → Nutzer → Nutzer hinzufügen** anlegen. Sie setzen ihr Passwort selbst über „Passwort vergessen?“.
+3. Wer sich trotzdem registrieren will, sieht in der App den Hinweis „Die Registrierung ist nur auf Einladung möglich …“.
+
+Die Web-App ist zusätzlich mit `noindex` markiert und erscheint nicht in Suchmaschinen.
+
 ### Datenmodell und Schutz
 
 - `users/{uid}/…` – persönliche Daten (Profil, Rezepte, Wochen, Haken, Events, Sport, Einwilligungen). Nur der Kontoinhaber kann lesen und schreiben.

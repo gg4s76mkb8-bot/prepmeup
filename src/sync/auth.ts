@@ -58,6 +58,9 @@ export function validateRegistration(i: RegisterInput): string[] {
 }
 
 /** Fehlermeldungen von Firebase verständlich auf Deutsch */
+export const INVITE_ONLY_TEXT =
+  'Die Registrierung ist nur auf Einladung möglich. Bitte wende dich an die Person, die dir Prepmeup empfohlen hat – sie legt dein Konto an. Danach kannst du dich hier anmelden und über „Passwort vergessen?“ ein eigenes Passwort festlegen.';
+
 export function authErrorText(e: unknown): string {
   const code = (e as { code?: string })?.code ?? '';
   const map: Record<string, string> = {
@@ -73,6 +76,8 @@ export function authErrorText(e: unknown): string {
     'auth/network-request-failed': 'Keine Verbindung. Bitte prüfe deine Internetverbindung.',
     'auth/requires-recent-login': 'Bitte melde dich aus Sicherheitsgründen erneut an.',
     'auth/missing-password': 'Bitte gib dein Passwort ein.',
+    // Registrierung in Firebase abgeschaltet (Authentication → Settings → Nutzeraktionen): nur auf Einladung
+    'auth/admin-restricted-operation': INVITE_ONLY_TEXT,
   };
   return map[code] ?? 'Das hat leider nicht geklappt. Bitte versuche es erneut.';
 }
