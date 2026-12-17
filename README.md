@@ -1,8 +1,14 @@
 # Prepmeup
 
+> **Less planning. More living.** · Deine Ernährung. Deine Familie. Dein Leben.
+
 Prepmeup ist eine App für Meal Prep, Rezepte und Wochenplanung für iPhone, iPad und Android (eine Codebasis: Expo SDK 58, React Native, TypeScript). Die Ernährungslogik folgt verbindlich dem Dokument „Prepmeup – Ernährungsbriefing“ und den Erweiterungsbriefings (Teil 1 und 2): sichere Konten mit Synchronisierung zwischen Handy und iPad, Onboarding in Schritten, zwei Design-Modi, Prepmeup Family, Smart Recipe Adaptation, Events, Brotdosen, Sport, zentraler Kalender und Prep-Assistent.
 
 Die App enthält **keine Demo- oder Beispielrezepte**. Rezepte entstehen durch Anlegen, Import oder den Rezept-Generator (gespeichert wird erst nach Bestätigung).
+
+| Willkommen | Ziele (Mehrfachauswahl) | Maßeinheiten |
+| --- | --- | --- |
+| ![Willkommen](docs/screenshots/00-willkommen.png) | ![Ziele](docs/screenshots/01b-ziele-hauptziel.png) | ![Einheiten](docs/screenshots/04b-einheiten.png) |
 
 | Onboarding | Bedarf (transparent) | Heute | Harbor Blue Edition |
 | --- | --- | --- | --- |
@@ -138,6 +144,16 @@ Alle Regeln gelten systemübergreifend und an denselben Stellen im Code. Betroff
   - Fehlende Werte oder Dichten werden benannt, nie erfunden.
 - **Datenstand:** Ältere gespeicherte Daten werden beim Update migriert. Unveränderte Basisrezepte werden durch regelkonforme Fassungen ersetzt, eigene Rezepte bleiben unverändert.
 
+## Profil: Alter, Ziele, Maßeinheiten
+
+- **Alter automatisch:** Im Profil und in Kinderprofilen wird nur das Geburtsdatum eingegeben. Das Alter steht direkt daneben, ändert sich sofort mit dem Datum und wird beim App-Start, beim Zurückkehren in die App und beim Datumswechsel aktualisiert (Geburtstage). Bedarfsberechnung und Altersgruppen der Kinder nutzen immer das aktuelle Alter (`src/domain/person.ts`, `src/store/ages.ts`).
+- **Ziele mit Mehrfachauswahl** in zwei Kategorien (`src/domain/goals.ts`):
+  - *Persönlich:* Muskelaufbau, Gewichtserhalt, Gewichtsreduktion, Gewichtszunahme, gesund & ausgewogen, sportliche Leistung.
+  - *Organisatorisch:* Familienorganisation, Meal Prep, Zeit sparen, weniger Verschwendung, Einkauf effizient, Schul- & Kita-Verpflegung, Ernährung & Sport koordinieren.
+  - Alltagsziele widersprechen nie den Körperzielen. Bei Widerspruch (z. B. abnehmen + zunehmen, abnehmen + Muskelaufbau) fragt die App nach dem Hauptziel. Muskelaufbau + Gewichtserhalt ergibt „Muskelaufbau bei Gewichtserhalt“ (1,8–2,2 g/kg, kein Überschuss).
+  - Die Ziele werden im Profil gespeichert, synchronisiert und wirken auf Bedarf, Wochenvorschlag und Familienplanung (z. B. schnelle Rezepte bei „Zeit sparen“, Vorkochen bei „Meal Prep“, Vorrat zuerst bei „weniger Verschwendung“).
+- **Maßeinheiten:** g, kg, ml, l, Stück, EL, TL, Prise, Messerspitze, Tropfen, Schuss, Päckchen, Packung, Becher, Dose, Glas, Handvoll, Bund, Zweig, Blatt, Scheibe, Zehe. Mengen als ganze Zahl, Dezimalzahl oder Bruch („½“, „1/2“, „1 1/2“). Für Gebinde und Küchenmaße kann je Zutat „1 Päckchen = … g/ml“ hinterlegt werden. Gängige Größen sind nur lebensmittelbezogen hinterlegt (z. B. Päckchen Backpulver 15 g, Dose Kichererbsen 240 g), nie pauschal. Ohne Umrechnung bleibt der Nährwert offen und das Rezept wird als geschätzt bzw. vorläufig markiert. Import, Portionsanpassung, Einkaufsliste (inkl. Zusammenführung mit Grammangaben) und Vorrat kennen alle Einheiten.
+
 ## Konto, Synchronisierung & Familie (Firebase)
 
 Konten, die Synchronisierung zwischen Geräten und Prepmeup Family laufen über **Firebase Authentication** (E-Mail + Passwort, E-Mail-Bestätigung, Passwort zurücksetzen) und **Cloud Firestore** (Echtzeit-Sync, offlinefähig). Ohne Firebase-Konfiguration startet die App im **lokalen Modus**: alles funktioniert auf einem Gerät, aber ohne Konto, Sync und Familienmitglieder mit eigenem Login.
@@ -171,9 +187,9 @@ Konten, die Synchronisierung zwischen Geräten und Prepmeup Family laufen über 
 
 | Befehl | Prüft |
 | --- | --- |
-| `npm test` | Fachlogik: Bedarf (inkl. Muskelaufbau 1,6–2,2 g/kg), Gewichts- und Zieländerung, Unverträglichkeitsfilter, Rollen, Kinder, Portionen, Familienplan, Einkauf, Events, Brotdosen, Sport, Rezeptentfernung, Design-Modi |
+| `npm test` | Fachlogik: Altersberechnung, Ziele (Mehrfachauswahl, Hauptziel, Planung), Maßeinheiten (Brüche, Nährwerte, Import, Einkauf), Bedarf (inkl. Muskelaufbau 1,6–2,2 g/kg), Gewichts- und Zieländerung, Unverträglichkeitsfilter, Rollen, Kinder, Portionen, Familienplan, Einkauf, Events, Brotdosen, Sport, Rezeptentfernung, Design-Modi |
 | `npm run test:emulator` | Mit Firebase-Emulator (Java nötig): Registrierung, Bestätigung, Login, Passwort-Reset, Persistenz und Sync Handy ↔ iPad, Einladungen, Rollen, Freigaben, Einkaufs-Sync, Austritt, Konto löschen, Zugriffsschutz |
-| `npx expo export --platform web && node e2e/flow.e2e.js` | End-to-End im Browser (Playwright): Onboarding, Generator, Woche, Import, Einkauf, Design-Wechsel, Neustart, Familie, iPad-Layout |
+| `npx expo export --platform web && node e2e/flow.e2e.js` | End-to-End im Browser (Playwright): Willkommen mit Claim, Geburtsdatum → Alter, Ziele mit Hauptziel, neue Einheiten, Onboarding, Generator, Woche, Import, Einkauf, Design-Wechsel, Neustart, Familie, iPad-Layout |
 
 Hinweis: Die Referenzwerte für Kinder (Energie, Protein, Portionsgrößen nach Altersgruppen) sind Orientierungswerte und sollten fachlich (Kinderärztin/-arzt bzw. Ernährungsfachkraft) validiert werden. Für Kinder gibt es bewusst keine Erwachsenenformeln, kein Kaloriendefizit und keine Diäten.
 

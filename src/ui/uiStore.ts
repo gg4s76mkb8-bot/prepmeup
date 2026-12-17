@@ -14,6 +14,7 @@ export type Route =
   | { name: 'sport' }
   | { name: 'prep' }
   | { name: 'privacy' }
+  | { name: 'about' }
   | { name: 'family' };
 
 export type SheetState =

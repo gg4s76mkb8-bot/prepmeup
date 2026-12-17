@@ -40,7 +40,7 @@ export const scale = (a: Nutr, k: number): Nutr => ({
   fruit: a.fruit * k,
 });
 
-export type MissingReason = 'Menge fehlt' | 'Nährwert fehlt' | 'Gewicht pro Stück fehlt' | 'Dichte fehlt';
+export type MissingReason = 'Menge fehlt' | 'Nährwert fehlt' | 'Gewicht pro Stück fehlt' | 'Dichte fehlt' | 'Gewicht je Einheit fehlt';
 
 export interface IngredientNutr {
   nutr: Nutr;
@@ -67,9 +67,9 @@ export function ingredientNutrition(ing: Ingredient): IngredientNutr {
   const micro = food?.micro ?? [];
   const all: NutrKey[] = [...NUTR_KEYS];
   if (ing.amount === undefined) return { nutr: ZERO, missing: 'Menge fehlt', unknown: all, estimated: false, corrected, micro };
-  const g = gramsOf(ing.amount, ing.unit, food);
+  const g = gramsOf(ing.amount, ing.unit, food, ing.unitSize);
   if (g.grams === undefined) {
-    const missing: MissingReason = !food ? 'Nährwert fehlt' : g.noDensity ? 'Dichte fehlt' : 'Gewicht pro Stück fehlt';
+    const missing: MissingReason = !food ? 'Nährwert fehlt' : g.noDensity ? 'Dichte fehlt' : g.unknownUnit ? 'Gewicht je Einheit fehlt' : 'Gewicht pro Stück fehlt';
     return { nutr: ZERO, missing, unknown: all, estimated: g.estimated, corrected, micro };
   }
   if (protein100 === undefined)

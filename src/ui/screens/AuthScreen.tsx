@@ -10,6 +10,7 @@ import { CONSENT_VERSION, useStore } from '../../store/store';
 import { Button, Card, Field, Notice } from '../components';
 import { C, F, FONT, R, S } from '../theme';
 import { Logo } from '../Logo';
+import { Claim } from '../brand';
 import { PrivacyText } from './PrivacyScreen';
 
 type Mode = 'login' | 'register' | 'reset';
@@ -29,9 +30,9 @@ function Frame({ children }: { children: React.ReactNode }) {
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: C.navy }}>
       <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: S.lg, paddingTop: insets.top + S.xl, paddingBottom: insets.bottom + S.xl }} keyboardShouldPersistTaps="handled">
         <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: S.lg }}>
-          <View style={{ alignItems: 'center', gap: 6 }}>
+          <View style={{ alignItems: 'center', gap: S.md }}>
             <Logo size={30} />
-            <Text style={[F.small, { color: '#C9D4E0' }]}>Meal Prep · Protein · Balance</Text>
+            <Claim variant="inline" onDark />
           </View>
           {children}
         </View>

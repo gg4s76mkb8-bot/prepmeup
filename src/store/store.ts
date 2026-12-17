@@ -1,3 +1,5 @@
+import { bodyGoalsOf, lifeGoalsOf, withGoals } from '../domain/goals';
+import { currentAge } from '../domain/person';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
@@ -286,7 +288,13 @@ export const useStore = create<AppState>()(
             profile: { ...s.profile, dietFilters: s.profile.dietFilters.filter((x) => x !== t) },
           })),
 
-        setProfile: (p) => set((s) => ({ profile: { ...s.profile, ...p } })),
+        setProfile: (p) =>
+          set((s) => {
+            const next = { ...s.profile, ...p };
+            // Geburtsdatum geändert → Alter sofort neu berechnen
+            if ('birthDate' in p || 'age' in p) next.age = currentAge(next);
+            return { profile: next };
+          }),
         setRules: (r) => set((s) => ({ profile: { ...s.profile, rules: { ...s.profile.rules, ...r } } })),
         setTolerance: (key, t) =>
           set((s) => {
@@ -432,9 +440,13 @@ export const useStore = create<AppState>()(
     },
     {
       name: 'prepmeup-v1',
-      version: 3,
+      version: 4,
       migrate: (persisted, version) => {
         const st = (persisted ?? {}) as Partial<AppState>;
+        if (version < 4 && st.profile) {
+          // Ziele mit Mehrfachauswahl: bisheriges Einzelziel übernehmen, Alter aus dem Geburtsdatum
+          st.profile = { ...st.profile, ...withGoals(bodyGoalsOf(st.profile), lifeGoalsOf(st.profile)), age: currentAge(st.profile) };
+        }
         if (version < 2 && st.profile) st.profile = migrateProfile(st.profile);
         if (version < 3) {
           // Erweiterung 2026-12: Alle bisherigen Rezepte (inkl. Beispiel-, Demo- und Testrezepte) werden entfernt;

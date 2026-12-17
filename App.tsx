@@ -14,6 +14,7 @@ import { AppShell } from './src/ui/AppShell';
 import { applyTheme, BRAND } from './src/ui/theme';
 import { useStore } from './src/store/store';
 import { initSession } from './src/sync/session';
+import { startAgeRefresh } from './src/store/ages';
 
 export default function App() {
   const [loaded, error] = useFonts({
@@ -27,6 +28,7 @@ export default function App() {
   const theme = useStore((s) => s.profile.theme ?? 'candy');
   applyTheme(theme);
   useEffect(() => initSession(), []);
+  useEffect(() => startAgeRefresh(), []);
   // Bei einem Ladefehler mit Systemschrift weiterarbeiten
   if (!loaded && !error) return <View style={{ flex: 1, backgroundColor: BRAND.harborNavy }} />;
   return (

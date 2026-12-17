@@ -8,8 +8,8 @@ import { RecipeDraft } from '../../domain/instagram';
 import { recipeNutrition } from '../../domain/nutrition';
 import { GLUTEN_NOTE, STATUS_LABEL, allergenText, checkIngredient, checkRecipe, glutenOf, rulesOf } from '../../domain/rules';
 import { CATEGORIES } from '../../domain/catalog';
-import { Ingredient, Recipe, SLOTS, SLOT_LABEL, Slot, UNITS, Unit } from '../../domain/types';
-import { fmtNum } from '../../domain/units';
+import { Ingredient, Recipe, SLOTS, SLOT_LABEL, Slot, Unit } from '../../domain/types';
+import { LOOSE_UNITS, fmtFraction, fmtNum, fractionUnit, parseAmount, unitConversion, unitLabel } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { Button, Chip, Field, IconButton, Notice, Row, Sheet, Stepper, Tag } from '../components';
 import { C, F, R, S, FONT } from '../theme';
@@ -26,15 +26,16 @@ interface EditIng {
   kcal: string;
   issues: string[];
   gfConfirmed?: boolean;
+  /** optionale Größe je Einheit: „1 Päckchen = 15 g“ */
+  sizeAmount: string;
+  sizeUnit: 'g' | 'ml';
 }
 
-const toNum = (s: string): number | undefined => {
-  const t = s.trim().replace(',', '.');
-  if (!t) return undefined;
-  const n = Number(t);
-  return Number.isFinite(n) && n >= 0 ? n : undefined;
-};
+/** Ganze Zahlen, Dezimalzahlen und Brüche („½“, „1/2“, „1 1/2“) */
+const toNum = (s: string): number | undefined => parseAmount(s);
 const numStr = (n?: number) => (n === undefined ? '' : String(Math.round(n * 100) / 100).replace('.', ','));
+/** Mengen in Küchenmaßen als Bruch vorbelegen (0,5 Päckchen → ½) */
+const amountStr = (n: number | undefined, unit: Unit) => (n === undefined ? '' : fractionUnit(unit) ? fmtFraction(n) : numStr(n));
 
 async function persistPhoto(uri: string): Promise<string> {
   if (Platform.OS === 'web') return uri;
@@ -72,8 +73,10 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
     (draft?.ingredients ?? existing?.ingredients ?? []).map((i: Ingredient & { issues?: string[] }) => ({
       id: i.id,
       name: i.name,
-      amount: numStr(i.amount),
+      amount: amountStr(i.amount, i.unit),
       unit: i.unit,
+      sizeAmount: numStr(i.unitSize?.amount),
+      sizeUnit: i.unitSize?.unit ?? 'g',
       foodId: i.foodId,
       manualFood: !!existing,
       protein: numStr(i.proteinPer100),
@@ -105,6 +108,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
         name: i.name.trim(),
         amount: toNum(i.amount),
         unit: i.unit,
+        unitSize: LOOSE_UNITS.includes(i.unit) && toNum(i.sizeAmount) ? { amount: toNum(i.sizeAmount)!, unit: i.sizeUnit } : undefined,
         foodId: i.foodId,
         proteinPer100: toNum(i.protein),
         kcalPer100: toNum(i.kcal),
@@ -252,7 +256,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
                   onChangeText={(v) => update(i.id, { amount: v })}
                   placeholder="Menge"
                   placeholderTextColor={flagged ? C.warnInk : C.placeholder}
-                  keyboardType="decimal-pad"
+                  keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
                   accessibilityLabel={`Menge für ${i.name || 'Zutat'}`}
                   style={[inputSm, { width: 78 }, toNum(i.amount) === undefined && { backgroundColor: C.warnBg }]}
                 />
@@ -260,9 +264,10 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
                   accessibilityRole="button"
                   accessibilityLabel={`Einheit ${i.unit} ändern`}
                   onPress={() => setOpen(open === i.id + ':unit' ? null : i.id + ':unit')}
-                  style={[inputSm, { width: 72, justifyContent: 'center', alignItems: 'center', flexDirection: 'row', gap: 2 }]}
+                  testID={`ing-unit-${idx}`}
+                  style={[inputSm, { minWidth: 72, justifyContent: 'center', alignItems: 'center', flexDirection: 'row', gap: 2 }]}
                 >
-                  <Text style={[F.body, { fontFamily: FONT[700] }]}>{i.unit}</Text>
+                  <Text style={[F.body, { fontFamily: FONT[700] }]}>{unitLabel(i.unit, toNum(i.amount))}</Text>
                   <Ionicons name="chevron-down" size={14} color={C.navy} />
                 </Pressable>
                 <TextInput
@@ -278,12 +283,50 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
                 <IconButton icon="close" label={`${i.name || 'Zutat'} entfernen`} onPress={() => setIngs(ings.filter((x) => x.id !== i.id))} />
               </Row>
               {open === i.id + ':unit' && (
-                <Row gap={6}>
-                  {UNITS.map((u) => (
-                    <Chip key={u} label={u} selected={i.unit === u} onPress={() => { update(i.id, { unit: u }); setOpen(null); }} />
+                <View style={{ gap: 6 }} testID={`unit-menu-${idx}`}>
+                  {UNIT_GROUPS.map((g) => (
+                    <View key={g.label} style={{ gap: 4 }}>
+                      <Text style={F.tiny}>{g.label}</Text>
+                      <Row gap={6}>
+                        {g.units.map((u) => (
+                          <Chip key={u} testID={`unit-${idx}-${u}`} label={u} selected={i.unit === u} onPress={() => { update(i.id, { unit: u }); setOpen(null); }} />
+                        ))}
+                      </Row>
+                    </View>
                   ))}
-                </Row>
+                </View>
               )}
+              {LOOSE_UNITS.includes(i.unit) && (() => {
+                const known = unitConversion(i.unit, food);
+                const own = toNum(i.sizeAmount);
+                return (
+                  <View style={{ gap: 4 }} testID={`unit-size-${idx}`}>
+                    <Row gap={6}>
+                      <Text style={F.small}>1 {i.unit} =</Text>
+                      <TextInput
+                        testID={`unit-size-amount-${idx}`}
+                        value={i.sizeAmount}
+                        onChangeText={(v) => update(i.id, { sizeAmount: v })}
+                        placeholder={known ? fmtNum(known.value, 1) : 'optional'}
+                        placeholderTextColor={C.placeholder}
+                        keyboardType="decimal-pad"
+                        accessibilityLabel={`Gewicht oder Volumen je ${i.unit}`}
+                        style={[inputSm, { width: 90 }]}
+                      />
+                      {(['g', 'ml'] as const).map((u) => (
+                        <Chip key={u} label={u} selected={i.sizeUnit === u} onPress={() => update(i.id, { sizeUnit: u })} />
+                      ))}
+                    </Row>
+                    <Text style={F.tiny}>
+                      {own
+                        ? 'Eigene Angabe – Nährwerte und Einkauf rechnen damit.'
+                        : known
+                          ? `Üblich: 1 ${i.unit} ≈ ${fmtNum(known.value, 1)} ${known.base}${known.estimated ? ' (Richtwert, Nährwerte geschätzt)' : ''}. Für eigene Packungsgrößen hier eintragen.`
+                          : `Keine Standardgröße für „${i.unit}“ hinterlegt – trage g oder ml ein, sonst bleiben die Nährwerte dieser Zutat offen bzw. geschätzt.`}
+                    </Text>
+                  </View>
+                );
+              })()}
               <Text style={[F.tiny, { color: food ? C.muted : C.warnInk }]}>
                 {food ? `Nährwerte: ${food.name} · ${fmtNum(toNum(i.protein) ?? food.protein, 1)} g Protein/100 g${toNum(i.protein) !== undefined ? ' (korrigiert)' : ''}` : toNum(i.protein) !== undefined ? `Eigene Werte: ${i.protein} g Protein/100 g` : 'Keine Nährwerte zugeordnet'}
                 {i.issues.length ? ` · ${i.issues.join(' · ')}` : ''}
@@ -320,7 +363,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
             </View>
           );
         })}
-        <Button testID="add-ingredient" icon="add" label="Zutat hinzufügen" kind="soft" onPress={() => setIngs([...ings, { id: uid('i'), name: '', amount: '', unit: 'g', manualFood: false, protein: '', kcal: '', issues: [] }])} />
+        <Button testID="add-ingredient" icon="add" label="Zutat hinzufügen" kind="soft" onPress={() => setIngs([...ings, { id: uid('i'), name: '', amount: '', unit: 'g', manualFood: false, protein: '', kcal: '', issues: [], sizeAmount: '', sizeUnit: 'g' }])} />
       </View>
 
       <View style={{ gap: S.sm }}>
@@ -401,6 +444,13 @@ function FoodAssign({ ing, onChange }: { ing: EditIng; onChange: (p: Partial<Edi
     </View>
   );
 }
+
+const UNIT_GROUPS: { label: string; units: Unit[] }[] = [
+  { label: 'Gewicht & Volumen', units: ['g', 'kg', 'ml', 'l', 'Stück'] },
+  { label: 'Löffel & kleine Mengen', units: ['EL', 'TL', 'Prise', 'Messerspitze', 'Tropfen', 'Schuss'] },
+  { label: 'Packungen & Gebinde', units: ['Päckchen', 'Packung', 'Becher', 'Dose', 'Glas'] },
+  { label: 'Küchenmaße', units: ['Handvoll', 'Bund', 'Zweig', 'Blatt', 'Scheibe', 'Zehe'] },
+];
 
 const inputSm = {
   minHeight: 44,

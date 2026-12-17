@@ -9,6 +9,7 @@ import { fridgeDays } from './mealprep';
 import { rng, uid } from './dates';
 import { toBase, fmtNum } from './units';
 import { PackSize, PantryItem, PlanEntry, PrepBatch, Profile, Recipe, SLOTS, Slot, WeekPlan } from './types';
+import { planningWeights } from './goals';
 
 const MEAT_FISH = new Set(['haehnchen', 'pute', 'rind', 'rinderhack', 'lachs', 'thunfisch', 'raeucherlachs', 'garnelen', 'schwein', 'speck', 'salami']);
 const ANIMAL = new Set([...MEAT_FISH, 'skyr', 'magerquark', 'huettenkaese', 'joghurt', 'milch', 'feta', 'mozzarella', 'parmesan', 'ei']);
@@ -327,9 +328,19 @@ export function generateWeek(input: GenerateInput): WeekPlan {
   // Verbindliche Regeln: nur eindeutig freigegebene Rezepte – keine stille Lockerung
   const pool = input.recipes.filter((r) => plannable(r) && passesFilters(r, profile.dietFilters) && autoPlannable(r, rules));
   const month = Number(weekStart.slice(5, 7));
+  // Ziele (Mehrfachauswahl) als weiche Gewichtung – verbindliche Regeln bleiben unberührt
+  const W = planningWeights(profile);
   const prefBonus = new Map(
     pool.map((r) => {
       let b = 0;
+      if (W.quick && r.minutes !== undefined) b += r.minutes <= 20 ? 0.6 : r.minutes <= 30 ? 0.3 : r.minutes > 45 ? -0.5 : 0;
+      if (W.prep && (r.tags.includes('Meal Prep') || r.occasion?.freezable)) b += 0.5;
+      if (W.protein || W.carbs || W.balance) {
+        const n = recipeNutrition(r).perServing;
+        if (W.protein && n.kcal > 0) b += Math.min(0.5, ((n.protein * 4) / n.kcal) * 1.5);
+        if (W.carbs && n.carbs >= 40) b += 0.3;
+        if (W.balance) b += Math.min(0.5, n.fiber / 20) + Math.min(0.3, n.veg / 400);
+      }
       const foods = r.ingredients.map((i) => FOOD_BY_ID[i.foodId ?? '']).filter(Boolean) as Food[];
       if (rules.preferPlantDairy) {
         if (foods.some((f) => f.dairy === 'plant')) b += 0.35;
@@ -420,7 +431,7 @@ export function generateWeek(input: GenerateInput): WeekPlan {
     }
     let sc = best.score;
     // Abwechslung
-    sc -= (used.get(r.id) ?? 0) * 1.1;
+    sc -= (used.get(r.id) ?? 0) * (1.1 + W.balance * 0.4);
     if (batches.some((b) => b.recipeId === r.id)) sc -= 2.5;
     for (const d of days) {
       if (entries.some((e) => e.recipeId === r.id && e.day === d)) sc -= 3;
@@ -430,9 +441,11 @@ export function generateWeek(input: GenerateInput): WeekPlan {
     const keys = [...new Set(r.ingredients.filter((i) => FOOD_BY_ID[i.foodId ?? '']?.kind !== 'spice').map(foodKeyOf))];
     if (keys.length) {
       const shared = keys.filter((k) => inUse.has(k) || pantryKeys.has(k)).length / keys.length;
-      sc += shared * 1.2;
-      sc += Math.min(2, keys.filter((k) => openKeys.has(k)).length) * 0.6;
-      sc += Math.min(2, keys.filter((k) => (rest.get(k) ?? 0) > 0.15).length) * 0.4;
+      // Einkauf effizient: gemeinsame Zutaten stärker belohnen · weniger Verschwendung: Vorrat/Reste zuerst
+      sc += shared * (1.2 + W.shopping * 1.0);
+      sc += Math.min(2, keys.filter((k) => openKeys.has(k)).length) * 0.6 * (1 + W.waste);
+      sc += Math.min(2, keys.filter((k) => (rest.get(k) ?? 0) > 0.15).length) * 0.4 * (1 + W.waste);
+      if (W.waste) sc += (keys.filter((k) => pantryKeys.has(k)).length / keys.length) * 0.8;
     }
     if (r.favorite) sc += 0.3;
     sc += prefBonus.get(r.id) ?? 0;
@@ -453,7 +466,9 @@ export function generateWeek(input: GenerateInput): WeekPlan {
   // 1) Meal-Prep-Chargen fürs Mittagessen
   for (const block of LUNCH_BLOCKS) {
     if (block.days.some((d) => occupied(d, 'lunch'))) continue;
-    const choice = pick('lunch', block.days[0], (r) => r.tags.includes('Meal Prep') && r.servings >= 2, block.days);
+    // Ziel „Meal Prep“: auch einfrierbare bzw. größere Rezepte als Charge vorkochen
+    const prepOk = (r: Recipe) => (r.tags.includes('Meal Prep') || (W.prep > 0 && (r.occasion?.freezable || r.servings >= 4))) && r.servings >= 2;
+    const choice = pick('lunch', block.days[0], prepOk, block.days);
     if (!choice) continue;
     const batch: PrepBatch = { id: uid('b'), recipeId: choice.r.id, cookDay: block.cookDay, totalServings: 0 };
     for (const d of block.days) {

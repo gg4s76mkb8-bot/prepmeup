@@ -20,7 +20,7 @@ import { C, F, R, S, FONT } from '../theme';
 import { shareText, useUi } from '../uiStore';
 import { FoodDot } from '../FoodDot';
 
-const PANTRY_UNITS: Unit[] = ['g', 'kg', 'ml', 'l', 'Stück'];
+const PANTRY_UNITS: Unit[] = ['g', 'kg', 'ml', 'l', 'Stück', 'Päckchen', 'Packung', 'Dose', 'Glas', 'Becher'];
 const toNum = (s: string) => {
   const n = Number(s.trim().replace(',', '.'));
   return s.trim() && Number.isFinite(n) && n >= 0 ? n : undefined;

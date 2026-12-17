@@ -114,6 +114,11 @@ export interface Food {
   minAge?: number;
   /** grober Preis je kg/l in Euro – nur für Budgetschätzungen */
   price?: number;
+  /**
+   * Übliche Größe je Küchen- bzw. Gebindeeinheit in Gramm (z. B. Päckchen Backpulver 15 g).
+   * Nur für Lebensmittel mit gängiger Größe – nie pauschal für alle Päckchen oder Packungen.
+   */
+  unitG?: Partial<Record<import('./types').Unit, number>>;
   /** roh oder gegart – auf diesen Zustand beziehen sich die Werte */
   state?: 'roh' | 'gegart' | 'verzehrfertig';
 }
@@ -245,6 +250,9 @@ export const FOODS: Food[] = [
   f('reisprotein', 'Reisprotein', NS, 'protein', [80, 390, 4, 6, 3], '#EDE6D6', { density: 0.4, aliases: ['reisproteinpulver', 'rice protein'], gluten: 'check', histamine: 'check', histamineNote: 'nur nach individueller Verträglichkeit und Zutatenprüfung', state: 'verzehrfertig' }),
   f('kakao', 'Kakaopulver (ungesüßt)', NS, 'other', [20, 350, 21, 11, 33], '#5C3A2A', { density: 0.4, aliases: ['kakao', 'backkakao', 'schokolade', 'zartbitterschokolade'], histamine: 'check', histamineNote: CANDIDATE, micro: ['magnesium', 'iron'] }),
   f('backpulver', 'Backpulver', NS, 'spice', [0, 100, 0, 25, 0], '#F4F4F0', { aliases: ['weinsteinbackpulver', 'natron'], gluten: 'check' }),
+  f('vanillezucker', 'Vanillezucker', NS, 'other', [0, 400, 0, 100, 0], '#F7F1E1', { aliases: ['vanillinzucker', 'bourbon vanillezucker', 'bourbon-vanillezucker'], addedSugar: true }),
+  f('vanilleextrakt', 'Vanilleextrakt', NS, 'spice', [0, 290, 0, 13, 0], '#6B4A2B', { density: 0.88, aliases: ['vanilleextrakt', 'vanille extrakt', 'vanillepaste', 'vanilleschote', 'vanille'], histamine: 'check', histamineNote: 'Extrakt enthält meist Alkohol – individuell prüfen' }),
+  f('backaroma', 'Backaroma', NS, 'spice', [0, 0, 0, 0, 0], '#E9D8B4', { density: 1, generic: true, aliases: ['aroma', 'backaroma', 'bittermandelaroma', 'rumaroma', 'zitronenaroma', 'butter vanille aroma'], histamine: 'check', histamineNote: 'Zusatzstoffe – Zutatenliste prüfen' }),
   // Öle, Saucen, Gewürze
   f('olivenoel', 'Olivenöl', OS, 'fat', [0, 880, 100, 0, 0], '#B9A23A', { generic: true, density: 0.92, aliases: ['olivenöl', 'öl', 'rapsöl', 'kokosöl', 'olive oil', 'leinöl'], micro: ['omega3'] }),
   f('tamari', 'Tamari / Sojasauce', OS, 'other', [10, 70, 0, 6, 0], '#4A2C1E', { density: 1.1, aliases: ['tamari', 'sojasauce', 'sojasoße', 'soy sauce', 'fischsauce', 'miso'], gluten: 'check', histamine: 'avoid', histamineNote: 'fermentiert', allergens: ['soy'] }),
@@ -320,6 +328,51 @@ for (const x of FOODS) {
   if (x.id === 'nuesse' || x.id === 'mandeln') x.childNote = x.childNote ?? 'ganze Nüsse erst ab 4 Jahren – sonst gemahlen oder als Mus';
   if (['milch', 'joghurt', 'ei', 'kabeljau', 'lachs', 'gouda', 'parmesan', 'huettenkaese', 'skyr', 'magerquark'].includes(x.id) && !x.micro?.includes('iodine'))
     x.micro = [...(x.micro ?? []), 'iodine'];
+}
+/**
+ * Gängige Größen je Einheit (Gramm). Gebinde (Päckchen, Dose, Becher) nur, wenn die Größe im Handel
+ * weitgehend einheitlich ist; Küchenmaße (Handvoll, Scheibe, Zweig) sind Richtwerte und gelten als geschätzt.
+ */
+const UNIT_G: Record<string, Partial<Record<import('./types').Unit, number>>> = {
+  backpulver: { Päckchen: 15 },
+  vanillezucker: { Päckchen: 8 },
+  tomatendose: { Dose: 400 },
+  kichererbsen: { Dose: 240 },
+  kidneybohnen: { Dose: 240 },
+  mais: { Dose: 140 },
+  kokosmilch: { Dose: 400 },
+  sahne: { Becher: 200 },
+  heidelbeeren: { Handvoll: 40 },
+  beeren: { Handvoll: 40 },
+  erdbeeren: { Handvoll: 60 },
+  weintrauben: { Handvoll: 60 },
+  kirschtomate: { Handvoll: 60 },
+  spinat: { Handvoll: 25, Blatt: 2 },
+  salat: { Handvoll: 25, Blatt: 10 },
+  nuesse: { Handvoll: 25 },
+  mandeln: { Handvoll: 25 },
+  cashew: { Handvoll: 25 },
+  erdnuesse: { Handvoll: 25 },
+  kuerbiskerne: { Handvoll: 20 },
+  sonnenblumenkerne: { Handvoll: 20 },
+  edamame: { Handvoll: 40 },
+  brot: { Scheibe: 50 },
+  vollkornbrot: { Scheibe: 50 },
+  brot_gf: { Scheibe: 40 },
+  gouda: { Scheibe: 20 },
+  putenaufschnitt: { Scheibe: 15 },
+  raeucherlachs: { Scheibe: 15 },
+  mozzarella: { Scheibe: 25 },
+  tomate: { Scheibe: 15 },
+  gurke: { Scheibe: 8 },
+  zitrone: { Scheibe: 10 },
+  petersilie: { Bund: 30, Zweig: 1, Blatt: 0.3, Handvoll: 10 },
+  radieschen: { Bund: 150 },
+  knoblauch: { Zehe: 4 },
+};
+for (const [id, units] of Object.entries(UNIT_G)) {
+  const x = FOODS.find((y) => y.id === id);
+  if (x) x.unitG = { ...x.unitG, ...units };
 }
 export const FOOD_BY_ID: Record<string, Food> = Object.fromEntries(FOODS.map((x) => [x.id, x]));
 

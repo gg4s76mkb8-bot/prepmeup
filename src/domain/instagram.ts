@@ -1,6 +1,7 @@
 import { matchFood } from './foods';
 import { uid } from './dates';
 import { Ingredient, Recipe, Slot, UNITS, Unit } from './types';
+import { parseAmount } from './units';
 
 const IG_RE = /https?:\/\/(?:www\.)?(?:instagram\.com|instagr\.am)\/(?:[A-Za-z0-9_.]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)[^\s]*/i;
 
@@ -46,30 +47,34 @@ const UNIT_WORDS: [RegExp, Unit][] = [
   [/^(el|essl(ö|oe)ffel|tbsp|tablespoons?)$/i, 'EL'],
   [/^(tl|teel(ö|oe)ffel|tsp|teaspoons?)$/i, 'TL'],
   [/^(prise|prisen|pinch)$/i, 'Prise'],
-  [/^(bund)$/i, 'Bund'],
-  [/^(zehen?)$/i, 'Zehe'],
+  [/^(msp|messerspitzen?)$/i, 'Messerspitze'],
+  [/^(tropfen|drops?)$/i, 'Tropfen'],
+  [/^(schuss|spritzer|splash)$/i, 'Schuss'],
+  [/^(p(ä|ae)ckchen|pck|pk|pkt|tütchen|beutel)$/i, 'Päckchen'],
+  [/^(packung|packungen|pack|packs?|pckg|pkg)$/i, 'Packung'],
+  [/^(becher)$/i, 'Becher'],
+  [/^(dose|dosen|can|cans)$/i, 'Dose'],
+  [/^(glas|gl(ä|ae)ser|jars?)$/i, 'Glas'],
+  [/^(handvoll|hand|handful)$/i, 'Handvoll'],
+  [/^(bund|bunch)$/i, 'Bund'],
+  [/^(zweige?|zweiglein|sprigs?)$/i, 'Zweig'],
+  [/^(blatt|bl(ä|ae)tter|leaf|leaves)$/i, 'Blatt'],
+  [/^(scheiben?|slices?)$/i, 'Scheibe'],
+  [/^(zehen?|cloves?)$/i, 'Zehe'],
   [/^(stk\.?|stück|st\.?|pcs)$/i, 'Stück'],
-  [/^(dose|dosen|can|cans)$/i, 'Stück'],
   [/^(cups?|tassen?)$/i, 'ml'],
 ];
 const CUP_ML = 240;
 
-const FRACTIONS: Record<string, number> = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
+/** Zahlwörter am Zeilenanfang („eine Prise Salz“, „½ Päckchen“) in Ziffern übersetzen. */
+const WORD_START = /^(eine[nmr]?|ein|zwei|drei|vier|fünf|halbe[nr]?|halb)\s+/i;
+const WORD_VALUE: Record<string, string> = { ein: '1', eine: '1', einen: '1', einem: '1', einer: '1', zwei: '2', drei: '3', vier: '4', fünf: '5', halb: '½', halbe: '½', halben: '½', halber: '½' };
 
 function parseNumber(s: string): number | undefined {
-  s = s.trim();
-  if (FRACTIONS[s] !== undefined) return FRACTIONS[s];
-  const mixed = s.match(/^(\d+)\s*([½¼¾⅓⅔])$/);
-  if (mixed) return Number(mixed[1]) + FRACTIONS[mixed[2]];
-  const frac = s.match(/^(\d+)\s*\/\s*(\d+)$/);
-  if (frac) return Number(frac[1]) / Number(frac[2]);
-  const range = s.match(/^(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)$/);
-  if (range) return undefined; // Spanne → unklar, nicht raten
-  const n = Number(s.replace(',', '.'));
-  return Number.isFinite(n) ? n : undefined;
+  return parseAmount(s);
 }
 
-const NUM = String.raw`(\d+\s*[½¼¾⅓⅔]|\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?\s*[-–]\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?|[½¼¾⅓⅔])`;
+const NUM = String.raw`(\d+\s*[½¼¾⅓⅔]|\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?\s*[-–]\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?|[½¼¾⅓⅔])`;
 const LINE_RE = new RegExp(`^${NUM}\\s*([A-Za-zäöüÄÖÜß.]+)?\\.?\\s+(.+)$`);
 const NUM_UNIT_GLUED = new RegExp(`^${NUM}(g|kg|ml|l|el|tl)\\b\\.?\\s*(.+)$`, 'i');
 
@@ -81,7 +86,7 @@ const clean = (s: string) =>
 
 /** Wandelt eine Zutatenzeile in eine Zutat um – ohne Mengen zu erfinden. */
 export function parseIngredientLine(line: string): DraftIngredient {
-  const raw = clean(line);
+  const raw = clean(line).replace(WORD_START, (w, x: string) => `${WORD_VALUE[x.toLowerCase()] ?? x} `);
   const issues: string[] = [];
   let amount: number | undefined;
   let unit: Unit = 'Stück';
@@ -99,7 +104,6 @@ export function parseIngredientLine(line: string): DraftIngredient {
         if (n !== undefined) amount = n * CUP_ML;
         issues.push('Tassen in ml umgerechnet – bitte prüfen');
       } else amount = n;
-      if (/^(dose|dosen|can|cans)$/i.test(unitWord)) issues.push('Menge als Dose angegeben – Gewicht bitte prüfen');
     } else {
       // Zahl ohne Einheit: „2 Eier“
       amount = n;

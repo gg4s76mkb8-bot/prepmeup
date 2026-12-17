@@ -3,7 +3,9 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { computeNeeds } from '../../domain/needs';
-import { ACTIVITY_LEVELS, GOAL_LABEL, PREF_LABEL } from '../../domain/person';
+import { ACTIVITY_LEVELS, PREF_LABEL } from '../../domain/person';
+import { bodyGoalsOf, goalSummary, needsPrimary } from '../../domain/goals';
+import { GoalPicker } from './Onboarding';
 import { fmtNum } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { signOutEverywhere, useSession } from '../../sync/session';
@@ -57,7 +59,7 @@ export function NeedsCard() {
       <SectionTitle title="Dein Bedarf – nachvollziehbar" sub="Alle Werte sind Schätzungen. Du kannst sie unten jederzeit anpassen." />
       <RecalcOffer />
       <Text style={F.small}>
-        {[profile.goal && `Ziel: ${GOAL_LABEL[profile.goal]}`, level && `Aktivität: ${level.label}`, profile.prefs?.length ? `Vorlieben: ${profile.prefs.map((p) => PREF_LABEL[p]).join(', ')}` : '']
+        {[goalSummary(profile) && `Ziele: ${goalSummary(profile)}`, level && `Aktivität: ${level.label}`, profile.prefs?.length ? `Vorlieben: ${profile.prefs.map((p) => PREF_LABEL[p]).join(', ')}` : '']
           .filter(Boolean)
           .join(' · ')}
       </Text>
@@ -88,6 +90,20 @@ export function NeedsCard() {
         </Text>
       ))}
       <Button small kind="soft" icon="create-outline" label="Angaben bearbeiten (Ziel, Aktivität, Unverträglichkeiten …)" testID="profile-edit" onPress={() => ui.open({ type: 'profileEdit' })} />
+    </Card>
+  );
+}
+
+export function GoalsCard() {
+  const profile = useStore((s) => s.profile);
+  const setProfile = useStore((s) => s.setProfile);
+  const body = bodyGoalsOf(profile);
+  const open = needsPrimary(body, profile.primaryGoal);
+  return (
+    <Card testID="goals-card">
+      <SectionTitle title="Deine Ziele" sub="Mehrfachauswahl – wirkt auf Bedarf, Rezeptvorschläge und Wochenplanung." />
+      <GoalPicker p={profile} child={profile.age < 18} onChange={(x) => setProfile(x)} />
+      {open && <Notice tone="warn" text="Bitte wähle ein Hauptziel. Bis dahin rechnet Prepmeup vorläufig nach fester Reihenfolge (Muskelaufbau vor Reduktion vor Zunahme)." />}
     </Card>
   );
 }
@@ -140,6 +156,7 @@ export function LinksCard() {
         <Button kind="soft" icon="calendar-outline" label="Kalender" onPress={() => ui.push({ name: 'calendar' })} />
         <Button kind="soft" icon="barbell-outline" label="Sport" onPress={() => ui.push({ name: 'sport' })} />
         <Button kind="soft" icon="sparkles-outline" label="Events" onPress={() => ui.push({ name: 'events' })} />
+        <Button kind="soft" icon="information-circle-outline" label="Über Prepmeup" testID="open-about" onPress={() => ui.push({ name: 'about' })} />
       </Row>
     </Card>
   );

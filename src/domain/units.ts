@@ -1,5 +1,5 @@
 import { Food } from './foods';
-import { Unit } from './types';
+import { Unit, UnitSize } from './types';
 
 export type Dim = 'mass' | 'volume' | 'count' | 'other';
 
@@ -29,15 +29,108 @@ export function toBase(amount: number, unit: Unit): { dim: Dim; value: number; u
   }
 }
 
+/** Einheiten, die keine feste Größe haben (Gebinde und Küchenmaße) */
+export const LOOSE_UNITS: Unit[] = ['Päckchen', 'Packung', 'Becher', 'Dose', 'Glas', 'Handvoll', 'Schuss', 'Bund', 'Zweig', 'Blatt', 'Scheibe'];
+/** Kleinstmengen mit üblicher Näherung (Nährwerte vernachlässigbar, immer als geschätzt markiert) */
+export const TINY_UNIT_G: Partial<Record<Unit, number>> = { Prise: 0.4, Messerspitze: 0.5, Tropfen: 0.05 };
+/** Ein Schuss entspricht etwa 10 ml – ausdrücklich nur eine Schätzung */
+export const SCHUSS_ML = 10;
+
+const PLURAL: Partial<Record<Unit, string>> = {
+  Prise: 'Prisen',
+  Messerspitze: 'Messerspitzen',
+  Packung: 'Packungen',
+  Dose: 'Dosen',
+  Glas: 'Gläser',
+  Zweig: 'Zweige',
+  Blatt: 'Blätter',
+  Scheibe: 'Scheiben',
+  Zehe: 'Zehen',
+};
+
+/** Einheit grammatikalisch passend: „1 Dose“, „2 Dosen“, „½ Päckchen“. */
+export function unitLabel(unit: Unit | string, amount?: number): string {
+  if (amount !== undefined && amount > 1 + 1e-9 && PLURAL[unit as Unit]) return PLURAL[unit as Unit]!;
+  return unit;
+}
+
+/** Einheiten, bei denen Brüche lesbarer sind als Dezimalzahlen */
+export const fractionUnit = (unit: Unit | string) => !['g', 'kg', 'ml', 'l'].includes(unit);
+
+const FRACTION_CHARS: Record<string, number> = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 0.125 };
+const WORD_NUMBERS: Record<string, number> = { ein: 1, eine: 1, einen: 1, einem: 1, einer: 1, zwei: 2, drei: 3, vier: 4, fünf: 5, halbe: 0.5, halben: 0.5, halb: 0.5 };
+
+/**
+ * Menge aus Text: ganze Zahlen, Dezimalzahlen (Komma oder Punkt) und Brüche
+ * („1/2“, „½“, „1 1/2“, „1½“, „eine“). Spannen wie „2–3“ bleiben bewusst unklar.
+ */
+export function parseAmount(input: string): number | undefined {
+  const s = input.trim().toLowerCase();
+  if (!s) return undefined;
+  if (WORD_NUMBERS[s] !== undefined) return WORD_NUMBERS[s];
+  if (FRACTION_CHARS[s] !== undefined) return FRACTION_CHARS[s];
+  const mixedChar = s.match(/^(\d+)\s*([½¼¾⅓⅔⅛])$/);
+  if (mixedChar) return Number(mixedChar[1]) + FRACTION_CHARS[mixedChar[2]];
+  const mixed = s.match(/^(\d+)\s+(\d+)\s*\/\s*(\d+)$/);
+  if (mixed && Number(mixed[3]) > 0) return Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3]);
+  const frac = s.match(/^(\d+)\s*\/\s*(\d+)$/);
+  if (frac) return Number(frac[2]) > 0 ? Number(frac[1]) / Number(frac[2]) : undefined;
+  if (/^\d+(?:[.,]\d+)?\s*[-–]\s*\d+(?:[.,]\d+)?$/.test(s)) return undefined;
+  if (!/^\d*(?:[.,]\d+)?$|^\d+[.,]?$/.test(s)) return undefined;
+  const n = Number(s.replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+
+const NICE_FRACTIONS: [number, string][] = [
+  [0.125, '⅛'],
+  [0.25, '¼'],
+  [1 / 3, '⅓'],
+  [0.5, '½'],
+  [2 / 3, '⅔'],
+  [0.75, '¾'],
+];
+
+/** Zahl als Bruch, wenn sie einem gängigen Bruch entspricht (1,5 → „1½“, 0,25 → „¼“), sonst deutsch formatiert. */
+export function fmtFraction(n: number): string {
+  const whole = Math.floor(n + 1e-9);
+  const rest = n - whole;
+  if (rest < 0.02) return fmtNum(whole, 0);
+  const hit = NICE_FRACTIONS.find(([v]) => Math.abs(v - rest) < 0.02);
+  if (hit) return whole ? `${whole}${hit[1]}` : hit[1];
+  return fmtNum(n, 2);
+}
+
+/** Bekannte Umrechnung einer Einheit in g oder ml – aus der Zutat (eigene Angabe) oder dem Lebensmittel. */
+export function unitConversion(unit: Unit, food?: Food, unitSize?: UnitSize): { value: number; base: 'g' | 'ml'; estimated: boolean } | undefined {
+  if (unitSize && unitSize.amount > 0) return { value: unitSize.amount, base: unitSize.unit, estimated: false };
+  const known = food?.unitG?.[unit];
+  // Küchenmaße wie Handvoll oder Scheibe schwanken immer – auch mit hinterlegtem Richtwert geschätzt
+  if (known) return { value: known, base: 'g', estimated: !['Päckchen', 'Packung', 'Dose', 'Becher', 'Glas'].includes(unit) };
+  if (TINY_UNIT_G[unit] !== undefined) return { value: TINY_UNIT_G[unit]!, base: 'g', estimated: true };
+  if (unit === 'Schuss') return { value: SCHUSS_ML, base: 'ml', estimated: true };
+  if (unit === 'Zehe' && food?.pieceG) return { value: food.pieceG, base: 'g', estimated: true };
+  return undefined;
+}
+
 export interface Grams {
   grams?: number;
   estimated: boolean;
   /** Flüssigkeit/Volumen ohne hinterlegte Dichte – nicht in Gramm umrechenbar */
   noDensity?: boolean;
+  /** Einheit ohne bekannte Umrechnung (z. B. Päckchen ohne Grammangabe) */
+  unknownUnit?: boolean;
 }
 
 /** Gewicht einer Zutatenmenge in Gramm – für die Nährwertberechnung. */
-export function gramsOf(amount: number, unit: Unit, food?: Food): Grams {
+export function gramsOf(amount: number, unit: Unit, food?: Food, unitSize?: UnitSize): Grams {
+  const conv = toBase(amount, unit).dim === 'other' || unit === 'Zehe' ? unitConversion(unit, food, unitSize) : undefined;
+  if (conv) {
+    if (conv.base === 'g') return { grams: amount * conv.value, estimated: conv.estimated };
+    const ml = amount * conv.value;
+    if (food?.density) return { grams: ml * food.density, estimated: conv.estimated };
+    if (!food || food.kind === 'spice') return { grams: ml, estimated: true };
+    return { estimated: true, noDensity: true };
+  }
   const b = toBase(amount, unit);
   if (b.dim === 'mass') return { grams: b.value, estimated: false };
   if (b.dim === 'volume') {
@@ -51,9 +144,8 @@ export function gramsOf(amount: number, unit: Unit, food?: Food): Grams {
     if (food?.pieceG) return { grams: b.value * food.pieceG, estimated: true };
     return { estimated: true };
   }
-  if (unit === 'Prise') return { grams: amount * 0.5, estimated: true };
-  if (unit === 'Bund') return { grams: amount * 30, estimated: true };
-  return { estimated: true };
+  // Keine pauschale Grammangabe für Päckchen, Packungen, Dosen usw. – ohne Umrechnung bleibt der Nährwert offen
+  return { estimated: true, unknownUnit: true };
 }
 
 const nf = (digits: number) =>
@@ -70,12 +162,14 @@ export function fmtQty(value: number, unit: string): string {
   if (unit === 'g' && value >= 1000) return `${fmtNum(value / 1000, 2)} kg`;
   if (unit === 'ml' && value >= 1000) return `${fmtNum(value / 1000, 2)} l`;
   if (unit === 'g' || unit === 'ml') return `${fmtNum(Math.round(value))} ${unit}`;
+  if (fractionUnit(unit)) return `${fmtFraction(value)} ${unitLabel(unit, value)}`;
   return `${fmtNum(value, 2)} ${unit}`;
 }
 
 /** Menge + Einheit aus dem Rezept (z. B. „1,5 EL“). */
 export function fmtAmount(amount: number | undefined, unit: Unit): string {
   if (amount === undefined) return 'Menge fehlt';
+  if (fractionUnit(unit)) return `${fmtFraction(amount)} ${unitLabel(unit, amount)}`;
   const rounded = unit === 'g' || unit === 'ml' ? Math.round(amount) : Math.round(amount * 100) / 100;
   return `${fmtNum(rounded, 2)} ${unit}`;
 }

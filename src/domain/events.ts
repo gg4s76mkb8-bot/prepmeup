@@ -7,6 +7,7 @@
  * - In die persönliche Nährwertbilanz fließt nur die eigene Portion; die Zutaten für das gesamte
  *   Ereignis landen trotzdem auf der Einkaufsliste.
  */
+import { gramsOf } from './units';
 import { addDays, parseYmd, ymd } from './dates';
 import { Allergen, FOOD_BY_ID, foodKeyOf } from './foods';
 import { ExtraIntake } from './balance';
@@ -219,7 +220,8 @@ export function costEstimate(r: Recipe, servings: number): number | undefined {
     const f = i.foodId ? FOOD_BY_ID[i.foodId] : undefined;
     if (!f || i.amount === undefined) continue;
     const price = f.price ?? DEFAULT_PRICE[f.kind];
-    const grams = i.unit === 'g' ? i.amount : i.unit === 'kg' ? i.amount * 1000 : i.unit === 'ml' ? i.amount : i.unit === 'l' ? i.amount * 1000 : i.unit === 'Stück' ? i.amount * (f.pieceG ?? 100) : 10;
+    const g = gramsOf(i.amount, i.unit, f, i.unitSize);
+    const grams = g.grams ?? (i.unit === 'Stück' ? i.amount * 100 : 10);
     sum += (grams / 1000) * price;
     known++;
   }

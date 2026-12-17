@@ -9,8 +9,9 @@
  * Protein-Referenzwerte je kg) angezeigt – ohne Defizite, Abnehmziele oder exakte Kalorienvorgaben.
  * Die Werte für Kinder sind vor einer Veröffentlichung fachlich zu validieren.
  */
-import { palOf } from './person';
-import { ActivityLevel, Goal, Profile, Sex } from './types';
+import { palOf, withCurrentAge } from './person';
+import { ActivityLevel, BodyGoal, Goal, Profile, Sex } from './types';
+import { bodyGoalsOf } from './goals';
 import { fmtNum } from './units';
 
 export interface Range {
@@ -44,7 +45,7 @@ const r5 = (n: number) => Math.round(n / 5) * 5;
 const r10 = (n: number) => Math.round(n / 10) * 10;
 
 /** Proteinfaktor-Bereich nach Ziel und Aktivität (Erwachsene). */
-export function proteinFactorFor(goal: Goal | undefined, level: ActivityLevel | undefined, age: number): { factor: number; range: Range; why: string } {
+export function proteinFactorFor(goal: Goal | undefined, level: ActivityLevel | undefined, age: number, body: BodyGoal[] = []): { factor: number; range: Range; why: string } {
   const active = level === 'moderate' || level === 'very' || level === 'athlete';
   const senior = age >= 65;
   let range: Range;
@@ -63,8 +64,15 @@ export function proteinFactorFor(goal: Goal | undefined, level: ActivityLevel | 
       break;
     case 'lose':
       range = { min: 1.2, max: 1.8 };
-      factor = active ? 1.6 : 1.2;
-      why = 'Gewichtsreduktion: mehr Protein schützt die Muskulatur, 1,2–1,8 g/kg';
+      factor = active || body.includes('muscle') ? 1.6 : 1.2;
+      why = body.includes('muscle')
+        ? 'Hauptziel Gewichtsreduktion mit Muskelerhalt: 1,6 g/kg (Bereich 1,2–1,8 g/kg)'
+        : 'Gewichtsreduktion: mehr Protein schützt die Muskulatur, 1,2–1,8 g/kg';
+      break;
+    case 'performance':
+      range = { min: 1.2, max: 1.8 };
+      factor = level === 'athlete' ? 1.6 : level === 'very' ? 1.4 : 1.2;
+      why = 'Sportliche Leistung: 1,2–1,8 g/kg je nach Trainingsumfang (Sporternährung)';
       break;
     case 'gain':
       range = { min: 1.2, max: 1.6 };
@@ -177,10 +185,12 @@ export function adultNeeds(p: Profile): Needs {
   else if (goal === 'muscle') adjust = Math.min(300, r10(maintenance * 0.1));
   const adjustActive = adjust !== 0 && !!p.acceptEnergyAdjust;
   const kcal = p.manualKcal && p.manualKcal > 0 ? p.manualKcal : maintenance + (adjustActive ? adjust : 0);
-  const pf = proteinFactorFor(goal, level, p.age);
+  const pf = proteinFactorFor(goal, level, p.age, bodyGoalsOf(p));
   const factor = p.proteinFactor > 0 ? p.proteinFactor : pf.factor;
   const protein = p.manualProteinTarget && p.manualProteinTarget > 0 ? p.manualProteinTarget : Math.round(p.weightKg * factor);
-  const fat = p.manualFatG && p.manualFatG > 0 ? p.manualFatG : Math.round((kcal * 0.3) / 9);
+  // Leistungsziel: etwas weniger Fett zugunsten der Kohlenhydrate (25 % statt 30 % der Energie)
+  const fatShare = goal === 'performance' ? 0.25 : 0.3;
+  const fat = p.manualFatG && p.manualFatG > 0 ? p.manualFatG : Math.round((kcal * fatShare) / 9);
   const carbs = p.manualCarbsG && p.manualCarbsG > 0 ? p.manualCarbsG : Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
   const prefs = p.prefs ?? [];
   const fiber = p.fiberGoalG || 30;
@@ -225,7 +235,7 @@ export function adultNeeds(p: Profile): Needs {
         value: `${protein} g`,
         calc: p.manualProteinTarget ? 'manuell festgelegt' : `${fmtNum(p.weightKg, 1)} kg × ${factor.toFixed(1).replace('.', ',')} g/kg · ${pf.why}`,
       },
-      { key: 'fat', label: 'Fett', value: `${fat} g`, calc: p.manualFatG ? 'manuell festgelegt' : '30 % der Energie ÷ 9 kcal/g' },
+      { key: 'fat', label: 'Fett', value: `${fat} g`, calc: p.manualFatG ? 'manuell festgelegt' : `${Math.round(fatShare * 100)} % der Energie ÷ 9 kcal/g` },
       { key: 'carbs', label: 'Kohlenhydrate', value: `${carbs} g`, calc: p.manualCarbsG ? 'manuell festgelegt' : 'Restenergie nach Protein und Fett ÷ 4 kcal/g' },
       { key: 'fiber', label: 'Ballaststoffe', value: `${fiber} g`, calc: 'DGE: mindestens 30 g/Tag' },
       { key: 'veg', label: 'Gemüse', value: `${veg} g`, calc: 'DGE mindestens 400 g; mehr bei Muskelaufbau oder ballaststoffreicher Kost' },
@@ -235,7 +245,9 @@ export function adultNeeds(p: Profile): Needs {
   };
 }
 
-export function computeNeeds(p: Profile): Needs {
+export function computeNeeds(profile: Profile): Needs {
+  // Alter immer tagesaktuell aus dem Geburtsdatum
+  const p = withCurrentAge(profile);
   return p.age < 18 ? childNeeds(p) : adultNeeds(p);
 }
 
@@ -245,9 +257,10 @@ export function recommendedSettings(p: Profile): Partial<Profile> {
     const band = childBand(p.age);
     return { proteinFactor: band?.protein ?? 0.9, vegGoalG: band?.veg ?? 200, fruitGoalG: band?.fruit ?? 200, fiberGoalG: Math.round(((band ? (band.m + band.f) / 2 : 1200) / 1000) * 10), activity: palOf(p.activityLevel ?? 'moderate') };
   }
-  const pf = proteinFactorFor(p.goal, p.activityLevel, p.age);
+  const body = bodyGoalsOf(p);
+  const pf = proteinFactorFor(p.goal, p.activityLevel, p.age, body);
   const prefs = p.prefs ?? [];
-  const moreVeg = prefs.includes('highFiber') || p.goal === 'muscle' || p.goal === 'recomp' || p.goal === 'lose';
+  const moreVeg = prefs.includes('highFiber') || p.goal === 'muscle' || p.goal === 'recomp' || p.goal === 'lose' || body.includes('healthy');
   return {
     proteinFactor: pf.factor,
     activity: palOf(p.activityLevel),

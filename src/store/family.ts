@@ -7,6 +7,7 @@
  * Brotdosen und Vorrat. Vollständige Profile liegen getrennt (profiles) und sind nur für
  * Berechtigte lesbar: Kinderprofile für Organisatoren, Erwachsenenprofile nur nach eigener Freigabe.
  */
+import { withCurrentAge } from '../domain/person';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
@@ -294,7 +295,12 @@ export function familyOf(s: Pick<FamilyState, 'meta' | 'members' | 'childProfile
     name: s.meta.name,
     ownerUid: s.meta.ownerUid,
     members: Object.values(s.members)
-      .map((m) => (m.role === 'child' ? { ...m, childProfile: s.childProfiles[m.id] ?? m.childProfile } : m))
+      .map((m) => {
+        if (m.role !== 'child') return m;
+        const cp = s.childProfiles[m.id] ?? m.childProfile;
+        // Kinderalter immer aktuell aus dem Geburtsdatum
+        return { ...m, childProfile: cp ? withCurrentAge(cp) : cp };
+      })
       .sort((a, b) => a.joinedAt - b.joinedAt),
     createdAt: s.meta.createdAt,
     updatedAt: s.meta.updatedAt,

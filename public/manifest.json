@@ -1,7 +1,7 @@
 {
   "name": "Prepmeup",
   "short_name": "Prepmeup",
-  "description": "Meal Prep, Rezepte und Wochenplanung",
+  "description": "Less planning. More living. – Meal Prep, Rezepte und Wochenplanung für dich und deine Familie",
   "lang": "de",
   "start_url": "./",
   "scope": "./",

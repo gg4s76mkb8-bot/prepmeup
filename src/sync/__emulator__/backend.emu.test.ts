@@ -206,8 +206,25 @@ describe('Persistenz & Sync zwischen Geräten', () => {
     const e1 = syncPersonal(phone, s1);
     await e1.whenReady();
     s1.setState({
-      profile: profile({ name: 'Mara', weightKg: 70, goal: 'recomp', prefs: ['highProtein'], intolerances: ['histamine'], theme: 'harbor' }),
-      recipes: { r1: { ...recipe('r1', 'Reis-Bowl'), photoUri: 'file:///lokal.jpg' } },
+      profile: profile({
+        name: 'Mara',
+        weightKg: 70,
+        birthDate: '1990-03-14',
+        age: 36,
+        goal: 'recomp',
+        bodyGoals: ['muscle', 'maintain', 'healthy'],
+        lifeGoals: ['family', 'mealprep'],
+        prefs: ['highProtein'],
+        intolerances: ['histamine'],
+        theme: 'harbor',
+      }),
+      recipes: {
+        r1: {
+          ...recipe('r1', 'Reis-Bowl'),
+          photoUri: 'file:///lokal.jpg',
+          ingredients: [...recipe('r1', 'Reis-Bowl').ingredients, { id: 'bp', name: 'Backpulver', amount: 0.5, unit: 'Päckchen', unitSize: { amount: 16, unit: 'g' }, foodId: 'backpulver' }],
+        },
+      },
       weeks: { '2026-12-14': { accepted: { weekStart: '2026-12-14', entries: [{ id: 'e1', day: 0, slot: 'lunch', recipeId: 'r1', servings: 1, pinned: false }], batches: [], createdAt: 1, auto: false } } },
       sport: { s1: { id: 's1', personId: 'me', sport: 'strength', date: '2026-12-15', minutes: 60, intensity: 'moderate', goal: 'strength', recurrence: 'weekly', updatedAt: 1 } },
     });
@@ -222,6 +239,13 @@ describe('Persistenz & Sync zwischen Geräten', () => {
     expect(s2.getState().profile.name).toBe('Mara');
     expect(s2.getState().profile.theme).toBe('harbor');
     expect(s2.getState().profile.intolerances).toEqual(['histamine']);
+    expect(s2.getState().profile.bodyGoals).toEqual(['muscle', 'maintain', 'healthy']);
+    expect(s2.getState().profile.lifeGoals).toEqual(['family', 'mealprep']);
+    expect(s2.getState().profile.birthDate).toBe('1990-03-14');
+    const bp = s2.getState().recipes.r1.ingredients.find((i) => i.id === 'bp')!;
+    expect(bp.unit).toBe('Päckchen');
+    expect(bp.amount).toBe(0.5);
+    expect(bp.unitSize).toEqual({ amount: 16, unit: 'g' });
     expect(s2.getState().recipes.r1.title).toBe('Reis-Bowl');
     expect(s2.getState().recipes.r1.photoUri).toBeUndefined(); // lokale Fotos bleiben auf dem Gerät
     expect(s2.getState().weeks['2026-12-14'].accepted?.entries).toHaveLength(1);

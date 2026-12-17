@@ -1,6 +1,6 @@
 import { AISLES, Aisle, FOOD_BY_ID, Food, foodKeyOf } from './foods';
-import { toBase, fmtQty } from './units';
-import { Ingredient, PackSize, PantryItem, Recipe, WeekPlan } from './types';
+import { toBase, fmtQty, unitConversion } from './units';
+import { Ingredient, PackSize, PantryItem, Recipe, Unit, WeekPlan } from './types';
 
 /** Menge als Summe je Basiseinheit: { g: 300, Stück: 2 } */
 export type Qty = Record<string, number>;
@@ -13,6 +13,8 @@ export interface Requirement {
   amountMissing: boolean;
   usedIn: string[];
   sources?: SourceRef[];
+  /** bekannte Umrechnungen für Gebinde-/Küchenmaße (z. B. Päckchen → 15 g) */
+  conv?: Record<string, { value: number; base: 'g' | 'ml' }>;
 }
 
 const addQty = (q: Qty, unit: string, v: number) => {
@@ -23,8 +25,17 @@ const addQty = (q: Qty, unit: string, v: number) => {
  * Führt Einheiten zusammen: g/kg und ml/l immer; Stück → g nur mit hinterlegtem
  * Stückgewicht; ml → g nur mit hinterlegter Dichte – jeweils nur, wenn bereits Gramm vorkommen.
  */
-export function normalizeQty(q: Qty, food?: Food): Qty {
+export function normalizeQty(q: Qty, food?: Food, conv: Record<string, { value: number; base: 'g' | 'ml' }> = {}): Qty {
   const out: Qty = { ...q };
+  // Gebinde/Küchenmaße mit bekannter Größe zu Gramm bzw. Millilitern zusammenführen,
+  // wenn diese Basiseinheit ohnehin vorkommt („1 Päckchen + 5 g Backpulver“ → 20 g)
+  for (const [u, c] of Object.entries(conv)) {
+    if (out[u] === undefined) continue;
+    const base = c.base === 'ml' && out.ml === undefined && out.g !== undefined && food?.density ? 'g' : c.base;
+    if (out[base] === undefined) continue;
+    out[base] += out[u] * c.value * (base !== c.base ? food!.density! : 1);
+    delete out[u];
+  }
   if (out.g !== undefined) {
     if (out['Stück'] !== undefined && food?.pieceG) {
       out.g += out['Stück'] * food.pieceG;
@@ -130,10 +141,14 @@ export function requirementsFromSources(sources: IngredientSource[]): Requiremen
         continue;
       }
       const b = toBase(ing.amount, ing.unit);
+      if (b.dim === 'other') {
+        const c = unitConversion(ing.unit as Unit, food, ing.unitSize);
+        if (c) req.conv = { ...req.conv, [b.unit]: { value: c.value, base: c.base } };
+      }
       addQty(req.qty, b.unit, b.value);
     }
   }
-  for (const req of map.values()) req.qty = normalizeQty(req.qty, req.food);
+  for (const req of map.values()) req.qty = normalizeQty(req.qty, req.food, req.conv);
   return [...map.values()];
 }
 
@@ -153,13 +168,27 @@ export function filterSources(sources: IngredientSource[], f: { personId?: strin
 }
 
 /** Rechnet eine Menge in die Einheit `unit` um, sofern möglich. */
-export function convert(value: number, from: string, to: string, food?: Food): number | undefined {
+export function convert(value: number, from: string, to: string, food?: Food, conv: Record<string, { value: number; base: 'g' | 'ml' }> = {}): number | undefined {
   if (from === to) return value;
+  // Gebinde/Küchenmaße über ihre bekannte Größe (eigene Angabe oder Lebensmittel) umrechnen
+  const viaFrom = conv[from] ?? looseConv(from, food);
+  if (viaFrom) return convert(value * viaFrom.value, viaFrom.base, to, food, {});
+  const viaTo = conv[to] ?? looseConv(to, food);
+  if (viaTo) {
+    const inBase = convert(value, from, viaTo.base, food, {});
+    return inBase === undefined ? undefined : inBase / viaTo.value;
+  }
   if (from === 'Stück' && to === 'g' && food?.pieceG) return value * food.pieceG;
   if (from === 'g' && to === 'Stück' && food?.pieceG) return value / food.pieceG;
   if (from === 'ml' && to === 'g' && food?.density) return value * food.density;
   if (from === 'g' && to === 'ml' && food?.density) return value / food.density;
   return undefined;
+}
+
+function looseConv(unit: string, food?: Food) {
+  if (['g', 'kg', 'ml', 'l', 'Stück'].includes(unit)) return undefined;
+  const c = unitConversion(unit as Unit, food);
+  return c && food?.unitG?.[unit as Unit] ? { value: c.value, base: c.base } : undefined;
 }
 
 export interface ShoppingLine {
@@ -223,12 +252,12 @@ export function buildShoppingList(
     for (const [unit, need] of Object.entries(req.qty)) {
       let have = 0;
       for (const [hu, hv] of Object.entries(remainingHave)) {
-        const conv = convert(hv, hu, unit, food);
+        const conv = convert(hv, hu, unit, food, req.conv);
         if (conv === undefined || conv <= 0) continue;
         const take = Math.min(conv, need - have);
         if (take <= 0) continue;
         have += take;
-        const back = convert(take, unit, hu, food) ?? take;
+        const back = convert(take, unit, hu, food, req.conv) ?? take;
         remainingHave[hu] = hv - back;
       }
       const toBuy = Math.max(0, need - have);

@@ -43,15 +43,41 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
 
   await page.goto(base);
 
+  // ── Willkommensbildschirm mit Markenclaim ──
+  await id('welcome').waitFor();
+  const welcome = await id('welcome').innerText();
+  check(welcome.includes('Less planning. More living.') && welcome.includes('Deine Ernährung. Deine Familie. Dein Leben.'), 'Willkommen: Claim „Less planning. More living.“ mit Subclaim');
+  await shot('00-willkommen');
+  await id('welcome-start').click();
+
   // ── Onboarding in Schritten (lokaler Modus ohne Server) ──
   await id('onboarding').waitFor();
+  check(await id('claim-subtle').isVisible(), 'Onboarding: Claim dezent im Kopf');
+  check((await id('ob-age').count()) === 0, 'Alter muss nicht manuell eingegeben werden');
   await id('ob-name').fill('Alex');
-  await id('ob-age').fill('34');
+  await id('ob-birth').fill('14031990');
+  const now = new Date();
+  const expAge = now.getFullYear() - 1990 - (now < new Date(now.getFullYear(), 2, 14) ? 1 : 0);
+  check((await id('ob-birth').inputValue()) === '14.03.1990', 'Geburtsdatum wird beim Tippen formatiert (TT.MM.JJJJ)');
+  check((await id('ob-birth-age').innerText()).includes(`${expAge} Jahre`), `Alter wird direkt neben dem Geburtsdatum berechnet (${expAge} Jahre)`);
+  await id('ob-birth').fill('14.03.1991');
+  check((await id('ob-birth-age').innerText()).includes(`${expAge - 1} Jahre`), 'Alter aktualisiert sich sofort bei Änderung des Geburtsdatums');
+  await id('ob-birth').fill('14.03.1990');
   await id('ob-height').fill('175');
   await id('ob-weight').fill('70');
   await shot('01-onboarding');
   await id('ob-next').click();
-  await id('goal-muscle').click();
+  // Mehrfachauswahl: persönliche und organisatorische Ziele
+  for (const g of ['goal-muscle', 'goal-maintain', 'goal-healthy', 'life-family', 'life-mealprep']) await id(g).click();
+  check((await id('primary-goal').count()) === 0, 'Muskelaufbau + Gewicht halten + gesund + Familie: kein Widerspruch');
+  check((await id('goal-maintain').getAttribute('aria-checked')) === 'true' && (await id('life-family').getAttribute('aria-checked')) === 'true', 'Mehrere Ziele gleichzeitig ausgewählt');
+  await id('goal-lose').click();
+  check(await id('primary-goal').isVisible(), 'Widersprüchliche Körperziele: App fragt nach dem Hauptziel');
+  check((await id('ob-next').getAttribute('aria-disabled')) === 'true', 'Weiter erst nach Wahl des Hauptziels');
+  await shot('01b-ziele-hauptziel');
+  await id('primary-muscle').click();
+  check((await id('ob-next').getAttribute('aria-disabled')) !== 'true', 'Hauptziel gewählt → weiter möglich');
+  await id('goal-lose').click();
   await id('ob-next').click();
   await id('activity-moderate').click();
   await id('ob-next').click();
@@ -71,6 +97,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('ob-next').click();
   await id('today-screen').waitFor();
   check(true, 'Onboarding abgeschlossen → Heute-Dashboard');
+  check((await id('today-screen').innerText()).includes('Less planning. More living.'), 'Dashboard: Claim dezent eingebunden');
   await shot('03-heute');
 
   // ── Keine Demo-/Beispielrezepte ──
@@ -125,10 +152,22 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('action-import').click();
   await id('import-link').fill('https://www.instagram.com/reel/C9xYz_12AB/?igsh=abc123');
   check((await id('import-link-status').innerText()) === 'Instagram-Link erkannt', 'Instagram-Link erkannt');
-  await id('import-caption').fill('Quark-Bowl\nFür 2 Portionen, fertig in 5 Minuten.\n\nZutaten:\n- 500 g Magerquark\n- 200 g Heidelbeeren\n- 60 g Haferflocken\n\nZubereitung:\n1. Alles verrühren.');
+  await id('import-caption').fill('Quark-Bowl\nFür 2 Portionen, fertig in 5 Minuten.\n\nZutaten:\n- 500 g Magerquark\n- 200 g Heidelbeeren\n- 60 g Haferflocken\n- ½ Päckchen Vanillezucker\n- 1 Prise Salz\n\nZubereitung:\n1. Alles verrühren.');
   await id('import-draft').click();
   await id('editor-sheet').waitFor();
   check((await id('editor-title').inputValue()) === 'Quark-Bowl', 'Titel aus Caption übernommen');
+  check((await id('ing-amount-3').inputValue()) === '½' && (await id('ing-unit-3').innerText()).includes('Päckchen'), 'Import: „½ Päckchen Vanillezucker“ mit Bruch und Einheit erkannt');
+  check((await id('ing-unit-4').innerText()).includes('Prise'), 'Import: „1 Prise Salz“ erkannt');
+  check((await id('unit-size-3').innerText()).includes('8 g'), 'Bekannte Größe angezeigt: 1 Päckchen Vanillezucker ≈ 8 g');
+  await id('ing-unit-2').click();
+  const menu = await id('unit-menu-2').innerText();
+  check(['Päckchen', 'Schuss', 'Prise', 'Messerspitze', 'Tropfen', 'Handvoll', 'Packung', 'Becher', 'Dose', 'Glas', 'Bund', 'Zweig', 'Blatt', 'Scheibe', 'Zehe'].every((u) => menu.includes(u)), 'Einheiten-Menü enthält alle neuen Maßeinheiten');
+  await shot('04b-einheiten');
+  await id('unit-2-Handvoll').click();
+  await id('ing-amount-2').fill('1 1/2');
+  check((await id('unit-size-2').innerText()).includes('Keine Standardgröße'), 'Ohne bekannte Größe: Hinweis auf optionale g/ml-Angabe');
+  await id('unit-size-amount-2').fill('30');
+  check((await id('unit-size-2').innerText()).includes('Eigene Angabe'), 'Eigene Größe je Einheit wird übernommen');
   await id('editor-meal-breakfast').click();
   await id('editor-save').click();
   await id('toast').waitFor();
@@ -157,6 +196,16 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('tab-profil').click();
   await id('needs-card').waitFor();
   check((await id('needs-card').innerText()).includes('Protein'), 'Profil: Bedarf transparent');
+  const goals = (await id('goals-card').innerText()).toLowerCase();
+  check(goals.includes('persönliche ernährungs') && goals.includes('organisatorische alltagsziele'), 'Profil: Ziele in zwei Kategorien bearbeitbar');
+  check((await page.locator('[data-testid="goals-card"] [data-testid="goal-muscle"]').getAttribute('aria-checked')) === 'true' && (await page.locator('[data-testid="goals-card"] [data-testid="life-mealprep"]').getAttribute('aria-checked')) === 'true', 'Gewählte Ziele dauerhaft im Profil gespeichert');
+  check((await id('needs-card').innerText()).includes('Familienorganisation'), 'Bedarf zeigt die gewählten Ziele');
+  await id('open-about').click();
+  await id('about-screen').waitFor();
+  check((await id('about-screen').innerText()).includes('Less planning. More living.'), 'Über Prepmeup: Claim und Subclaim');
+  await shot('06b-ueber');
+  await id('back').click();
+  await id('needs-card').waitFor();
   const accentBefore = await id('design-harbor').evaluate(() => getComputedStyle(document.querySelector('[data-testid="tab-profil"]')).color);
   await id('design-harbor').click();
   await page.waitForTimeout(500);
@@ -176,6 +225,14 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('tab-rezepte').click();
   await id('recipe-search').fill('Quark-Bowl');
   check((await page.locator('[data-testid^="recipe-r_"]').count()) === 1, 'Nach Neustart: importiertes Rezept vorhanden');
+  await page.locator('[data-testid^="recipe-r_"]').first().click();
+  await id('recipe-detail').waitFor();
+  const detail = await id('recipe-detail').innerText();
+  check(detail.includes('½ Päckchen') && detail.includes('1½ Handvoll') && detail.includes('1 Prise'), 'Rezept zeigt Brüche und Einheiten (½ Päckchen, 1½ Handvoll, 1 Prise)');
+  await id('detail-servings-plus').click();
+  await page.waitForTimeout(200);
+  check((await id('recipe-detail').innerText()).includes('¾ Päckchen'), 'Portionsanpassung skaliert Päckchen (2 → 3 Portionen: ¾ Päckchen)');
+  await id('back').click().catch(() => {});
   await id('recipe-search').fill('');
   await id('tab-einkauf').click();
   check((await page.locator('[data-testid^="check-"]').first().getAttribute('aria-checked')) === 'true', 'Nach Neustart: Haken erhalten');
@@ -193,12 +250,15 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('family-add-child').click();
   await id('child-sheet').waitFor();
   await id('child-name').fill('Mia');
-  await id('child-age').fill('7');
+  const kid = new Date(now.getFullYear() - 7, now.getMonth(), now.getDate() - 1);
+  await id('child-birth').fill(`${String(kid.getDate()).padStart(2, '0')}.${String(kid.getMonth() + 1).padStart(2, '0')}.${kid.getFullYear()}`);
+  check((await id('child-birth-age').innerText()).includes('7 Jahre'), 'Kinderprofil: Alter automatisch aus dem Geburtsdatum (7 Jahre)');
   await id('child-weight').fill('23');
   await id('child-save').click();
   await page.waitForTimeout(300);
   const members = await id('family-members').innerText();
   check(members.includes('Mia'), 'Kind ohne Login angelegt');
+  check(members.includes('7 Jahre'), 'Familie: Alter des Kindes wird angezeigt');
   check(!/Defizit|Diät/.test(members), 'Kein Defizit / keine Diät beim Kind');
   await shot('08-familie');
 

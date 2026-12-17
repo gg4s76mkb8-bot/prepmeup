@@ -23,7 +23,7 @@ import { useLayout } from '../hooks';
 import { C, F, R, S, FONT } from '../theme';
 import { useUi } from '../uiStore';
 import { useSession } from '../../sync/session';
-import { AccountCard, DesignCard, LinksCard, NeedsCard } from './ProfileHeader';
+import { AccountCard, DesignCard, GoalsCard, LinksCard, NeedsCard } from './ProfileHeader';
 
 const num = (s: string) => {
   const n = Number(s.trim().replace(',', '.'));
@@ -204,6 +204,7 @@ export function ProfileScreen() {
 
       <AccountCard />
       <NeedsCard />
+      <GoalsCard />
       <DesignCard />
       <LinksCard />
 

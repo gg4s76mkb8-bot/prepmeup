@@ -16,14 +16,13 @@ import { useFamily } from '../../store/family';
 import { currentWeekStart, defaultProfile, useStore } from '../../store/store';
 import { createFamilyFlow, deleteFamilyFlow, inviteFlow, inviteMailto, leaveFamilyFlow, useSession } from '../../sync/session';
 import { Button, Card, Chip, Empty, Field, Notice, Row, SectionTitle, Segmented, Sheet } from '../components';
-import { parseGermanDate } from './Onboarding';
+import { BirthDateField, parseGermanDate, toGerman } from './Onboarding';
 import { useFamilyCtx } from '../people';
 import { C, F, FONT, R, S } from '../theme';
 import { confirmAction, SheetState, useUi } from '../uiStore';
 import { lunchboxConstraintsOf } from '../weekData';
 
 const APP_URL = 'https://gg4s76mkb8-bot.github.io/prepmeup/';
-const toGerman = (iso?: string) => (iso ? iso.split('-').reverse().join('.') : '');
 
 function Toggle({ label, on, onPress, disabled }: { label: string; on: boolean; onPress: () => void; disabled?: boolean }) {
   return (
@@ -413,7 +412,6 @@ export function ChildSheet({ s }: { s: Extract<SheetState, { type: 'child' }> })
   const base: Profile = (s.memberId && childProfiles[s.memberId]) || { ...defaultProfile, age: 6, weightKg: 21, heightCm: 118, onboarded: true, prefs: [], intolerances: [] };
   const [name, setName] = useState(existing?.name ?? '');
   const [birth, setBirth] = useState(toGerman(base.birthDate));
-  const [age, setAge] = useState(base.birthDate ? '' : String(base.age));
   const [weight, setWeight] = useState(String(base.weightKg).replace('.', ','));
   const [height, setHeight] = useState(base.heightCm ? String(base.heightCm) : '');
   const [sex, setSex] = useState<Sex>(base.sex);
@@ -424,8 +422,10 @@ export function ChildSheet({ s }: { s: Extract<SheetState, { type: 'child' }> })
   const [inst, setInst] = useState(existing?.institution ?? { kind: 'kita' as const, nutFree: true, cooling: false, days: [0, 1, 2, 3, 4], rules: '' });
   const n = (v: string) => Number(v.replace(',', '.')) || undefined;
   const birthDate = birth.trim() ? parseGermanDate(birth) : undefined;
-  const ageNum = ageFrom(birthDate, Math.round(n(age) ?? base.age));
-  const valid = name.trim() && (birthDate || n(age) !== undefined) && ageNum < 18 && n(weight);
+  // Alter wird aus dem Geburtsdatum berechnet (ältere Kinderprofile ohne Datum behalten ihr Alter)
+  const ageNum = ageFrom(birthDate, base.age);
+  const needsBirth = !birthDate && !(existing && !base.birthDate && !birth.trim());
+  const valid = name.trim() && !needsBirth && ageNum < 18 && n(weight);
   const allowedPrefs: DietPref[] = ['mixed', 'vegetarian', 'vegan', 'pescetarian', 'plantDairy', 'lowSugar', 'highFiber', 'ironRich'];
 
   const save = () => {
@@ -481,10 +481,8 @@ export function ChildSheet({ s }: { s: Extract<SheetState, { type: 'child' }> })
     >
       <Notice text={`Kinder haben kein eigenes Login. ${CHILD_NOTE}`} />
       <Field testID="child-name" label="Name" value={name} onChangeText={setName} />
-      <Row style={{ alignItems: 'flex-start' }}>
-        <Field label="Geburtsdatum" placeholder="TT.MM.JJJJ" value={birth} onChangeText={setBirth} style={{ flex: 1, minWidth: 140 }} />
-        <Field testID="child-age" label="oder Alter" value={age} onChangeText={setAge} keyboardType="number-pad" editable={!birth.trim()} style={{ flex: 1, minWidth: 90 }} />
-      </Row>
+      <BirthDateField testID="child-birth" value={birth} onChange={setBirth} />
+      {existing && !base.birthDate && !birth.trim() && <Text style={F.tiny}>Noch kein Geburtsdatum hinterlegt – mit Datum bleibt das Alter automatisch aktuell.</Text>}
       <Row style={{ alignItems: 'flex-start' }}>
         <Field testID="child-weight" label="Gewicht (kg)" value={weight} onChangeText={setWeight} keyboardType="decimal-pad" style={{ flex: 1, minWidth: 110 }} />
         <Field label="Größe (cm)" value={height} onChangeText={setHeight} keyboardType="number-pad" style={{ flex: 1, minWidth: 110 }} />

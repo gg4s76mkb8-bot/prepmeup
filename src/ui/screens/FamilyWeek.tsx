@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { adaptRecipe } from '../../domain/adaptation';
+import { planningWeights } from '../../domain/goals';
 import { addDays, DAY_LONG, DAY_SHORT, fmtDate, uid, weekLabel, weekStartOf } from '../../domain/dates';
 import { Audience, AUDIENCE_LABEL, audiencePeople, generateFamilyWeek, portionSummary, scoreForTable, tasksFromPlan } from '../../domain/familyPlan';
 import { SUITABILITY_ICON, SUITABILITY_LABEL } from '../../domain/suitability';
@@ -45,6 +46,7 @@ export function FamilyWeekView() {
   const fam = useFamilyCtx();
   const recipes = useAllRecipes();
   const pantry = useStore((s) => s.pantry);
+  const myProfile = useStore((s) => s.profile);
   const week = ui.week;
   const plan = useFamily((s) => s.weeks[week]);
   const setWeek = useFamily((s) => s.setWeek);
@@ -76,7 +78,7 @@ export function FamilyWeekView() {
     save({ ...base, absent: { ...absent, [pid]: next } });
   };
   const propose = () => {
-    const p = generateFamilyWeek({ recipes: Object.values(recipes), diners, weekStart: week, pantry, absent, base: plan, seed: String(seed) });
+    const p = generateFamilyWeek({ recipes: Object.values(recipes), diners, weekStart: week, pantry, absent, base: plan, seed: String(seed), weights: planningWeights(myProfile) });
     setSeed(seed + 1);
     save({ ...p, shopper: plan?.shopper, shopDay: plan?.shopDay });
     ui.showToast('Familienwoche vorgeschlagen');

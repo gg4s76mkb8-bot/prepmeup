@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppState, BackHandler, Modal, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { weekStartOf } from '../domain/dates';
@@ -30,6 +30,7 @@ import { DeleteAccountSheet, PrivacyScreen } from './screens/PrivacyScreen';
 import { GeneratorSheet } from './sheets/GeneratorSheet';
 import { AdaptSheet } from './sheets/AdaptSheet';
 import { Logo } from './Logo';
+import { AboutScreen, BRAND_CLAIM, Claim, WelcomeScreen } from './brand';
 export { Logo };
 
 const ALL_TABS: { id: Tab; label: string; icon: IconName; iconOn: IconName }[] = [
@@ -170,6 +171,8 @@ function RouteView({ route }: { route: Route }) {
       return <PrepScreen />;
     case 'privacy':
       return <PrivacyScreen />;
+    case 'about':
+      return <AboutScreen />;
     case 'family':
       return <FamilyScreen />;
   }
@@ -270,7 +273,7 @@ function Sidebar() {
     <View style={{ width: 260, backgroundColor: C.navy, paddingTop: insets.top + S.xl, paddingBottom: insets.bottom + S.lg, paddingHorizontal: S.md, gap: S.xs }}>
       <View style={{ paddingHorizontal: 8, marginBottom: S.xl }}>
         <Logo size={22} />
-        <Text style={[F.tiny, { color: NAV_MUTED, marginTop: 6 }]}>Meal Prep · Protein · Balance</Text>
+        <Text style={[F.tiny, { color: NAV_MUTED, marginTop: 6 }]}>{BRAND_CLAIM}</Text>
       </View>
       {TABS.map((t) => item(t.id, t.label, tab === t.id ? t.iconOn : t.icon, () => { useUi.setState((s) => ({ stacks: { ...s.stacks, [t.id]: [] } })); ui.setTab(t.id); }, tab === t.id, `tab-${t.id}`))}
       <View style={{ height: 1, backgroundColor: C.navySoft, marginVertical: S.md }} />
@@ -290,6 +293,7 @@ export function AppShell() {
   const hydrated = useStore((s) => s.hydrated);
   const onboarded = useStore((s) => s.profile.onboarded);
   const mode = useSession((s) => s.mode);
+  const [welcomed, setWelcomed] = useState(false);
   const { tablet } = useLayout();
   const insets = useSafeAreaInsets();
   if (mode === 'signedOut') return <AuthScreen />;
@@ -298,10 +302,12 @@ export function AppShell() {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: C.navy, gap: 10 }}>
         <Logo size={30} />
+        <Claim variant="subtle" onDark sub={false} />
         <Text style={[F.small, { color: NAV_MUTED }]}>{mode === 'loading' ? 'Synchronisiere dein Konto …' : 'Lade deine Daten …'}</Text>
       </View>
     );
   }
+  if (!onboarded && !welcomed) return <WelcomeScreen onStart={() => setWelcomed(true)} />;
   if (!onboarded) return <ProfileWizard mode="onboarding" onDone={() => useUi.getState().setTab('heute')} />;
   if (tablet) {
     return (

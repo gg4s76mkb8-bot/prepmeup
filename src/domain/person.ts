@@ -27,6 +27,7 @@ export const GOALS: { id: Goal; label: string; text: string; icon: string }[] = 
   { id: 'gain', label: 'Gewicht zunehmen', text: 'Leichter Energieüberschuss, nährstoffreich', icon: 'trending-up-outline' },
   { id: 'healthy', label: 'Gesünder und ausgewogener ernähren', text: 'Mehr Gemüse, Ballaststoffe und Abwechslung', icon: 'leaf-outline' },
   { id: 'family', label: 'Ernährung für die Familie organisieren', text: 'Gemeinsam planen, einkaufen und kochen', icon: 'people-outline' },
+  { id: 'performance', label: 'Sportliche Leistung verbessern', text: 'Kohlenhydrate rund ums Training, gute Regeneration', icon: 'flash-outline' },
 ];
 export const GOAL_LABEL = Object.fromEntries(GOALS.map((g) => [g.id, g.label])) as Record<Goal, string>;
 
@@ -127,6 +128,18 @@ export function restrictionSummary(p: Pick<Profile, 'prefs' | 'intolerances' | '
   return out;
 }
 
+/** „TT.MM.JJJJ“ → ISO-Datum; nur echte Kalenderdaten, nicht in der Zukunft. */
+export function parseGermanDate(s: string, today = new Date()): string | undefined {
+  const m = s.trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  if (!m) return undefined;
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (mo < 1 || mo > 12 || d < 1 || y < 1900) return undefined;
+  // echtes Kalenderdatum (kein 31.02.) und nicht in der Zukunft
+  const dt = new Date(y, mo - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d || dt.getTime() > today.getTime()) return undefined;
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
 export function ageFrom(birthDate: string | undefined, fallback: number, today = new Date()): number {
   if (!birthDate) return fallback;
   const [y, m, d] = birthDate.split('-').map(Number);
@@ -134,6 +147,15 @@ export function ageFrom(birthDate: string | undefined, fallback: number, today =
   let age = today.getFullYear() - y;
   if (today.getMonth() + 1 < m || (today.getMonth() + 1 === m && today.getDate() < d)) age--;
   return Math.max(0, age);
+}
+
+/** Aktuelles Alter: aus dem Geburtsdatum, sonst das gespeicherte Alter. */
+export const currentAge = (p: Pick<Profile, 'age' | 'birthDate'>, today = new Date()) => ageFrom(p.birthDate, p.age, today);
+
+/** Profil mit tagesaktuellem Alter (Geburtstage werden automatisch berücksichtigt). */
+export function withCurrentAge<T extends Pick<Profile, 'age' | 'birthDate'>>(p: T, today = new Date()): T {
+  const age = currentAge(p, today);
+  return age === p.age ? p : { ...p, age };
 }
 
 export const isChild = (p: Pick<Profile, 'age'>) => p.age < 18;

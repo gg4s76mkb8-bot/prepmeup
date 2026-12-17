@@ -7,6 +7,7 @@
  * wird nie für diese Person eingeplant und nie als „für alle geeignet“ markiert.
  */
 import { Diner, adaptRecipe } from './adaptation';
+import { PlanningWeights } from './goals';
 import { uid, rng } from './dates';
 import { Family, Member, memberPortion, memberProtein, memberRules, portionFactorOf } from './family';
 import { FOOD_BY_ID, foodKeyOf } from './foods';
@@ -88,6 +89,8 @@ export interface FamilyGenerateInput {
   seed?: string;
   /** Mahlzeiten, die geplant werden (Standard alle vier) */
   slots?: Slot[];
+  /** Organisatorische Ziele der planenden Person (Zeit sparen, Einkauf, Reste …) */
+  weights?: PlanningWeights;
 }
 
 /** Bewertung eines Rezepts für eine Tischrunde. */
@@ -151,8 +154,11 @@ export function generateFamilyWeek(input: FamilyGenerateInput): WeekPlan {
         // Zutatenverwertung: geteilte frische Zutaten und Vorräte bevorzugen
         const keys = r.ingredients.map((i) => foodKeyOf(i));
         const fresh = keys.filter((k) => FOOD_BY_ID[k]?.kind === 'veg' || FOOD_BY_ID[k]?.perishable);
-        s += fresh.filter((k) => usedKeys.has(k)).length * 0.35;
-        s += keys.filter((k) => pantryKeys.has(k)).length * 0.3;
+        const W = input.weights;
+        s += fresh.filter((k) => usedKeys.has(k)).length * (0.35 + (W?.shopping ?? 0) * 0.3);
+        s += keys.filter((k) => pantryKeys.has(k)).length * (0.3 + (W?.waste ?? 0) * 0.3);
+        if (W?.quick && r.minutes !== undefined) s += r.minutes <= 20 ? 0.6 : r.minutes <= 30 ? 0.3 : r.minutes > 45 ? -0.5 : 0;
+        if (W?.prep && (r.tags.includes('Meal Prep') || r.occasion?.freezable)) s += 0.4;
         if (r.favorite) s += 0.4;
         s += rand() * 0.6;
         if (!best || s > best.s) best = { r, s, portions: sc.portions };

@@ -3,6 +3,9 @@
  * 1 Persönliche Daten · 2 Ziel · 3 Aktivität · 4 Präferenzen · 5 Unverträglichkeiten
  * 6 Lebensmittel (optional) · 7 Bedarf (transparent, anpassbar) · 8 Design
  */
+import { parseGermanDate } from '../../domain/person';
+import { Claim } from '../brand';
+import { BODY_GOAL_LABEL, BODY_GOALS, LIFE_GOALS, bodyGoalsOf, goalConflict, lifeGoalsOf, needsPrimary, withGoals } from '../../domain/goals';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -13,13 +16,12 @@ import {
   ACTIVITY_LEVELS,
   ageFrom,
   DIET_PREFS,
-  GOALS,
   INTOLERANCES,
   QUICK_EXCLUDES,
   RESTRICTION_CLASS_LABEL,
 } from '../../domain/person';
 import { HISTAMINE_DISCLAIMER } from '../../domain/rules';
-import { DietPref, IntoleranceKey, Profile, Sex, ThemeMode } from '../../domain/types';
+import { BodyGoal, DietPref, IntoleranceKey, LifeGoal, Profile, Sex, ThemeMode } from '../../domain/types';
 import { fmtNum } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { Button, Card, Chip, Field, IconName, Notice, Row, Segmented } from '../components';
@@ -32,22 +34,95 @@ const num = (s: string) => {
 };
 
 /** TT.MM.JJJJ → JJJJ-MM-TT */
-export function parseGermanDate(s: string): string | undefined {
-  const m = s.trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
-  if (!m) return undefined;
-  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 1900 || y > new Date().getFullYear()) return undefined;
-  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+export { parseGermanDate };
+export const toGerman = (iso?: string) => (iso ? iso.split('-').reverse().join('.') : '');
+
+/** Tippen ohne Punkte: „01021990“ → „01.02.1990“ */
+export function formatDateInput(v: string): string {
+  if (/[^\d]/.test(v.replace(/\./g, ''))) return v;
+  const d = v.replace(/\D/g, '').slice(0, 8);
+  if (v.includes('.') && !/^\d{2}\.\d{2}\.?\d*$/.test(v)) return v;
+  return [d.slice(0, 2), d.slice(2, 4), d.slice(4, 8)].filter(Boolean).join('.');
 }
-const toGerman = (iso?: string) => (iso ? iso.split('-').reverse().join('.') : '');
 
-const STEPS = ['Persönliche Daten', 'Ziel', 'Aktivität', 'Präferenzen', 'Unverträglichkeiten', 'Lebensmittel', 'Dein Bedarf', 'Design'];
+/** Geburtsdatum mit automatisch berechnetem Alter direkt daneben. */
+export function BirthDateField({ value, onChange, testID, label = 'Geburtsdatum' }: { value: string; onChange: (v: string) => void; testID?: string; label?: string }) {
+  const iso = value.trim() ? parseGermanDate(value) : undefined;
+  const age = iso ? ageFrom(iso, 0) : undefined;
+  const invalid = value.trim().length >= 10 && !iso;
+  return (
+    <Row style={{ alignItems: 'flex-end', flexWrap: 'nowrap' }}>
+      <Field testID={testID} label={label} placeholder="TT.MM.JJJJ" value={value} onChangeText={(v) => onChange(formatDateInput(v))} keyboardType="number-pad" style={{ flex: 1, minWidth: 150 }} />
+      <View
+        testID={testID ? `${testID}-age` : undefined}
+        accessibilityLiveRegion="polite"
+        accessibilityLabel={age !== undefined ? `Alter: ${age} Jahre` : 'Alter wird aus dem Geburtsdatum berechnet'}
+        style={{ minWidth: 110, minHeight: 48, paddingHorizontal: S.md, borderRadius: R.md, backgroundColor: age !== undefined ? C.pinkSoft : C.sand, justifyContent: 'center' }}
+      >
+        <Text style={F.tiny}>Alter</Text>
+        <Text style={[F.h3, F.num]}>{age !== undefined ? `${age} ${age === 1 ? 'Jahr' : 'Jahre'}` : invalid ? 'ungültig' : '–'}</Text>
+      </View>
+    </Row>
+  );
+}
 
-function BigOption({ label, text, icon, selected, onPress, testID }: { label: string; text?: string; icon?: string; selected: boolean; onPress: () => void; testID?: string }) {
+/** Mindestens ein Ziel gewählt und kein offener Widerspruch */
+export const goalsComplete = (p: Profile) => {
+  const body = bodyGoalsOf(p);
+  return body.length + lifeGoalsOf(p).length > 0 && !needsPrimary(body, p.primaryGoal);
+};
+
+/** Ziele in zwei Kategorien mit Mehrfachauswahl; bei Widerspruch wird nach dem Hauptziel gefragt. */
+export function GoalPicker({ p, child, onChange }: { p: Profile; child: boolean; onChange: (x: Partial<Profile>) => void }) {
+  const body = bodyGoalsOf(p);
+  const life = lifeGoalsOf(p);
+  // Für Kinder und Jugendliche keine Gewichtsziele (keine Diäten oder Defizite)
+  const bodyOptions = BODY_GOALS.filter((g) => !child || g.id === 'healthy' || g.id === 'performance');
+  const conflict = goalConflict(body);
+  const setBody = (next: BodyGoal[]) => onChange(withGoals(next, life, p.primaryGoal));
+  const setLife = (next: LifeGoal[]) => onChange(withGoals(body, next, p.primaryGoal));
+  const toggleIn = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+  return (
+    <View style={{ gap: S.md }}>
+      <Text style={F.small}>Wähle alles, was auf dich zutrifft – mehrere Ziele sind möglich. Organisatorische Ziele ergänzen deine persönlichen Ziele und widersprechen ihnen nie.</Text>
+      <Text style={F.eyebrow} accessibilityRole="header">
+        Persönliche Ernährungs- & Fitnessziele
+      </Text>
+      <View style={{ gap: S.sm }}>
+        {bodyOptions.map((g) => (
+          <BigOption key={g.id} multi testID={`goal-${g.id}`} label={g.label} text={g.text} icon={g.icon} selected={body.includes(g.id)} onPress={() => setBody(toggleIn(body, g.id))} />
+        ))}
+      </View>
+      {child && <Notice text="Für Kinder und Jugendliche berechnet Prepmeup keine Defizite oder Diäten – nur altersgerechte Orientierungswerte." />}
+      {conflict.length > 0 && (
+        <Notice tone="pink" icon="git-compare-outline" text={`${conflict.map((g) => BODY_GOAL_LABEL[g]).join(' und ')} widersprechen sich bei der Energiezufuhr. Was ist dein Hauptziel?`}>
+          <Row testID="primary-goal">
+            {conflict.map((g) => (
+              <Chip key={g} testID={`primary-${g}`} label={BODY_GOAL_LABEL[g]} selected={p.primaryGoal === g} onPress={() => onChange(withGoals(body, life, g))} />
+            ))}
+          </Row>
+        </Notice>
+      )}
+      <Text style={F.eyebrow} accessibilityRole="header">
+        Organisatorische Alltagsziele
+      </Text>
+      <View style={{ gap: S.sm }}>
+        {LIFE_GOALS.map((g) => (
+          <BigOption key={g.id} multi testID={`life-${g.id}`} label={g.label} text={g.text} icon={g.icon} selected={life.includes(g.id)} onPress={() => setLife(toggleIn(life, g.id))} />
+        ))}
+      </View>
+      {body.length + life.length === 0 && <Text style={F.tiny}>Bitte mindestens ein Ziel wählen.</Text>}
+    </View>
+  );
+}
+
+const STEPS = ['Persönliche Daten', 'Ziele', 'Aktivität', 'Präferenzen', 'Unverträglichkeiten', 'Lebensmittel', 'Dein Bedarf', 'Design'];
+
+function BigOption({ label, text, icon, selected, onPress, testID, multi }: { label: string; text?: string; icon?: string; selected: boolean; onPress: () => void; testID?: string; multi?: boolean }) {
   return (
     <Pressable
       testID={testID}
-      accessibilityRole="radio"
+      accessibilityRole={multi ? 'checkbox' : 'radio'}
       aria-checked={selected}
       accessibilityLabel={label}
       onPress={onPress}
@@ -73,7 +148,7 @@ function BigOption({ label, text, icon, selected, onPress, testID }: { label: st
         <Text style={[F.h3, { fontSize: 16 }]}>{label}</Text>
         {text ? <Text style={F.tiny}>{text}</Text> : null}
       </View>
-      <Ionicons name={selected ? 'checkmark-circle' : 'ellipse-outline'} size={24} color={C.navy} />
+      <Ionicons name={multi ? (selected ? 'checkbox' : 'square-outline') : selected ? 'checkmark-circle' : 'ellipse-outline'} size={24} color={C.navy} />
     </Pressable>
   );
 }
@@ -90,7 +165,6 @@ export function ProfileWizard({ mode, onDone, startStep = 0 }: { mode: 'onboardi
   // Schritt 1: Eingabefelder als Text
   const [name, setName] = useState(stored.name ?? '');
   const [birth, setBirth] = useState(toGerman(stored.birthDate));
-  const [age, setAge] = useState(stored.birthDate ? '' : String(stored.age));
   const [height, setHeight] = useState(stored.heightCm ? String(stored.heightCm) : '');
   const [weight, setWeight] = useState(String(stored.weightKg).replace('.', ','));
   const [target, setTarget] = useState(stored.targetWeightKg ? String(stored.targetWeightKg).replace('.', ',') : '');
@@ -100,19 +174,19 @@ export function ProfileWizard({ mode, onDone, startStep = 0 }: { mode: 'onboardi
     const e: string[] = [];
     if (!name.trim()) e.push('Vorname');
     const bd = birth.trim() ? parseGermanDate(birth) : undefined;
-    if (birth.trim() && !bd) e.push('Geburtsdatum (TT.MM.JJJJ)');
-    if (!birth.trim() && !(num(age) && num(age)! < 120)) e.push('Alter oder Geburtsdatum');
+    if (!bd || ageFrom(bd, 0) > 120) e.push('Geburtsdatum (TT.MM.JJJJ)');
     if (!(num(height) && num(height)! > 50 && num(height)! < 250)) e.push('Größe');
     if (!(num(weight) && num(weight)! > 2 && num(weight)! < 350)) e.push('Gewicht');
     return e;
-  }, [name, birth, age, height, weight]);
+  }, [name, birth, height, weight]);
 
   const commitStep1 = () => {
     const birthDate = birth.trim() ? parseGermanDate(birth) : undefined;
     up({
       name: name.trim(),
       birthDate,
-      age: ageFrom(birthDate, Math.round(num(age) ?? p.age)),
+      // Alter wird nicht eingegeben, sondern aus dem Geburtsdatum berechnet
+      age: ageFrom(birthDate, p.age),
       heightCm: Math.round(num(height)!),
       weightKg: num(weight)!,
       targetWeightKg: num(target),
@@ -175,10 +249,8 @@ export function ProfileWizard({ mode, onDone, startStep = 0 }: { mode: 'onboardi
           <View style={{ gap: S.md }}>
             <Text style={F.small}>Diese Angaben brauchen wir, um deinen Bedarf nachvollziehbar zu berechnen. Sie bleiben in deinem Konto und sind für niemanden sonst sichtbar.</Text>
             <Field testID="ob-name" label="Vorname" value={name} onChangeText={setName} autoComplete="given-name" />
-            <Row style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
-              <Field testID="ob-birth" label="Geburtsdatum (optional)" placeholder="TT.MM.JJJJ" value={birth} onChangeText={setBirth} keyboardType="numbers-and-punctuation" style={{ flex: 1, minWidth: 150 }} />
-              <Field testID="ob-age" label="oder Alter" value={age} onChangeText={setAge} keyboardType="number-pad" editable={!birth.trim()} style={{ flex: 1, minWidth: 100 }} />
-            </Row>
+            <BirthDateField testID="ob-birth" value={birth} onChange={setBirth} />
+            <Text style={F.tiny}>Dein Alter wird automatisch berechnet und nach jedem Geburtstag aktualisiert – auch für den Bedarf.</Text>
             <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Geschlecht (für die Grundumsatz-Formel)</Text>
             <Segmented<Sex>
               label="Geschlecht"
@@ -199,14 +271,7 @@ export function ProfileWizard({ mode, onDone, startStep = 0 }: { mode: 'onboardi
           </View>
         );
       case 1:
-        return (
-          <View style={{ gap: S.sm }} accessibilityRole="radiogroup">
-            {GOALS.map((g) => (
-              <BigOption key={g.id} testID={`goal-${g.id}`} label={g.label} text={g.text} icon={g.icon} selected={p.goal === g.id} onPress={() => up({ goal: g.id })} />
-            ))}
-            {child && <Notice text="Für Kinder und Jugendliche berechnet Prepmeup keine Defizite oder Diäten – nur altersgerechte Orientierungswerte." />}
-          </View>
-        );
+        return <GoalPicker p={p} child={child} onChange={(x) => up(x)} />;
       case 2:
         return (
           <View style={{ gap: S.sm }} accessibilityRole="radiogroup">
@@ -395,6 +460,7 @@ export function ProfileWizard({ mode, onDone, startStep = 0 }: { mode: 'onboardi
   return (
     <View style={{ flex: 1, backgroundColor: C.sand, paddingTop: mode === 'onboarding' ? insets.top : 0 }} testID="onboarding">
       <View style={{ paddingHorizontal: S.lg, paddingTop: S.lg, gap: S.sm, maxWidth: 760, width: '100%', alignSelf: 'center' }}>
+        {mode === 'onboarding' && <Claim variant="subtle" align="left" sub={step === 0} />}
         <Text style={F.eyebrow}>
           Schritt {step + 1} von {STEPS.length}
           {step === 5 ? ' · optional' : ''}
@@ -420,7 +486,7 @@ export function ProfileWizard({ mode, onDone, startStep = 0 }: { mode: 'onboardi
           kind="primary"
           label={step === STEPS.length - 1 ? (mode === 'edit' ? 'Speichern' : 'Los geht’s') : 'Weiter'}
           icon={step === STEPS.length - 1 ? 'checkmark' : 'chevron-forward'}
-          disabled={(step === 0 && step1Errors.length > 0) || (step === 1 && !p.goal) || (step === 2 && !p.activityLevel)}
+          disabled={(step === 0 && step1Errors.length > 0) || (step === 1 && !goalsComplete(p)) || (step === 2 && !p.activityLevel)}
           onPress={next}
         />
       </View>

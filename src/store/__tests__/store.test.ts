@@ -194,3 +194,57 @@ describe('Migration auf Datenstand 3 (leere Rezeptdatenbank)', () => {
     expect(store.getState().weeks[W]).toBeUndefined();
   });
 });
+
+describe('Profil: Ziele und Alter', () => {
+  test('Migration: bisheriges Einzelziel wird zur Mehrfachauswahl, Alter aus dem Geburtsdatum', async () => {
+    const old = {
+      state: {
+        recipes: {},
+        tags: [],
+        profile: { ...store.getState().profile, goal: 'recomp', age: 20, birthDate: '1990-01-15', bodyGoals: undefined, lifeGoals: undefined },
+        weeks: {},
+        pantry: [],
+        packs: {},
+        checked: {},
+        regen: {},
+      },
+      version: 3,
+    };
+    await AsyncStorage.setItem('prepmeup-v1', JSON.stringify(old));
+    await store.persist.rehydrate();
+    const p = store.getState().profile;
+    expect(p.bodyGoals).toEqual(['muscle', 'maintain']);
+    expect(p.lifeGoals).toEqual([]);
+    expect(p.goal).toBe('recomp');
+    expect(p.age).toBeGreaterThanOrEqual(36);
+  });
+
+  test('Geburtsdatum ändern aktualisiert das Alter sofort; refreshAges hält es aktuell', () => {
+    const { refreshAges } = require('../ages') as typeof import('../ages');
+    store.getState().setProfile({ birthDate: '2000-06-30' });
+    const expected = new Date().getFullYear() - 2000 - (new Date() < new Date(new Date().getFullYear(), 5, 30) ? 1 : 0);
+    expect(store.getState().profile.age).toBe(expected);
+    // veraltetes Alter (z. B. nach einem Geburtstag) wird korrigiert
+    store.setState({ profile: { ...store.getState().profile, age: 1 } });
+    expect(refreshAges()).toBeGreaterThanOrEqual(1);
+    expect(store.getState().profile.age).toBe(expected);
+    expect(refreshAges()).toBe(0);
+  });
+
+  test('Ziele werden gespeichert und überstehen einen Neustart', async () => {
+    const { withGoals } = require('../../domain/goals') as typeof import('../../domain/goals');
+    store.getState().setProfile(withGoals(['lose', 'gain'], ['mealprep'], 'gain'));
+    await new Promise((r) => setTimeout(r, 10));
+    store.setState({ profile: { ...store.getState().profile, bodyGoals: [], lifeGoals: [] } });
+    const saved = await AsyncStorage.getItem('prepmeup-v1');
+    expect(JSON.parse(saved!).state.profile.bodyGoals).toEqual([]);
+    store.getState().setProfile(withGoals(['lose', 'gain'], ['mealprep'], 'gain'));
+    await new Promise((r) => setTimeout(r, 10));
+    await store.persist.rehydrate();
+    const p = store.getState().profile;
+    expect(p.bodyGoals).toEqual(['lose', 'gain']);
+    expect(p.primaryGoal).toBe('gain');
+    expect(p.goal).toBe('gain');
+    expect(p.lifeGoals).toEqual(['mealprep']);
+  });
+});

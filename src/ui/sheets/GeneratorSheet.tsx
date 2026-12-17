@@ -5,7 +5,7 @@ import { eventRules, newEvent } from '../../domain/events';
 import { generateSuggestions, Template, TEMPLATE_LABEL } from '../../domain/generator';
 import { recipeNutrition } from '../../domain/nutrition';
 import { DietRules, Recipe } from '../../domain/types';
-import { fmtNum } from '../../domain/units';
+import { fmtAmount, fmtNum } from '../../domain/units';
 import { useFamily } from '../../store/family';
 import { useStore } from '../../store/store';
 import { Button, Card, Chip, Notice, Row, Sheet, Stepper } from '../components';
@@ -79,7 +79,7 @@ export function GeneratorSheet({ s }: { s: Extract<SheetState, { type: 'generato
             <Text style={F.tiny}>
               {r.minutes} Min. · je Portion {fmtNum(n.protein)} g Protein · {fmtNum(n.kcal)} kcal
             </Text>
-            <Text style={F.small}>{r.ingredients.map((i) => `${i.amount !== undefined ? `${fmtNum(i.amount)} ${i.unit} ` : ""}${i.name}`).join(' · ')}</Text>
+            <Text style={F.small}>{r.ingredients.map((i) => `${i.amount !== undefined ? `${fmtAmount(i.amount, i.unit)} ` : ''}${i.name}`).join(' · ')}</Text>
             {r.steps.map((st, i) => (
               <Text key={i} style={F.tiny}>
                 {i + 1}. {st}

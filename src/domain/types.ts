@@ -7,8 +7,60 @@ export const SLOT_LABEL: Record<Slot, string> = {
   snack: 'Snack',
 };
 
-export type Unit = 'g' | 'kg' | 'ml' | 'l' | 'Stück' | 'EL' | 'TL' | 'Prise' | 'Bund' | 'Zehe';
-export const UNITS: Unit[] = ['g', 'kg', 'ml', 'l', 'Stück', 'EL', 'TL', 'Prise', 'Zehe', 'Bund'];
+export type Unit =
+  | 'g'
+  | 'kg'
+  | 'ml'
+  | 'l'
+  | 'Stück'
+  | 'EL'
+  | 'TL'
+  | 'Prise'
+  | 'Messerspitze'
+  | 'Tropfen'
+  | 'Schuss'
+  | 'Päckchen'
+  | 'Packung'
+  | 'Becher'
+  | 'Dose'
+  | 'Glas'
+  | 'Handvoll'
+  | 'Bund'
+  | 'Zweig'
+  | 'Blatt'
+  | 'Scheibe'
+  | 'Zehe';
+/** Reihenfolge im Auswahlmenü: Gewicht/Volumen, Löffel, kleine Mengen, Gebinde, Küchenmaße */
+export const UNITS: Unit[] = [
+  'g',
+  'kg',
+  'ml',
+  'l',
+  'Stück',
+  'EL',
+  'TL',
+  'Prise',
+  'Messerspitze',
+  'Tropfen',
+  'Schuss',
+  'Päckchen',
+  'Packung',
+  'Becher',
+  'Dose',
+  'Glas',
+  'Handvoll',
+  'Bund',
+  'Zweig',
+  'Blatt',
+  'Scheibe',
+  'Zehe',
+];
+
+/** Optionale Umrechnung für nicht standardisierte Einheiten: „1 Päckchen = 15 g“. */
+export interface UnitSize {
+  amount: number;
+  unit: 'g' | 'ml';
+}
 
 export interface Ingredient {
   id: string;
@@ -16,6 +68,8 @@ export interface Ingredient {
   /** undefined = Menge fehlt (z. B. aus Instagram ohne Angabe) */
   amount?: number;
   unit: Unit;
+  /** Gewicht/Volumen je Einheit (z. B. 1 Päckchen = 15 g) – macht Nährwerte und Einkauf genauer */
+  unitSize?: UnitSize;
   /** Verknüpftes Lebensmittel aus der Nährwerttabelle */
   foodId?: string;
   /** Manuelle Korrektur, z. B. von einer Produktverpackung: Protein in g je 100 g */
@@ -173,7 +227,12 @@ export interface DietRules {
   diet?: 'omni' | 'vegetarian' | 'vegan' | 'pescetarian';
 }
 
-export type Goal = 'maintain' | 'muscle' | 'recomp' | 'lose' | 'gain' | 'healthy' | 'family';
+/** Rechenziel für den Bedarf (abgeleitet aus den gewählten Körperzielen) */
+export type Goal = 'maintain' | 'muscle' | 'recomp' | 'lose' | 'gain' | 'healthy' | 'family' | 'performance';
+/** Persönliche Ernährungs- und Fitnessziele (Mehrfachauswahl) */
+export type BodyGoal = 'muscle' | 'maintain' | 'lose' | 'gain' | 'healthy' | 'performance';
+/** Organisatorische Alltagsziele (Mehrfachauswahl) – stehen nie im Widerspruch zu Körperzielen */
+export type LifeGoal = 'family' | 'mealprep' | 'saveTime' | 'lessWaste' | 'shopping' | 'schoolFood' | 'sportNutrition';
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'very' | 'athlete';
 export type DietPref =
   | 'mixed'
@@ -207,7 +266,14 @@ export interface Profile {
   name?: string;
   birthDate?: string;
   targetWeightKg?: number;
+  /** Rechenziel für Bedarf und Planung – wird aus bodyGoals/primaryGoal abgeleitet */
   goal?: Goal;
+  /** persönliche Ernährungs- und Fitnessziele (mehrere möglich) */
+  bodyGoals?: BodyGoal[];
+  /** organisatorische Alltagsziele (mehrere möglich) */
+  lifeGoals?: LifeGoal[];
+  /** Hauptziel, wenn sich Körperziele widersprechen (z. B. abnehmen + zunehmen) */
+  primaryGoal?: BodyGoal;
   activityLevel?: ActivityLevel;
   /** Sportarten (frei) */
   sports?: string[];

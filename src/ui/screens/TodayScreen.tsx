@@ -1,4 +1,5 @@
 /** Heute / Dashboard – persönliche Ansicht und (bei aktiver Familie) Familienansicht. */
+import { Claim } from '../brand';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -113,6 +114,7 @@ export function TodayScreen() {
         <Text style={F.title} accessibilityRole="header">
           Hallo{profile.name ? ` ${profile.name}` : ''}!
         </Text>
+        <Claim variant="subtle" align="left" sub={false} />
       </View>
       {fam.active && (
         <Segmented
