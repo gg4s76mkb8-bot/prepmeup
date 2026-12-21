@@ -19,7 +19,7 @@ import { C, F, R, S, FONT } from './theme';
 import { Route, Tab, useUi } from './uiStore';
 import { useFamily } from '../store/family';
 import { useSession } from '../sync/session';
-import { AuthScreen, VerifyScreen } from './screens/AuthScreen';
+import { AuthScreen, ConsentScreen, VerifyScreen } from './screens/AuthScreen';
 import { ProfileWizard } from './screens/Onboarding';
 import { TodayScreen } from './screens/TodayScreen';
 import { CalendarScreen, PrepScreen } from './screens/CalendarScreen';
@@ -293,6 +293,7 @@ export function AppShell() {
   const hydrated = useStore((s) => s.hydrated);
   const onboarded = useStore((s) => s.profile.onboarded);
   const mode = useSession((s) => s.mode);
+  const consented = useStore((s) => !!s.consents.privacy);
   const [welcomed, setWelcomed] = useState(false);
   const { tablet } = useLayout();
   const insets = useSafeAreaInsets();
@@ -307,6 +308,8 @@ export function AppShell() {
       </View>
     );
   }
+  // angemeldet ohne Einwilligung (z. B. Konto von der Inhaberin/dem Inhaber angelegt): einmalig nachholen
+  if (mode === 'ready' && !consented) return <ConsentScreen />;
   if (!onboarded && !welcomed) return <WelcomeScreen onStart={() => setWelcomed(true)} />;
   if (!onboarded) return <ProfileWizard mode="onboarding" onDone={() => useUi.getState().setTab('heute')} />;
   if (tablet) {

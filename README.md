@@ -220,6 +220,9 @@ Die Seite auf GitHub Pages ist öffentlich erreichbar; die Daten sind durch Kont
 1. In Firebase unter **Authentication → Settings → Nutzeraktionen** den Haken bei **„Kontoerstellung aktivieren“** entfernen.
 2. Konten für eingeladene Personen (auch erwachsene Familienmitglieder mit eigenem Login) unter **Authentication → Nutzer → Nutzer hinzufügen** anlegen. Sie setzen ihr Passwort selbst über „Passwort vergessen?“.
 3. Wer sich trotzdem registrieren will, sieht in der App den Hinweis „Die Registrierung ist nur auf Einladung möglich …“.
+4. Von Hand angelegte Konten haben das Registrierungsformular nie gesehen. Beim ersten Login fragt die App deshalb einmalig die Zustimmung zur Datenschutzerklärung und die ausdrückliche Einwilligung für Gesundheitsdaten (Art. 9 DSGVO) ab. Ohne beide Häkchen geht es nicht weiter (nur Abmelden). Zeitpunkt und Textversion werden im Konto gespeichert; auf weiteren Geräten erscheint die Abfrage nicht erneut.
+
+![Einwilligung beim ersten Login](docs/screenshots/00e-einwilligung.png)
 
 Die Web-App ist zusätzlich mit `noindex` markiert und erscheint nicht in Suchmaschinen.
 
@@ -239,7 +242,7 @@ Die Web-App ist zusätzlich mit `noindex` markiert und erscheint nicht in Suchma
 | `npm run test:emulator` | Mit Firebase-Emulator (Java nötig): Registrierung, Bestätigung, Login, Passwort-Reset, Persistenz und Sync Handy ↔ iPad, Farbschema-Übernahme nach Login, Einladungen, Rollen, Freigaben, Einkaufs-Sync, Austritt, Konto löschen, Zugriffsschutz |
 | `npx expo export --platform web && node e2e/flow.e2e.js` | End-to-End im Browser (Playwright): Willkommen mit Claim und Farbkreisen, Auswahlrädchen, Wenig Fleisch, Geburtsdatum → Alter, Ziele mit Hauptziel, neue Einheiten, Onboarding, Generator, Woche, Import, Einkauf, Design-Wechsel, Neustart, Familie, iPad-Layout |
 
-| `npm run test:e2e-auth` | End-to-End gegen die Emulatoren: Farbschema auf dem Login-Bildschirm, Registrierung übernimmt es, zweites Gerät lädt das Profilschema, Neuauswahl beim Login gewinnt, Sync zwischen Geräten |
+| `npm run test:e2e-auth` | End-to-End gegen die Emulatoren: Farbschema auf dem Login-Bildschirm, Registrierung übernimmt es, zweites Gerät lädt das Profilschema, Neuauswahl beim Login gewinnt, Sync zwischen Geräten, Einwilligung beim ersten Login angelegter Konten |
 
 Hinweis: Die Referenzwerte für Kinder (Energie, Protein, Portionsgrößen nach Altersgruppen) sind Orientierungswerte und sollten fachlich (Kinderärztin/-arzt bzw. Ernährungsfachkraft) validiert werden. Für Kinder gibt es bewusst keine Erwachsenenformeln, kein Kaloriendefizit und keine Diäten.
 

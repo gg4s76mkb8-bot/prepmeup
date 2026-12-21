@@ -221,3 +221,54 @@ export function VerifyScreen() {
     </Frame>
   );
 }
+
+/**
+ * Einwilligungen nachholen: Konten, die nicht über das Registrierungsformular entstanden sind
+ * (z. B. von der Inhaberin/dem Inhaber in Firebase angelegt), stimmen beim ersten Login einmalig zu.
+ */
+export function ConsentScreen() {
+  const user = useSession((s) => s.user);
+  const [privacy, setPrivacy] = useState(false);
+  const [health, setHealth] = useState(false);
+  const [showPrivacy, setShowPrivacy] = useState(false);
+  const accept = () => {
+    const now = Date.now();
+    useStore.getState().setConsents({ privacy: now, health: now, version: CONSENT_VERSION });
+  };
+  return (
+    <Frame>
+      <Card style={{ gap: S.md }} testID="consent-card">
+        <Ionicons name="shield-checkmark-outline" size={40} color={C.navy} />
+        <Text style={F.h2} accessibilityRole="header">
+          Datenschutz & Einwilligung
+        </Text>
+        <Text style={F.body}>
+          Willkommen{user?.name ? `, ${user.name}` : ''}! Dein Konto wurde für dich angelegt. Bevor es losgeht, brauchen wir einmalig deine Zustimmung – genau wie bei einer Registrierung.
+        </Text>
+        <Check testID="consent-privacy" on={privacy} onPress={() => setPrivacy(!privacy)}>
+          <Text style={[F.small, { color: C.navy }]}>
+            Ich habe die Datenschutzerklärung gelesen und stimme der Verarbeitung meiner Kontodaten zu.{' '}
+            <Text accessibilityRole="link" testID="consent-read" onPress={() => setShowPrivacy(!showPrivacy)} style={{ textDecorationLine: 'underline', fontFamily: FONT[700] }}>
+              {showPrivacy ? 'Ausblenden' : 'Lesen'}
+            </Text>
+          </Text>
+        </Check>
+        <Check testID="consent-health" on={health} onPress={() => setHealth(!health)}>
+          <Text style={[F.small, { color: C.navy }]}>
+            Ich willige ausdrücklich ein, dass meine Gesundheitsangaben (z. B. Unverträglichkeiten, Gewicht, Bedarf) zur Planung gespeichert und zwischen meinen Geräten synchronisiert werden (Art. 9 Abs. 2 lit. a DSGVO). Widerruf jederzeit im Profil.
+          </Text>
+        </Check>
+        {showPrivacy && (
+          <View style={{ maxHeight: 260, borderRadius: R.md, borderWidth: 1, borderColor: C.line, padding: S.sm }}>
+            <ScrollView>
+              <PrivacyText />
+            </ScrollView>
+          </View>
+        )}
+        <Button testID="consent-accept" label="Zustimmen und weiter" icon="checkmark-circle-outline" disabled={!privacy || !health} onPress={accept} />
+        <Text style={F.tiny}>Ohne diese Einwilligungen kann Prepmeup mit Konto nicht genutzt werden. Du kannst dich stattdessen abmelden; die Löschung deines Kontos veranlasst die Person, die es angelegt hat.</Text>
+        <Button testID="consent-logout" kind="ghost" label="Abmelden" icon="log-out-outline" onPress={() => void signOutEverywhere()} />
+      </Card>
+    </Frame>
+  );
+}

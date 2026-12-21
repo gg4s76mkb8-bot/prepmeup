@@ -163,6 +163,48 @@ async function waitFor(fn, ms = 10000) {
   const p3 = await waitFor(async () => ((await profileDoc(uid))?.theme === 'harbor' ? true : undefined));
   check(!!p3, 'Profileinstellungen: Schema jederzeit änderbar und synchronisiert');
 
+  // ── Konto von der Inhaberin/dem Inhaber angelegt (ohne Registrierungsformular): Einwilligung beim ersten Login ──
+  const ADMIN_EMAIL = 'eingeladen-e2e@example.com';
+  const su = await (await fetch(`http://${HOST}:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: ADMIN_EMAIL, password: PASSWORD, returnSecureToken: true }) })).json();
+  await fetch(`http://${HOST}:9099/identitytoolkit.googleapis.com/v1/projects/${PROJECT}/accounts:update`, { method: 'POST', headers: owner, body: JSON.stringify({ localId: su.localId, emailVerified: true }) });
+  const c = await device();
+  await c.page.goto(base);
+  await c.id('auth-card').waitFor();
+  await c.id('auth-email').fill(ADMIN_EMAIL);
+  await c.id('auth-password').fill(PASSWORD);
+  await c.id('auth-login').click();
+  await c.id('consent-card').waitFor({ timeout: 20000 });
+  check(true, 'Erster Login eines angelegten Kontos: Datenschutz-Abfrage erscheint');
+  check((await c.id('welcome').count()) === 0 && (await c.id('onboarding').count()) === 0, 'Ohne Einwilligung kein Zugang zu Profil und Onboarding');
+  check((await c.id('consent-accept').getAttribute('aria-disabled')) === 'true', 'Weiter erst nach beiden Häkchen');
+  await c.id('consent-privacy').click();
+  check((await c.id('consent-accept').getAttribute('aria-disabled')) === 'true', 'Nur Datenschutz reicht nicht – Gesundheitsdaten-Einwilligung nötig');
+  await c.id('consent-read').click();
+  check((await c.id('consent-card').innerText()).length > 1500, 'Datenschutzerklärung lässt sich direkt lesen');
+  await c.id('consent-health').click();
+  await c.page.screenshot({ path: path.join(SHOTS, '00e-einwilligung.png') });
+  await c.id('consent-accept').click();
+  await c.id('welcome').waitFor({ timeout: 10000 });
+  check(true, 'Nach Zustimmung → Willkommen/Onboarding');
+  const consentDoc = await waitFor(async () => {
+    const r = await fetch(`http://${HOST}:8080/v1/projects/${PROJECT}/databases/(default)/documents/users/${su.localId}/state/consents`, { headers: owner });
+    if (!r.ok) return undefined;
+    const v = JSON.parse((await r.json()).fields.v.stringValue);
+    return v.privacy && v.health && v.version ? v : undefined;
+  });
+  check(!!consentDoc, 'Einwilligung (Zeitpunkt + Version) im Konto gespeichert und synchronisiert');
+  // zweites Gerät: keine erneute Abfrage
+  const d = await device();
+  await d.page.goto(base);
+  await d.id('auth-card').waitFor();
+  await d.id('auth-email').fill(ADMIN_EMAIL);
+  await d.id('auth-password').fill(PASSWORD);
+  await d.id('auth-login').click();
+  await d.id('welcome').waitFor({ timeout: 20000 });
+  check((await d.id('consent-card').count()) === 0, 'Weiteres Gerät: Einwilligung liegt vor, keine erneute Abfrage');
+  // Registrierte Konten (Gerät 1/2 oben) wurden nie gefragt
+  check((await b.id('consent-card').count()) === 0, 'Selbst registrierte Konten: keine zusätzliche Abfrage');
+
   check(errors.length === 0, `Keine Laufzeitfehler${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
   server.close();
