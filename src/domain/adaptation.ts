@@ -10,6 +10,7 @@
  *  - alternative Zubereitung (z. B. gedünstet statt roh) bei „leicht verdaulich“ oder Kleinkindern.
  * Kinder erhalten altersgerechte Portionen ohne Kalorienziel.
  */
+import { convertTo } from './alternatives';
 import { FOOD_BY_ID, Food, foodKeyOf } from './foods';
 import { Nutr, ZERO, add, recipeNutrition } from './nutrition';
 import { DEFAULT_MEAL_SHARES } from './protein';
@@ -169,7 +170,18 @@ export function adaptForDiner(recipe: Recipe, diner: Diner, slot: Slot, opts: { 
       const edited = active.find((c) => c.kind === 'swap' && c.ingredientId === s.ingredientId);
       return edited?.foodId && FOOD_BY_ID[edited.foodId] ? { ...s, to: FOOD_BY_ID[edited.foodId], omit: false } : s;
     });
-  const base = applySubstitutions(recipe, appliedSubs);
+  const swapped = applySubstitutions(recipe, appliedSubs);
+  // Mengen/Einheit an die Funktion der Ersatzzutat anpassen (z. B. 1 Ei → 10 g Leinsamen + 30 ml Wasser)
+  const base: Recipe = {
+    ...swapped,
+    ingredients: swapped.ingredients.flatMap((i) => {
+      const s = appliedSubs.find((x) => x.ingredientId === i.id && x.to);
+      const orig = recipe.ingredients.find((x) => x.id === i.id);
+      if (!s?.to || !orig) return [i];
+      const c = convertTo(orig, s.to.id);
+      return [{ ...i, amount: c.amount, unit: c.unit }, ...(c.extra ? [c.extra] : [])];
+    }),
+  };
 
   // 2) Portion je Komponente
   const comp = componentNutrition(base);

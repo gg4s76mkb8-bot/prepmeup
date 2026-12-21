@@ -101,7 +101,15 @@ export interface Recipe {
   /** Rezeptidee aus reinem Link – Zutaten/Schritte noch nicht ergänzt */
   isIdea?: boolean;
   /** Welche Felder aus der Quelle übernommen wurden */
-  importInfo?: { from: 'instagram' | 'generator'; taken: string[]; missing: string[] };
+  importInfo?: { from: 'instagram' | 'generator' | 'web' | 'pinterest' | 'text'; taken: string[]; missing: string[]; site?: string };
+  /** Rezeptarten (Mehrfachauswahl) – bestimmen die Mahlzeiten im Wochenplan */
+  kinds?: import('./classify').RecipeKind[];
+  /** Nutzerkorrektur der automatisch erkannten Ernährungskategorien */
+  catOverrides?: Partial<Record<import('./classify').CatId, boolean>>;
+  /** Weitere Bilder aus der Quelle (alternative Bildauswahl) */
+  photoCandidates?: string[];
+  /** Persönliche Variante dieses Basisrezepts (Zutatenalternativen) */
+  variantOf?: string;
   /** Eignung für Anlässe: transportfähig, ohne Kühlung haltbar, für Fingerfood/Buffet … */
   occasion?: { transport?: boolean; noCooling?: boolean; finger?: boolean; freezable?: boolean; costEUR?: number };
   /** Persönliche Rezeptvarianten – mit dem Basisrezept verknüpft statt als Duplikat */

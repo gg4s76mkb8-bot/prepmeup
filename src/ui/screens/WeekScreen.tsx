@@ -69,7 +69,7 @@ export function WeekHeader() {
       </Row>
       <Row>
         <Button testID="action-add-meal" icon="add-circle" label="Mahlzeit hinzufügen" kind="accent" small onPress={() => ui.open({ type: 'picker', day: ui.day, slot: firstFreeSlot(plan, ui.day), mode: 'add' })} />
-        <Button testID="action-import" icon="logo-instagram" label="Rezept importieren" kind="soft" small onPress={() => ui.open({ type: 'import' })} />
+        <Button testID="action-import" icon="link-outline" label="Rezept importieren" kind="soft" small onPress={() => ui.open({ type: 'import' })} />
         <Button
           testID="action-shopping"
           icon="cart-outline"

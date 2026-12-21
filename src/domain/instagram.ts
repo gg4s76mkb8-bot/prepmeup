@@ -37,6 +37,11 @@ export interface RecipeDraft {
   tags: string[];
   /** Screenshot oder Foto aus dem Import (optional) */
   photoUri?: string;
+  /** Rezeptarten (vom Import vorgeschlagen bzw. bestätigt) */
+  kinds?: import('./classify').RecipeKind[];
+  /** Herkunft für die Importinfo */
+  from?: 'instagram' | 'web' | 'pinterest' | 'text';
+  site?: string;
 }
 
 const UNIT_WORDS: [RegExp, Unit][] = [

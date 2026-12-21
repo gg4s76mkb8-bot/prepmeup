@@ -279,7 +279,7 @@ function Sidebar() {
       <View style={{ height: 1, backgroundColor: C.navySoft, marginVertical: S.md }} />
       <Text style={[F.eyebrow, { paddingHorizontal: 8, color: NAV_MUTED }]}>Schnellaktionen</Text>
       {item(null, 'Mahlzeit hinzufügen', 'add-circle-outline', () => { ui.setTab('woche'); ui.open({ type: 'picker', day: ui.day, slot: 'lunch', mode: 'add' }); })}
-      {item(null, 'Rezept importieren', 'logo-instagram', () => ui.open({ type: 'import' }))}
+      {item(null, 'Rezept importieren', 'link-outline', () => ui.open({ type: 'import' }))}
       {item(null, 'Rezepte erzeugen', 'sparkles-outline', () => ui.open({ type: 'generator' }))}
       {item(null, 'Kalender', 'calendar-number-outline', () => { ui.setTab('heute'); ui.push({ name: 'calendar' }); })}
       {item(null, 'Einkaufsliste öffnen', 'cart-outline', () => ui.setTab('einkauf'))}

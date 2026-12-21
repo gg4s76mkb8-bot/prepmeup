@@ -122,7 +122,8 @@ Lokal mit Unterpfad testen: `EXPO_BASE_URL=/prepmeup npx expo export --platform 
 | Meal Prep am Sonntag, Etiketten, Sicherheitsregeln | `src/domain/mealprep.ts` |
 | Druckansicht DIN A4 | `src/domain/print.ts` |
 | Einkaufsliste, Einheiten, Vorrat, Packungen, Reste | `src/domain/shopping.ts`, `src/domain/units.ts` |
-| Instagram-Link und Caption-Parser | `src/domain/instagram.ts` |
+| Import (Links, JSON-LD, Pinterest, Instagram, Textbereinigung) | `src/domain/webImport.ts`, `src/domain/instagram.ts` |
+| Kategorien, Rezeptarten, Alternativen, Mikronährstoffe | `src/domain/classify.ts`, `alternatives.ts`, `micros.ts` |
 | Text zum Teilen | `src/domain/shareText.ts` |
 | Personen, Ziele, Unverträglichkeiten, Bedarf | `src/domain/person.ts`, `src/domain/needs.ts` |
 | Eignung je Person, Smart Recipe Adaptation, Ausgleich | `src/domain/suitability.ts`, `src/domain/adaptation.ts`, `src/domain/balance.ts` |
@@ -238,21 +239,65 @@ Die Web-App ist zusätzlich mit `noindex` markiert und erscheint nicht in Suchma
 
 | Befehl | Prüft |
 | --- | --- |
-| `npm test` | Fachlogik: Altersberechnung, Ziele (Mehrfachauswahl, Hauptziel, Planung), Maßeinheiten (Brüche, Nährwerte, Import, Einkauf), Bedarf (inkl. Muskelaufbau 1,6–2,2 g/kg), Gewichts- und Zieländerung, Unverträglichkeitsfilter, Rollen, Kinder, Portionen, Familienplan, Einkauf, Events, Brotdosen, Sport, Rezeptentfernung, Design-Modi, Farbschema vor dem Login (Gerätespeicher, Übernahme bei Registrierung, Profilschema, Neuauswahl), Wenig Fleisch (Budget, Proteinalternativen, Familienvarianten) |
+| `npm test` | Fachlogik: Altersberechnung, Ziele (Mehrfachauswahl, Hauptziel, Planung), Maßeinheiten (Brüche, Nährwerte, Import, Einkauf), Bedarf (inkl. Muskelaufbau 1,6–2,2 g/kg), Gewichts- und Zieländerung, Unverträglichkeitsfilter, Rollen, Kinder, Portionen, Familienplan, Einkauf, Events, Brotdosen, Sport, Rezeptentfernung, Design-Modi, Farbschema vor dem Login (Gerätespeicher, Übernahme bei Registrierung, Profilschema, Neuauswahl), Wenig Fleisch (Budget, Proteinalternativen, Familienvarianten), Link-Import (JSON-LD, Pinterest, Instagram, Bereinigung, gesperrter Zugriff), Kategorien mit Kriterien, Rezeptarten, Alternativen mit Mengen- und Schrittanpassung, fehlende Nährwerte ≠ 0 |
 | `npm run test:emulator` | Mit Firebase-Emulator (Java nötig): Registrierung, Bestätigung, Login, Passwort-Reset, Persistenz und Sync Handy ↔ iPad, Farbschema-Übernahme nach Login, Einladungen, Rollen, Freigaben, Einkaufs-Sync, Austritt, Konto löschen, Zugriffsschutz |
-| `npx expo export --platform web && node e2e/flow.e2e.js` | End-to-End im Browser (Playwright): Willkommen mit Claim und Farbkreisen, Auswahlrädchen, Wenig Fleisch, Geburtsdatum → Alter, Ziele mit Hauptziel, neue Einheiten, Onboarding, Generator, Woche, Import, Einkauf, Design-Wechsel, Neustart, Familie, iPad-Layout |
+| `npx expo export --platform web && node e2e/flow.e2e.js` | End-to-End im Browser (Playwright): Willkommen mit Claim und Farbkreisen, Auswahlrädchen, Wenig Fleisch, Geburtsdatum → Alter, Ziele mit Hauptziel, neue Einheiten, Onboarding, Generator, Woche, Import (Instagram gesperrt → Text, Website-Link mit Fotos, Kategorien, Status, Alternativen-Rädchen, Variante), Nährwertfokus, Einkauf, Design-Wechsel, Neustart, Familie, iPad-Layout |
 
 | `npm run test:e2e-auth` | End-to-End gegen die Emulatoren: Farbschema auf dem Login-Bildschirm, Registrierung übernimmt es, zweites Gerät lädt das Profilschema, Neuauswahl beim Login gewinnt, Sync zwischen Geräten, Einwilligung beim ersten Login angelegter Konten |
 
 Hinweis: Die Referenzwerte für Kinder (Energie, Protein, Portionsgrößen nach Altersgruppen) sind Orientierungswerte und sollten fachlich (Kinderärztin/-arzt bzw. Ernährungsfachkraft) validiert werden. Für Kinder gibt es bewusst keine Erwachsenenformeln, kein Kaloriendefizit und keine Diäten.
 
-## Rezept-Import (Instagram, Text, Screenshot)
+## Rezeptimport, Kategorien, Nährwerte und Alternativen
 
-- Importierte Rezepte durchlaufen dieselben Regeln wie eigene. Eine Vorab-Prüfung erscheint schon im Import, die Live-Prüfung im Editor. Austauschzutaten werden sofort neu validiert.
-- Ein Screenshot kann als Rezeptbild übernommen werden. Die App liest keinen Text aus Bildern, deshalb werden Zutaten mit Mengen eingetippt.
+| Link einfügen | Prüfen | Alternative per Rädchen | Nährwerte |
+| --- | --- | --- | --- |
+| ![Link](docs/screenshots/08-import-link.png) | ![Prüfen](docs/screenshots/08a-import-pruefen.png) | ![Rädchen](docs/screenshots/08b-import-alternative.png) | ![Nährwerte](docs/screenshots/08c-rezept-naehrwerte.png) |
 
-- Funktioniert immer: Link einfügen (auch direkt aus der Zwischenablage), dann Caption oder Transkript einfügen. Daraus entsteht ein bearbeitbarer Entwurf. Fehlende oder unklare Mengen werden markiert und nie erfunden. Ein reiner Link lässt sich als Rezeptidee speichern.
-- Deep Link: `prepmeup://import?url=<Instagram-Link>` öffnet den Import mit dem Link.
-- **Braucht eine externe Einrichtung:**
-  - *Plattformzugriff:* Instagram gibt Captions nur über die Meta-oEmbed-API heraus, und dafür braucht es eine von Meta freigegebene App. Wer ein Token in `EXPO_PUBLIC_IG_OEMBED_TOKEN` hinterlegt, bekommt den Text automatisch vorausgefüllt. Ohne Token wird nichts abgerufen.
-  - *„Teilen“ direkt aus Instagram:* Dafür braucht es eine iOS-Share-Extension bzw. einen Android-Share-Intent, also eine native Einrichtung (z. B. das Paket `expo-share-intent`) und einen Development-Build statt Expo Go. Die App wertet geteilten Text bereits aus, sobald er als `prepmeup://import?text=…` ankommt.
+### Import in drei Schritten
+
+1. **Link einfügen** (Website, Pinterest, Instagram – auch direkt aus der Zwischenablage). Prepmeup erkennt Rezeptname, Fotos, Zutaten mit Mengen und Einheiten, Schritte, Portionen, Zeit und Originalquelle (`src/domain/webImport.ts`):
+   - Rezeptseiten: strukturierte Daten nach schema.org/Recipe (JSON-LD), sonst Microdata, sonst Open-Graph-Angaben.
+   - Pinterest: Der Pin verweist auf das Originalrezept; diesem Link wird gefolgt.
+   - Instagram: Der Text steht nur in der Seitenbeschreibung oder über die Meta-oEmbed-Schnittstelle (`EXPO_PUBLIC_IG_OEMBED_TOKEN`, eigene freigegebene Meta-App nötig). Ohne Zugriff bietet die App sofort das Einfügen von Text oder Screenshot an.
+   - Texte werden bereinigt: Hashtags, @-Erwähnungen, Emojis, Links, Werbung, „Link in Bio“ & Co. und persönliche Einleitungen vor der Zutatenliste fallen weg.
+2. **Prüfen:** Foto (passendstes vorausgewählt, weitere Bilder zur Auswahl, eigenes Foto möglich), Zutaten, Schritte, Nährwerte, erkannte Kategorien, Profilstatus und – falls nötig – Zutatenalternativen. Fehlende Mengen oder Portionen werden markiert, nie erfunden. Korrekturen über „Zutaten oder Schritte korrigieren“.
+3. **Speichern:** Rezeptart bestätigen (vorgeschlagen) und in „Meine Rezepte“ oder der Familiensammlung speichern. Mit gewählten Alternativen werden das Original und eine verknüpfte persönliche Variante gespeichert.
+
+**Rezeptimport im Browser (optional):** Die iPhone-/Android-App liest Rezeptseiten direkt. Im Browser verbieten die meisten Seiten das Auslesen (CORS). Dafür liegt ein kleiner Proxy bei (`tools/import-proxy/worker.js`, Cloudflare Worker, kostenloser Tarif): Worker anlegen, Code einfügen, Variable `ALLOWED_ORIGIN` = `https://gg4s76mkb8-bot.github.io` setzen, dann die Worker-Adresse als Repository-Variable `EXPO_PUBLIC_IMPORT_PROXY` hinterlegen und die Pages-Veröffentlichung neu starten. Ohne Proxy funktioniert im Browser das Einfügen von Text oder Screenshot.
+
+Weitere Wege:
+- Deep Link: `prepmeup://import?url=<Link>` öffnet den Import und startet die Erkennung; `prepmeup://import?text=…` bereitet geteilten Text auf.
+- *„Teilen“ direkt aus Instagram/Pinterest* braucht eine iOS-Share-Extension bzw. einen Android-Share-Intent (z. B. `expo-share-intent`) und einen Development-Build statt Expo Go. Die App wertet geteilte Links und Texte aus, sobald sie als Deep Link ankommen.
+- Screenshots werden als Rezeptbild übernommen. Text aus Bildern liest die App nicht selbst – auf iPhone/iPad lässt sich der Text im Screenshot mit „Live Text“ markieren, kopieren und einfügen.
+
+### Automatische Ernährungskategorien
+
+`src/domain/classify.ts` – nur aus Zutaten, Mengen und Nährwerten, nie aus dem Rezeptnamen. Jede Kategorie ist *ja*, *nein* oder *nicht eindeutig überprüfbar* (gestrichelter Tag mit „?“), jeweils mit Begründung hinter dem Info-Symbol. Korrektur je Kategorie möglich (mit ✎ markiert).
+
+| Kategorie | Kriterium |
+| --- | --- |
+| Proteinreich | ≥ 20 % der Energie aus Protein |
+| Ballaststoffreich | ≥ 3 g je 100 kcal |
+| Zuckerarm | ≤ 5 g Zucker je 100 g Gericht |
+| Eisenreich | ≥ 4,2 mg je Portion (30 % des Referenzwerts) |
+| Glutenfrei / Laktosefrei | alle Zutaten erkannt und passend (Hafer nur mit Kennzeichnung „glutenfrei“) |
+| Vegetarisch / Vegan / Fleischlos | alle Zutaten erkannt und passend |
+| Histaminarm* | *nur „potenziell“: keine als histaminreich bekannte und keine unklare Zutat; keine Garantie |
+
+### Rezeptart
+
+Beim Speichern wählt man nur noch die Rezeptart (Mehrfachauswahl): Frühstück, Mittagessen, Abendessen, Snack, Kuchen, Dessert, Gebäck, Getränke, Beilagen, Fingerfood, Brotdose/Lunchbox. Die App schlägt passende Arten vor; daraus ergeben sich die Mahlzeiten im Wochenplan (Beilagen werden nicht allein eingeplant). In der Rezeptliste lässt sich nach Rezeptart filtern.
+
+### Nährwerte mit Fokus
+
+Pro Portion: **Protein groß**, darunter Kalorien, Eisen, Magnesium, Vitamin C, Omega-3 und Gemüse. Kohlenhydrate, Fett, Ballaststoffe, Zucker, Calcium, Zink und Obst stehen unter „Weitere Nährwerte“. Optional „% Tagesbedarf“ (Protein/Energie aus dem persönlichen Bedarf, Mikronährstoffe nach D-A-CH-Referenzwerten für Erwachsene). Mikronährstoffe sind Richtwerte nach BLS/USDA (`src/domain/micros.ts`): „≈“ = geschätzt, „≥“ = unvollständig, „–“ = keine Daten. Fehlende Daten zählen nie als 0.
+
+### Zutatenalternativen per Auswahlrädchen
+
+`src/domain/alternatives.ts`: Passt eine Zutat nicht zum Profil (Gluten, Laktose, Allergien, Ernährungsform, Histamin, gesperrte Zutaten), zeigt das Rädchen Original und alle passenden Alternativen; die passendste ist vorausgewählt, „Übernehmen“ bestätigt. Beispiele: Weizenmehl → glutenfreie Mehlmischung / Reismehl / Buchweizenmehl; Milch → laktosefrei / Mandel / Soja; Sahne → laktosefrei / pflanzliche Kochcreme; Haferflocken → glutenfrei / Hirseflocken. Jede Alternative wird gegen *alle* gespeicherten Regeln geprüft. Nicht 1:1 Tauschbares wird umgerechnet (1 Ei → 10 g Leinsamen + 30 ml Wasser mit Vorbereitungsschritt, Butter → 80 % Öl, Hack → 40 % rote Linsen); die Schritte nennen die neue Zutat samt Hinweis.
+
+Danach aktualisieren sich Zutaten, Mengen, Schritte, Nährwerte, Kategorien und Status. **Als meine Variante speichern** legt eine verknüpfte Variante an (das Original bleibt) und ersetzt das Rezept in laufenden und künftigen Wochenplänen – damit stimmt auch die Einkaufsliste. Bei Familienrezepten wählt man unter **Für Personen anpassen** je Person eine eigene Alternative.
+
+### Status
+
+Vier kurze Stufen: **Passt zu deinem Profil · Anpassung verfügbar · Verträglichkeit prüfen · Nicht geeignet**. Details hinter dem Info-Symbol. Hinweise zu Allergien (Kreuzkontakt), Zöliakie, Histamin und nicht eindeutig überprüfbaren Zutaten bleiben immer sichtbar.

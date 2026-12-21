@@ -5,6 +5,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
+import { AltSuggestion, alternativesFor } from '../../domain/alternatives';
+import { AltWheel } from '../recipeParts';
 import { adaptRecipe, CHANGE_LABEL, COMPONENT_LABEL, Component, variantFrom } from '../../domain/adaptation';
 import { uid } from '../../domain/dates';
 import { SUITABILITY_ICON, SUITABILITY_LABEL } from '../../domain/suitability';
@@ -31,6 +33,7 @@ export function AdaptSheet({ s }: { s: Extract<SheetState, { type: 'adapt' }> })
   const [people, setPeople] = useState<string[]>(Object.keys(fam.diners));
   const [slot, setSlot] = useState<Slot>(s.slot ?? recipe?.mealTypes.find((m) => m !== 'snack') ?? 'lunch');
   const [over, setOver] = useState<Overrides>({});
+  const [wheelOpen, setWheelOpen] = useState<string | undefined>();
   const a = useMemo(() => (recipe ? adaptRecipe(recipe, people.map((id) => fam.diners[id]).filter(Boolean), slot) : undefined), [recipe, people, slot, fam.diners]);
   if (!recipe || !a) return null;
   const isFamilyRecipe = !!famRecipes[recipe.id];
@@ -102,6 +105,31 @@ export function AdaptSheet({ s }: { s: Extract<SheetState, { type: 'adapt' }> })
                       {c.factor !== undefined ? ` ×${fmtNum(c.factor, 2)}` : ''}
                     </Text>
                     <Text style={F.tiny}>{c.reason}</Text>
+                    {c.kind === 'swap' && c.ingredientId && c.status !== 'rejected' && (() => {
+                      const orig = recipe.ingredients.find((x) => x.id === c.ingredientId);
+                      const alts = orig && p.diner.rules ? alternativesFor(orig, p.diner.rules) : [];
+                      if (!orig || alts.length < 2) return null;
+                      const key = `${p.diner.id}:${i}`;
+                      const sug: AltSuggestion = { ingredientId: orig.id, from: orig.name, reason: c.reason, level: 'block', options: [{ name: orig.name, amount: orig.amount, unit: orig.unit, original: true }, ...alts], best: Math.max(1, alts.findIndex((a) => a.foodId === c.foodId) + 1) };
+                      return wheelOpen === key ? (
+                        <AltWheel
+                          s={sug}
+                          testID={`adapt-wheel-${p.diner.id}-${i}`}
+                          initial={c.foodId}
+                          onConfirm={(o) => {
+                            const next = changes.map((x, k) => (k === i ? (o.original ? { ...x, status: 'rejected' as const } : { ...x, foodId: o.foodId, name: o.name, status: 'accepted' as const }) : x));
+                            const v = variantFrom({ ...p, changes: next }, saved?.id ?? uid('v'));
+                            v.changes = next.filter((x) => x.kind !== 'portion');
+                            store(v, p.diner.id);
+                            setOver({ ...over, [p.diner.id]: {} });
+                            setWheelOpen(undefined);
+                            ui.showToast(`${p.diner.name}: ${o.original ? orig.name : o.name} übernommen`);
+                          }}
+                        />
+                      ) : (
+                        <Button testID={`adapt-alt-${p.diner.id}-${i}`} small kind="soft" icon="swap-vertical-outline" label="Andere Alternative wählen" onPress={() => setWheelOpen(key)} />
+                      );
+                    })()}
                     {c.kind !== 'portion' && (
                       <Row>
                         <Chip label="Übernehmen" selected={c.status !== 'rejected'} onPress={() => setC(i, { status: 'accepted' })} />

@@ -77,8 +77,12 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   // ── Auswahlrädchen: Geburtsdatum, Größe, Gewicht ──
   const wv = async (t) => (await id(t).getAttribute('data-value')) ?? '';
   const pickItem = async (t, v) => {
-    await id(`${t}-item-${v}`).click();
-    await page.waitForTimeout(250);
+    // Rädchen rasten nach dem Scrollen ein – bei Bedarf erneut tippen, bis der Wert steht
+    for (let k = 0; k < 4; k++) {
+      await id(`${t}-item-${v}`).click();
+      await page.waitForTimeout(300);
+      if ((await id(t).getAttribute('data-value')) === String(v)) return;
+    }
   };
   await id('ob-birth-open').click();
   await id('ob-birth-day').waitFor();
@@ -209,14 +213,28 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   check((await meter()) > p1, 'Portionsänderung aktualisiert die Tagesbilanz');
   await shot('05-woche');
 
-  // Instagram-Import
+  // Instagram-Import: Instagram gibt Texte nicht frei → Text einfügen, Prepmeup bereinigt und strukturiert
+  await page.route(/instagram\.com/, (r) => r.abort());
   await id('action-import').click();
+  await id('import-steps').waitFor();
+  check((await id('import-steps').innerText()).replace(/\s+/g, ' ').includes('1 Link 2 Prüfen 3 Speichern'), 'Import in drei Schritten: Link · Prüfen · Speichern');
   await id('import-link').fill('https://www.instagram.com/reel/C9xYz_12AB/?igsh=abc123');
   check((await id('import-link-status').innerText()) === 'Instagram-Link erkannt', 'Instagram-Link erkannt');
-  await id('import-caption').fill('Quark-Bowl\nFür 2 Portionen, fertig in 5 Minuten.\n\nZutaten:\n- 500 g Magerquark\n- 200 g Heidelbeeren\n- 60 g Haferflocken\n- ½ Päckchen Vanillezucker\n- 1 Prise Salz\n\nZubereitung:\n1. Alles verrühren.');
+  await id('import-analyze').click();
+  await id('import-caption').waitFor();
+  check((await id('import-sheet').innerText()).includes('Instagram gibt Rezepttexte nicht frei'), 'Zugriff gesperrt → kurzer Hinweis, Text oder Screenshot einfügen');
+  await id('import-caption').fill('Quark-Bowl 🫐✨\nIhr habt so oft nach meinem Lieblingsfrühstück gefragt, heute zeige ich es euch endlich!\nFür 2 Portionen, fertig in 5 Minuten.\n\nZutaten:\n- 500 g Magerquark\n- 200 g Heidelbeeren\n- 60 g Haferflocken\n- ½ Päckchen Vanillezucker\n- 1 Prise Salz\n\nZubereitung:\n1. Alles verrühren.\n\nSpeichere dir das Rezept! Link in Bio 👉 #frühstück #protein @prepqueen');
   await id('import-draft').click();
+  await id('import-review').waitFor();
+  check((await id('import-title').inputValue()) === 'Quark-Bowl', 'Titel ohne Emojis übernommen');
+  const rev = await id('import-review').innerText();
+  check(!/#|@prepqueen|Link in Bio|Ihr habt/.test(rev), 'Hashtags, Erwähnungen, Aufrufe und persönliche Einleitung entfernt');
+  check((await id('import-kind-breakfast').getAttribute('aria-selected')) === 'true' || (await id('import-kind-breakfast').getAttribute('aria-checked')) === 'true', 'Rezeptart „Frühstück“ automatisch vorgeschlagen');
+  check((await id('import-cats').innerText()).includes('Vegetarisch'), 'Ernährungskategorien automatisch erkannt (Vegetarisch)');
+  check(await id('protein-per-serving').isVisible(), 'Nährwerte bereits im Prüfschritt');
+  await id('import-edit').click();
   await id('editor-sheet').waitFor();
-  check((await id('editor-title').inputValue()) === 'Quark-Bowl', 'Titel aus Caption übernommen');
+  check((await id('editor-title').inputValue()) === 'Quark-Bowl', 'Korrektur im Editor möglich: Titel übernommen');
   check((await id('ing-amount-3').inputValue()) === '½' && (await id('ing-unit-3').innerText()).includes('Päckchen'), 'Import: „½ Päckchen Vanillezucker“ mit Bruch und Einheit erkannt');
   check((await id('ing-unit-4').innerText()).includes('Prise'), 'Import: „1 Prise Salz“ erkannt');
   check((await id('unit-size-3').innerText()).includes('8 g'), 'Bekannte Größe angezeigt: 1 Päckchen Vanillezucker ≈ 8 g');
@@ -229,7 +247,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   check((await id('unit-size-2').innerText()).includes('Keine Standardgröße'), 'Ohne bekannte Größe: Hinweis auf optionale g/ml-Angabe');
   await id('unit-size-amount-2').fill('30');
   check((await id('unit-size-2').innerText()).includes('Eigene Angabe'), 'Eigene Größe je Einheit wird übernommen');
-  await id('editor-meal-breakfast').click();
+  check((await id('editor-kind-breakfast').getAttribute('aria-selected')) === 'true' || (await id('editor-kind-breakfast').getAttribute('aria-checked')) === 'true', 'Editor: Rezeptart aus dem Import übernommen');
   await id('editor-save').click();
   await id('toast').waitFor();
   check((await id('toast').innerText()) === 'Rezept angelegt', 'Importiertes Rezept gespeichert');
@@ -293,6 +311,86 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('detail-servings-plus').click();
   await page.waitForTimeout(200);
   check((await id('recipe-detail').innerText()).includes('¾ Päckchen'), 'Portionsanpassung skaliert Päckchen (2 → 3 Portionen: ¾ Päckchen)');
+
+  // ── Import über einen Website-Link (schema.org/Recipe) ──
+  const RECIPE_HTML = `<!doctype html><html><head><title>Spinat-Pfannkuchen | Rezepte</title>
+<meta property="og:image" content="https://rezepte.example/img/og.svg">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe","name":"Spinat-Pfannkuchen","image":["https://rezepte.example/img/a.png","https://rezepte.example/img/b.png"],"recipeYield":"4","totalTime":"PT30M",
+"recipeIngredient":["200 g Weizenmehl","300 ml Milch","2 Eier","150 g Spinat","1 EL Butter"],
+"recipeInstructions":[{"@type":"HowToStep","text":"Weizenmehl, Milch und Eier glatt rühren."},{"@type":"HowToStep","text":"Spinat fein hacken und unterheben."},{"@type":"HowToStep","text":"In Butter dünne Pfannkuchen ausbacken."}]}</script></head><body>Werbung</body></html>`;
+  const IMG = { 'a.png': fs.readFileSync(path.join(__dirname, 'fixtures', 'rezept-a.png')), 'b.png': fs.readFileSync(path.join(__dirname, 'fixtures', 'rezept-b.png')) };
+  await page.route(/rezepte\.example/, (r) =>
+    r.request().url().includes('/img/')
+      ? r.fulfill({ status: 200, contentType: 'image/png', body: IMG[r.request().url().split('/').pop()] ?? IMG['a.png'], headers: { 'Access-Control-Allow-Origin': '*' } })
+      : r.fulfill({ status: 200, contentType: 'text/html', body: RECIPE_HTML, headers: { 'Access-Control-Allow-Origin': '*' } }),
+  );
+  await id('back').click().catch(() => {});
+  await id('import-recipe').click();
+  await id('import-link').fill('https://rezepte.example/spinat-pfannkuchen');
+  await shot('08-import-link');
+  await id('import-analyze').click();
+  await id('import-review').waitFor();
+  check((await id('import-title').inputValue()) === 'Spinat-Pfannkuchen', 'Link-Import: Rezeptname automatisch erkannt');
+  const meta = await id('import-meta').innerText();
+  check(meta.includes('30 Min.') && meta.includes('rezepte.example'), 'Link-Import: Zubereitungszeit und Originalquelle');
+  check((await id('import-servings-value').innerText()).includes('4 Portionen'), 'Link-Import: Portionsanzahl übernommen');
+  const ingText = await id('import-ingredients').innerText();
+  check(ingText.includes('200 g') && ingText.includes('Weizenmehl') && ingText.includes('2 Stück'), 'Link-Import: Zutaten mit Mengen und Einheiten');
+  check((await id('import-steps-list').innerText()).includes('Pfannkuchen ausbacken'), 'Link-Import: Schritt-für-Schritt-Anleitung');
+  check((await id('import-photo-0').count()) === 1 && (await id('import-photo-1').count()) === 1 && (await id('import-photo-2').count()) === 0, 'Passendstes Foto gewählt, alternative Bilder zur Auswahl (ohne SVG)');
+  await page.waitForTimeout(300);
+  await shot('08a-import-pruefen');
+  await id('import-photo-1').click();
+  check((await id('import-photo-1').getAttribute('aria-checked')) === 'true', 'Alternatives Bild gewählt');
+  const cats = await id('import-cats').innerText();
+  check(cats.includes('Vegetarisch') && !cats.includes('Glutenfrei'), 'Kategorien aus Zutaten: vegetarisch, nicht glutenfrei');
+  await id('import-cats-toggle').click();
+  check((await id('import-cats').innerText()).includes('nicht aus dem Rezeptnamen'), 'Kategorien mit nachvollziehbaren Kriterien prüfbar');
+  await id('import-cats-toggle').click();
+  check((await id('profile-status').innerText()).includes('Anpassung verfügbar'), 'Status kurz: „Anpassung verfügbar“ (Spinat bei Histamin)');
+  check((await id('import-status').innerText()).includes('keine garantierte Verträglichkeit'), 'Histamin-Hinweis bleibt sichtbar, keine Garantie');
+  const altRow = page.locator('[data-testid^="import-alts-"]:not([data-testid*="wheel"])').first();
+  await altRow.click();
+  const wheel = page.locator('[data-testid^="import-alts-wheel-"][data-value]').first();
+  const wheelId = await wheel.getAttribute('data-testid');
+  check(!!wheelId && (await id(wheelId).getAttribute('data-value')) === 'brokkoli', 'Alternativen-Rädchen: passendste Alternative vorausgewählt');
+  check((await id(`${wheelId}-item-orig`).count()) === 1, 'Rädchen zeigt Originalzutat und Alternativen');
+  await pickItem(wheelId, 'zucchini');
+  check((await id(wheelId).getAttribute('data-value')) === 'zucchini', 'Andere Alternative per Rädchen gewählt');
+  await shot('08b-import-alternative');
+  await id(`${wheelId}-confirm`).click();
+  await page.waitForTimeout(200);
+  check((await id('import-ingredients').innerText()).includes('Zucchini') && (await id('import-steps-list').innerText()).includes('Zucchini fein hacken'), 'Nach Bestätigung: Zutatenliste und Schritte angepasst');
+  await id('import-kind-dinner').click();
+  await id('import-save').click();
+  await id('toast').waitFor();
+  check((await id('toast').innerText()) === 'Rezept und Variante gespeichert', 'Original gespeichert, angepasste Version als persönliche Variante');
+  await id('recipe-search').fill('Spinat');
+  await page.waitForTimeout(200);
+  check((await page.locator('[data-testid^="recipe-r_"]').count()) === 2, 'Original und Variante in der Rezeptesammlung');
+  check((await page.locator('[data-testid^="recipe-r_"]').first().innerText()).match(/Vegetarisch|Anpassung|Passt/) !== null, 'Rezeptkarte mit dezenten Kategorie-Tags und Status');
+  await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Variante' }).first().click();
+  await id('recipe-detail').waitFor();
+  check((await id('recipe-detail').innerText()).includes('Deine Variante von „Spinat-Pfannkuchen“'), 'Variante mit Original verknüpft');
+  check((await id('profile-status').innerText()).includes('Passt zu deinem Profil'), 'Variante passt zum Profil');
+  await id('back').click().catch(() => {});
+  await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Spinat-Pfannkuchen' }).filter({ hasNotText: 'Variante' }).first().click();
+  await id('recipe-detail').waitFor();
+  const proteinBig = await id('protein-per-serving').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  check(proteinBig >= 40, 'Protein besonders prominent');
+  for (const t of ['nut-kcal', 'nut-iron', 'nut-magnesium', 'nut-vitc', 'nut-omega3', 'nut-veg']) check(await id(t).isVisible(), `Fokuswert sichtbar: ${t.replace('nut-', '')}`);
+  check((await id('macros-per-serving').count()) === 0, 'Weitere Nährwerte standardmäßig eingeklappt');
+  await id('more-nutrients').click();
+  check((await id('macros-per-serving').innerText()).includes('Kohlenhydrate'), '„Weitere Nährwerte“ ausklappbar');
+  const p1x = await id('protein-per-serving').innerText();
+  await id('pct-toggle').click();
+  check((await id('nutrition-card').innerText()).includes('% deines Tagesbedarfs'), 'Optional: Anteil am persönlichen Tagesbedarf');
+  check(/[≈≥]/.test(await id('nut-iron').innerText()) && (await id('nutrition-note').innerText()).includes('geschätzt'), 'Geschätzte bzw. unvollständige Werte gekennzeichnet');
+  await id('detail-servings-plus').click();
+  check((await id('protein-per-serving').innerText()) === p1x, 'Werte pro Portion bleiben bei mehr Portionen gleich');
+  await shot('08c-rezept-naehrwerte');
+  await id('back').click().catch(() => {});
+  await id('recipe-search').fill('');
   await id('back').click().catch(() => {});
   await id('recipe-search').fill('');
   await id('tab-einkauf').click();

@@ -31,11 +31,14 @@ export function Wheel<T extends string | number>({
   testID,
   label,
   align = 'center',
+  fontSize = 20,
 }: {
   items: WheelItem<T>[];
   value: T;
   onChange: (v: T) => void;
-  width?: number;
+  width?: number | '100%';
+  /** kleinere Schrift für lange Texte (z. B. Zutatenalternativen) */
+  fontSize?: number;
   testID?: string;
   /** Name für Screenreader, z. B. „Größe in Zentimetern“ */
   label: string;
@@ -138,7 +141,7 @@ export function Wheel<T extends string | number>({
               onPress={() => select(i, true)}
               style={{ height: ITEM_H, justifyContent: 'center', paddingHorizontal: 8 }}
             >
-              <Animated.Text style={[{ fontFamily: FONT[700], fontSize: 20, color: C.navy, textAlign: align, opacity, transform: [{ scale }] }, F.num]}>
+              <Animated.Text numberOfLines={1} style={[{ fontFamily: FONT[700], fontSize, color: C.navy, textAlign: align, opacity, transform: [{ scale }] }, F.num]}>
                 {it.label}
               </Animated.Text>
             </Pressable>
@@ -150,12 +153,12 @@ export function Wheel<T extends string | number>({
 }
 
 /** Rahmen mit Titel, Rädchen nebeneinander und Einheit neben dem gewählten Wert. */
-export function WheelGroup({ title, children, unit, aside, testID }: { title: string; children: React.ReactNode; unit?: string; aside?: React.ReactNode; testID?: string }) {
+export function WheelGroup({ title, children, unit, aside, testID, stretch }: { title: string; children: React.ReactNode; unit?: string; aside?: React.ReactNode; testID?: string; stretch?: boolean }) {
   return (
     <View style={{ gap: 6 }} testID={testID}>
       <Text style={[F.small, { fontFamily: FONT[600], color: C.navy }]}>{title}</Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: S.md, flexWrap: 'wrap' }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.white, borderRadius: R.lg, borderWidth: 1.5, borderColor: C.line, paddingHorizontal: 6 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.white, borderRadius: R.lg, borderWidth: 1.5, borderColor: C.line, paddingHorizontal: 6, ...(stretch ? { flex: 1, minWidth: 240 } : null) }}>
           {/* durchgehendes Band hinter dem gewählten Wert */}
           <View pointerEvents="none" style={{ position: 'absolute', left: 6, right: 6, top: (ITEM_H * (VISIBLE - 1)) / 2, height: ITEM_H, borderRadius: R.sm, backgroundColor: C.pinkSoft }} />
           {children}

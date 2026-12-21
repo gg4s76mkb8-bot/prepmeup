@@ -93,6 +93,8 @@ export interface AppState {
   /** Personalisierte Variante speichern (bleibt mit dem Basisrezept verknüpft) */
   saveVariant: (recipeId: string, v: RecipeVariant) => void;
   deleteVariant: (recipeId: string, variantId: string) => void;
+  /** Rezept in laufenden und künftigen Wochenplänen durch eine Variante ersetzen – gibt die Anzahl zurück */
+  replaceInPlans: (fromId: string, toId: string, fromWeek: string) => number;
   upsertEvent: (e: PlanEvent) => void;
   deleteEvent: (id: string) => void;
   upsertSport: (s: SportSession) => void;
@@ -239,6 +241,19 @@ export const useStore = create<AppState>()(
         hydrated: false,
 
         upsertRecipe: (r) => set((s) => ({ recipes: { ...s.recipes, [r.id]: { ...r, updatedAt: Date.now() } } })),
+        replaceInPlans: (fromId, toId, fromWeek) => {
+          let n = 0;
+          const swap = (p?: WeekPlan): WeekPlan | undefined => {
+            if (!p) return p;
+            const entries = p.entries.map((e) => (e.recipeId === fromId ? (n++, { ...e, recipeId: toId }) : e));
+            const batches = p.batches.map((b) => (b.recipeId === fromId ? { ...b, recipeId: toId } : b));
+            return { ...p, entries, batches };
+          };
+          set((s) => ({
+            weeks: Object.fromEntries(Object.entries(s.weeks).map(([w, ws]) => [w, w >= fromWeek ? { ...ws, draft: swap(ws.draft), accepted: swap(ws.accepted) } : ws])),
+          }));
+          return n;
+        },
         deleteRecipe: (id) =>
           set((s) => {
             const { [id]: _, ...rest } = s.recipes;

@@ -1,3 +1,4 @@
+import { KINDS, KIND_LABEL, RecipeKind, kindsFromSlots, kindsOf, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useMemo, useState } from 'react';
@@ -7,8 +8,7 @@ import { FOODS, FOOD_BY_ID, matchFood, normalizeName } from '../../domain/foods'
 import { RecipeDraft } from '../../domain/instagram';
 import { recipeNutrition } from '../../domain/nutrition';
 import { GLUTEN_NOTE, STATUS_LABEL, allergenText, checkIngredient, checkRecipe, glutenOf, rulesOf } from '../../domain/rules';
-import { CATEGORIES } from '../../domain/catalog';
-import { Ingredient, Recipe, SLOTS, SLOT_LABEL, Slot, Unit } from '../../domain/types';
+import { Ingredient, Recipe, Unit } from '../../domain/types';
 import { LOOSE_UNITS, fmtFraction, fmtNum, fractionUnit, parseAmount, unitConversion, unitLabel } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { Button, Chip, Field, IconButton, Notice, Row, Sheet, Stepper, Tag } from '../components';
@@ -60,8 +60,9 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   const [photoUri, setPhotoUri] = useState(existing?.photoUri ?? draft?.photoUri);
   const [servings, setServings] = useState<number | undefined>(existing && !existing.isIdea ? existing.servings : draft?.servings ?? (draft || existing?.isIdea ? undefined : 2));
   const [minutes, setMinutes] = useState(numStr(existing?.minutes ?? draft?.minutes));
-  const [category, setCategory] = useState(existing?.category ?? 'Sonstiges');
-  const [mealTypes, setMealTypes] = useState<Slot[]>(existing?.mealTypes ?? draft?.mealTypes ?? []);
+  const [kinds, setKinds] = useState<RecipeKind[]>(existing ? kindsOf(existing) : (draft?.kinds ?? kindsFromSlots(draft?.mealTypes ?? [])));
+  const mealTypes = useMemo(() => slotsOfKinds(kinds), [kinds]);
+  const category = kinds[0] ? KIND_LABEL[kinds[0]] : (existing?.category ?? 'Sonstiges');
   const [tags, setTags] = useState<string[]>(existing?.tags ?? draft?.tags ?? []);
   const [newTag, setNewTag] = useState('');
   const [sourceUrl, setSourceUrl] = useState(existing?.sourceUrl ?? draft?.sourceUrl ?? '');
@@ -127,17 +128,24 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       minutes: toNum(minutes),
       category,
       mealTypes,
+      kinds,
       tags,
       favorite: existing?.favorite ?? false,
+      photoCandidates: existing?.photoCandidates,
+      catOverrides: existing?.catOverrides,
+      variantOf: existing?.variantOf,
+      variants: existing?.variants,
+      occasion: existing?.occasion,
       manualPerServing: mp !== undefined || mk !== undefined ? { protein: mp, kcal: mk } : undefined,
       sourceUrl: sourceUrl.trim() || undefined,
       isIdea: ingredients.length === 0 && cleanSteps.length === 0 ? true : undefined,
       storage: existing?.storage,
-      importInfo: existing?.importInfo ?? (draft ? { from: 'instagram', taken: draft.taken, missing: draft.missing } : undefined),
+      importInfo: existing?.importInfo ?? (draft ? { from: draft.from ?? 'instagram', taken: draft.taken, missing: draft.missing, site: draft.site } : undefined),
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
-  }, [ings, manualP, manualK, steps, existing, title, photoUri, servings, minutes, category, mealTypes, tags, sourceUrl, draft]);
+  }, [ings, manualP, manualK, steps, existing, title, photoUri, servings, minutes, category, mealTypes, kinds, tags, sourceUrl, draft]);
+  const suggested = useMemo(() => (kinds.length ? [] : suggestKinds(recipe)), [kinds.length, recipe]);
   const n = recipeNutrition(recipe);
   const rules = rulesOf(store.profile);
   const check = checkRecipe(recipe, rules);
@@ -145,7 +153,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   const problems: string[] = [];
   if (!title.trim()) problems.push('Titel fehlt');
   if (servings === undefined && !recipe.isIdea) problems.push('Portionszahl bitte angeben – sie stand nicht in der Quelle');
-  if (!recipe.isIdea && mealTypes.length === 0) problems.push('Mindestens eine Mahlzeit wählen (für den Wochenplan)');
+  if (!recipe.isIdea && kinds.length === 0) problems.push('Mindestens eine Rezeptart wählen');
   const openIssues = ings.filter((i) => i.name.trim() && (toNum(i.amount) === undefined || i.issues.length > 0)).length;
 
   const save = () => {
@@ -178,7 +186,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       }
     >
       {draft && (
-        <Notice icon="logo-instagram" text={`Übernommen: ${draft.taken.join(', ') || 'nichts'}.`}>
+        <Notice icon="download-outline" text={`Übernommen: ${draft.taken.join(', ') || 'nichts'}.`}>
           {draft.missing.length > 0 && <Text style={[F.small, { color: C.navy, fontFamily: FONT[700] }]}>Fehlt oder unklar: {draft.missing.join(', ')}. Markierte Felder bitte prüfen – Prepmeup ergänzt keine Mengen selbst.</Text>}
         </Notice>
       )}
@@ -203,24 +211,22 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
         </View>
         <Field label="Zeitaufwand (Min.)" value={minutes} onChangeText={setMinutes} keyboardType="number-pad" style={{ width: 160 }} testID="editor-minutes" />
       </Row>
-      <View style={{ gap: 6 }}>
-        <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Passt zu (für den Wochenplan)</Text>
+      <View style={{ gap: 6 }} testID="editor-kinds">
+        <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Rezeptart</Text>
         <Row gap={6}>
-          {SLOTS.map((sl) => (
-            <Chip key={sl} testID={`editor-meal-${sl}`} label={SLOT_LABEL[sl]} selected={mealTypes.includes(sl)} onPress={() => setMealTypes(toggle(mealTypes, sl))} />
+          {KINDS.map((k) => (
+            <Chip key={k} testID={`editor-kind-${k}`} label={KIND_LABEL[k]} selected={kinds.includes(k)} onPress={() => setKinds(kinds.includes(k) ? kinds.filter((x) => x !== k) : [...kinds, k])} />
           ))}
         </Row>
+        {suggested.length > 0 && recipe.ingredients.length > 0 && (
+          <Pressable testID="editor-kind-suggest" accessibilityRole="button" onPress={() => setKinds(suggested)} style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+            <Ionicons name="sparkles-outline" size={16} color={C.navy} />
+            <Text style={[F.small, { color: C.navy, textDecorationLine: 'underline' }]}>Vorschlag übernehmen: {suggested.map((k) => KIND_LABEL[k]).join(', ')}</Text>
+          </Pressable>
+        )}
       </View>
       <View style={{ gap: 6 }}>
-        <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Kategorie</Text>
-        <Row gap={6}>
-          {CATEGORIES.map((c) => (
-            <Chip key={c} label={c} selected={category === c} onPress={() => setCategory(c)} />
-          ))}
-        </Row>
-      </View>
-      <View style={{ gap: 6 }}>
-        <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Merkmale</Text>
+        <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Eigene Merkmale (optional)</Text>
         <Row gap={6}>
           {[...new Set([...store.tags, ...tags])].map((t) => (
             <Chip key={t} testID={`editor-tag-${t}`} label={t} selected={tags.includes(t)} onPress={() => setTags(toggle(tags, t))} />

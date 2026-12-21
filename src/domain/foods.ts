@@ -222,7 +222,7 @@ export const FOODS: Food[] = [
   // Getreide
   f('haferflocken', 'Haferflocken (nicht als glutenfrei gekennzeichnet)', BG, 'grain', [13.5, 370, 7, 59, 10], '#D9C18F', { density: 0.4, aliases: ['hafer', 'oats', 'zarte haferflocken', 'kernige haferflocken'], pack: { amount: 500, unit: 'g' }, gluten: 'check', allergens: ['gluten'], micro: ['iron', 'magnesium', 'zinc'] }),
   f('haferflocken_gf', 'Haferflocken, glutenfrei', BG, 'grain', [13.5, 370, 7, 59, 10], '#DCC592', { density: 0.4, aliases: ['glutenfreie haferflocken', 'haferflocken glutenfrei'], pack: { amount: 500, unit: 'g' }, micro: ['iron', 'magnesium', 'zinc'] }),
-  f('hirse', 'Hirse (roh)', BG, 'grain', [11, 355, 4, 69, 4], '#E8CC6A', { density: 0.85, aliases: ['goldhirse', 'hirseflocken', 'millet'], pack: { amount: 500, unit: 'g' }, micro: ['iron', 'magnesium'] }),
+  f('hirse', 'Hirse (roh)', BG, 'grain', [11, 355, 4, 69, 4], '#E8CC6A', { density: 0.85, aliases: ['goldhirse', 'millet'], pack: { amount: 500, unit: 'g' }, micro: ['iron', 'magnesium'] }),
   f('reis', 'Reis (roh)', BG, 'grain', [7, 350, 0.6, 78, 1.4], '#F4EFE1', { density: 0.85, aliases: ['reis', 'basmatireis', 'jasminreis', 'rice', 'vollkornreis'], pack: { amount: 500, unit: 'g' } }),
   f('quinoa', 'Quinoa (roh)', BG, 'grain', [14, 360, 6, 64, 7], '#E3D2A7', { density: 0.8, aliases: ['quinoa'], pack: { amount: 500, unit: 'g' }, micro: ['iron', 'magnesium'] }),
   f('vollkornnudeln', 'Weizen-Vollkornnudeln (roh)', BG, 'grain', [13, 350, 2.5, 65, 8], '#D7B56D', { aliases: ['nudeln', 'pasta', 'spaghetti', 'penne', 'vollkornnudeln'], pack: { amount: 500, unit: 'g' }, gluten: 'contains', allergens: ['gluten'] }),
@@ -276,9 +276,9 @@ export const FOODS: Food[] = [
   // Ergänzung 3.0 – Familie, Brotdose, Ereignisse
   f('sonnenblumenoel', 'Sonnenblumenöl', OS, 'fat', [0, 884, 100, 0, 0], '#F2D46B', { density: 0.92, aliases: ['sonnenblumenöl', 'sunflower oil'], pack: { amount: 1000, unit: 'ml' }, state: 'verzehrfertig' }),
   f('rapsoel', 'Rapsöl', OS, 'fat', [0, 884, 100, 0, 0], '#E8C84A', { density: 0.92, aliases: ['rapsöl', 'pflanzenöl', 'rapeseed oil'], pack: { amount: 1000, unit: 'ml' }, micro: ['omega3'], state: 'verzehrfertig' }),
-  f('butter', 'Butter', KR, 'fat', [0.7, 741, 83, 0.6, 0], '#F6E3A0', { aliases: ['butter'], pack: { amount: 250, unit: 'g' }, allergens: ['milk'], dairy: 'animal', lactose: 'low', state: 'verzehrfertig' }),
+  f('butter', 'Butter', KR, 'fat', [0.7, 741, 83, 0.6, 0], '#F6E3A0', { density: 0.9, aliases: ['butter'], pack: { amount: 250, unit: 'g' }, allergens: ['milk'], dairy: 'animal', lactose: 'low', state: 'verzehrfertig' }),
   f('gouda', 'Gouda (jung)', KR, 'dairy', [25, 356, 27, 0, 0], '#F3CF6A', { aliases: ['gouda', 'käse', 'scheibenkäse', 'butterkäse'], pack: { amount: 250, unit: 'g' }, allergens: ['milk'], dairy: 'animal', lactose: 'low', histamine: 'avoid', histamineNote: 'gereifter Käse', micro: ['calcium'], state: 'verzehrfertig' }),
-  f('frischkaese', 'Frischkäse', KR, 'dairy', [6, 230, 21, 3.5, 0], '#FBF6EC', { aliases: ['frischkäse', 'cream cheese'], pack: { amount: 200, unit: 'g' }, allergens: ['milk'], dairy: 'animal', state: 'verzehrfertig' }),
+  f('frischkaese', 'Frischkäse', KR, 'dairy', [6, 230, 21, 3.5, 0], '#FBF6EC', { density: 1, aliases: ['frischkäse', 'cream cheese'], pack: { amount: 200, unit: 'g' }, allergens: ['milk'], dairy: 'animal', state: 'verzehrfertig' }),
   f('milch_lf', 'Milch laktosefrei 1,5 %', KR, 'dairy', [3.4, 47, 1.5, 4.9, 0], '#FAF8F2', { density: 1.03, aliases: ['laktosefreie milch', 'milch laktosefrei'], pack: { amount: 1000, unit: 'ml' }, allergens: ['milk'], micro: ['calcium', 'b12', 'iodine'], dairy: 'animal', state: 'verzehrfertig' }),
   f('sahne', 'Sahne 30 %', KR, 'dairy', [2.4, 292, 30, 3.2, 0], '#FFF9EE', { density: 1.0, aliases: ['sahne', 'schlagsahne', 'kochsahne'], pack: { amount: 200, unit: 'ml' }, allergens: ['milk'], dairy: 'animal', state: 'verzehrfertig' }),
   f('kokosjoghurt', 'Kokosjoghurt ungesüßt', KR, 'dairy', [1, 150, 13, 5, 1], '#F7F3EA', { aliases: ['kokosjoghurt', 'kokos joghurt'], pack: { amount: 400, unit: 'g' }, dairy: 'plant', state: 'verzehrfertig' }),
@@ -310,6 +310,13 @@ export const FOODS: Food[] = [
   f('kartoffelpueree', 'Kartoffeln (gegart)', OG, 'grain', [2, 80, 0.1, 17, 1.8], '#E8D28C', { aliases: ['gekochte kartoffeln', 'salzkartoffeln', 'kartoffelpüree'], state: 'gegart' }),
   f('reis_gekocht', 'Reis (gegart)', BG, 'grain', [2.7, 130, 0.3, 28, 0.4], '#F4EEDF', { aliases: ['gekochter reis', 'reis gekocht'], state: 'gegart', childNote: 'gegarter Reis: schnell abkühlen, nicht lange warmhalten' }),
   f('gemuese_tk', 'Gemüsemischung (TK)', TK, 'veg', [2.5, 40, 0.3, 6, 3], '#78A85A', { aliases: ['gemüsemischung', 'tk gemüse', 'pfannengemüse'], pack: { amount: 750, unit: 'g' } }),
+  // Alternativen für Unverträglichkeiten (Rezeptalternativen)
+  f('mehl_gf', 'Glutenfreie Mehlmischung', NS, 'grain', [4, 350, 1.5, 80, 4], '#F1EADB', { density: 0.6, aliases: ['glutenfreie mehlmischung', 'glutenfreies mehl', 'mehl glutenfrei', 'universalmehl glutenfrei'], pack: { amount: 1000, unit: 'g' } }),
+  f('hirseflocken', 'Hirseflocken', BG, 'grain', [10, 360, 4, 70, 4], '#E8D07A', { density: 0.4, aliases: ['hirseflocken'], pack: { amount: 500, unit: 'g' }, micro: ['iron', 'magnesium'], state: 'verzehrfertig' }),
+  f('sahne_lf', 'Sahne laktosefrei', KR, 'dairy', [2.4, 292, 30, 3.2, 0], '#FFF9EE', { density: 1.0, aliases: ['laktosefreie sahne', 'sahne laktosefrei'], pack: { amount: 200, unit: 'ml' }, allergens: ['milk'], dairy: 'animal', lactose: 'low', state: 'verzehrfertig' }),
+  f('kochcreme', 'Pflanzliche Kochcreme (Soja)', GP, 'dairy', [2.6, 176, 17.5, 3.4, 0.5], '#F4EFE3', { density: 1.0, aliases: ['pflanzliche kochcreme', 'soja cuisine', 'sojasahne', 'kochcreme pflanzlich', 'veganer sahneersatz'], pack: { amount: 200, unit: 'ml' }, allergens: ['soy'], histamine: 'check', histamineNote: 'Soja – individuell prüfen', dairy: 'plant', state: 'verzehrfertig' }),
+  f('joghurt_lf', 'Joghurt laktosefrei', KR, 'dairy', [3.8, 66, 3.5, 4.7, 0], '#F5F2EA', { density: 1.05, aliases: ['laktosefreier joghurt', 'joghurt laktosefrei'], pack: { amount: 500, unit: 'g' }, histamine: 'check', histamineNote: FERMENTED, allergens: ['milk'], micro: ['calcium'], dairy: 'animal', lactose: 'low', state: 'verzehrfertig' }),
+  f('quark_lf', 'Magerquark laktosefrei', KR, 'dairy', [12, 70, 0.3, 4, 0], '#F7F4EC', { density: 1.05, aliases: ['laktosefreier quark', 'quark laktosefrei'], pack: { amount: 500, unit: 'g' }, allergens: ['milk'], micro: ['calcium'], dairy: 'animal', lactose: 'low', state: 'verzehrfertig' }),
 ];
 
 // Abgeleitete Merkmale für Familien- und Ereignisplanung
@@ -397,6 +404,8 @@ export function matchFood(name: string): Food | undefined {
       if (n === c) score = 100;
       else if (new RegExp(`(^| )${c}( |$)`).test(n)) score = 50 + c.length;
       else if (n.startsWith(c) || n.endsWith(c)) score = 30 + c.length;
+      // „Skyr“ ↔ „Skyr natur“: kurzer Name entspricht dem Anfang des Lebensmittelnamens
+      else if (n.length >= 4 && c.startsWith(n + ' ')) score = 20 + n.length;
       if (score > (best?.score ?? 0)) best = { food, score };
     }
   }
