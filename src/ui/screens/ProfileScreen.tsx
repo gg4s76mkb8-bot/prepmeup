@@ -1,3 +1,4 @@
+import { HeightWheel, WeightWheel } from '../Wheel';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
@@ -37,8 +38,6 @@ export function ProfileBasics({ onDone }: { onDone?: () => void }) {
   const profile = useStore((s) => s.profile);
   const setProfile = useStore((s) => s.setProfile);
   const [age, setAge] = useState(String(profile.age));
-  const [weight, setWeight] = useState(String(profile.weightKg).replace('.', ','));
-  const [height, setHeight] = useState(profile.heightCm ? String(profile.heightCm) : '');
   const t = proteinTarget(profile);
   return (
     <View style={{ gap: S.md }}>
@@ -64,30 +63,10 @@ export function ProfileBasics({ onDone }: { onDone?: () => void }) {
           }}
           style={{ flex: 1, minWidth: 100 }}
         />
-        <Field
-          testID="profile-weight"
-          label="Gewicht (kg)"
-          value={weight}
-          keyboardType="decimal-pad"
-          onChangeText={(v) => {
-            setWeight(v);
-            const n = num(v);
-            if (n && n >= 30 && n < 300) setProfile({ weightKg: n });
-          }}
-          style={{ flex: 1, minWidth: 100 }}
-        />
-        <Field
-          testID="profile-height"
-          label="Größe (cm)"
-          value={height}
-          keyboardType="number-pad"
-          onChangeText={(v) => {
-            setHeight(v);
-            const n = num(v);
-            setProfile({ heightCm: n && n >= 120 && n < 240 ? Math.round(n) : undefined });
-          }}
-          style={{ flex: 1, minWidth: 100 }}
-        />
+      </Row>
+      <Row style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: S.lg }}>
+        <HeightWheel testID="profile-height" value={profile.heightCm ?? 170} onChange={(v) => setProfile({ heightCm: v })} />
+        <WeightWheel testID="profile-weight" value={profile.weightKg} onChange={(v) => setProfile({ weightKg: v })} />
       </Row>
       <View style={{ gap: 6 }}>
         <Text style={[F.small, { fontFamily: FONT[600], color: C.navy }]}>Proteinfaktor (g je kg Körpergewicht)</Text>

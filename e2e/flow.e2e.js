@@ -51,10 +51,16 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
 
   // ── Farbschema schon auf dem Willkommensbildschirm wählen (ohne Pflichtschritt) ──
   const startBg = () => id('welcome-start').evaluate((el) => getComputedStyle(el).backgroundColor);
-  check(await id('start-theme').isVisible(), 'Willkommen: dezenter Farbschema-Umschalter mit Palettenvorschau');
+  check(await id('start-theme').isVisible(), 'Willkommen: dezente Farbauswahl (zwei Farbkreise)');
+  const sw = await id('start-theme').boundingBox();
+  check(sw && sw.x + sw.width > 390 - 40 && sw.y < 80, 'Farbkreise oben rechts');
+  const round = await id('start-theme-candy').evaluate((el) => parseFloat(getComputedStyle(el.firstElementChild).borderTopLeftRadius) >= el.firstElementChild.getBoundingClientRect().width / 2 - 1);
+  check(round, 'Zwei runde Farbfelder');
+  check((await id('start-theme-candy').innerText()).trim().length > 0 && (await id('start-theme-harbor').innerText()).trim().length === 0, 'Aktive Auswahl mit kleinem Haken im Farbkreis');
   check((await id('start-theme-candy').getAttribute('aria-checked')) === 'true' && (await startBg()) === 'rgb(242, 117, 166)', 'Standard: Candy Pink Edition (#F275A6)');
   await id('start-theme-harbor').click();
   await id('start-theme-harbor').waitFor();
+  check((await id('start-theme-harbor').innerText()).trim().length > 0, 'Haken wandert zum gewählten Farbkreis');
   check((await id('start-theme-harbor').getAttribute('aria-checked')) === 'true' && (await startBg()) === 'rgb(91, 145, 191)', 'Harbor Blue gewählt → gesamtes Farbschema wechselt sofort (Ocean Blue #5B91BF)');
   check((await id('welcome').innerText()).includes('Less planning. More living.'), 'Claim bleibt im Harbor-Blue-Design erhalten');
   await shot('00b-willkommen-harbor');
@@ -68,16 +74,48 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   check(await id('claim-subtle').isVisible(), 'Onboarding: Claim dezent im Kopf');
   check((await id('ob-age').count()) === 0, 'Alter muss nicht manuell eingegeben werden');
   await id('ob-name').fill('Alex');
-  await id('ob-birth').fill('14031990');
+  // ── Auswahlrädchen: Geburtsdatum, Größe, Gewicht ──
+  const wv = async (t) => (await id(t).getAttribute('data-value')) ?? '';
+  const pickItem = async (t, v) => {
+    await id(`${t}-item-${v}`).click();
+    await page.waitForTimeout(250);
+  };
+  await id('ob-birth-open').click();
+  await id('ob-birth-day').waitFor();
+  await pickItem('ob-birth-year', 1990);
+  await pickItem('ob-birth-month', 3);
+  await pickItem('ob-birth-day', 14);
   const now = new Date();
   const expAge = now.getFullYear() - 1990 - (now < new Date(now.getFullYear(), 2, 14) ? 1 : 0);
-  check((await id('ob-birth').inputValue()) === '14.03.1990', 'Geburtsdatum wird beim Tippen formatiert (TT.MM.JJJJ)');
+  check((await wv('ob-birth-day')) === '14' && (await wv('ob-birth-month')) === '3' && (await wv('ob-birth-year')) === '1990', 'Geburtsdatum über drei Rädchen (Tag · Monat · Jahr) gewählt – ohne Tastatur');
   check((await id('ob-birth-age').innerText()).includes(`${expAge} Jahre`), `Alter wird direkt neben dem Geburtsdatum berechnet (${expAge} Jahre)`);
-  await id('ob-birth').fill('14.03.1991');
+  await pickItem('ob-birth-year', 1991);
   check((await id('ob-birth-age').innerText()).includes(`${expAge - 1} Jahre`), 'Alter aktualisiert sich sofort bei Änderung des Geburtsdatums');
-  await id('ob-birth').fill('14.03.1990');
-  await id('ob-height').fill('175');
-  await id('ob-weight').fill('70');
+  await pickItem('ob-birth-year', 1990);
+  // Größe per Mausrad scrollen: rastet auf ganze Zentimeter ein
+  await pickItem('ob-height', 175);
+  const hb = await id('ob-height').boundingBox();
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await page.mouse.wheel(0, 80);
+  await page.waitForTimeout(700);
+  check((await wv('ob-height')) === '177', `Größe: Rädchen scrollt in 1-cm-Schritten und rastet ein (175 → ${await wv('ob-height')} cm)`);
+  const snapped = await id('ob-height').evaluate((el) => {
+    const sc = el.querySelector('[data-wheel]') || el.querySelector('div');
+    return Math.abs(sc.scrollTop % 40) < 1 || Math.abs((sc.scrollTop % 40) - 40) < 1;
+  });
+  check(snapped, 'Wert in der Mitte eingerastet');
+  await pickItem('ob-height', 175);
+  check((await id('ob-height-group').innerText()).includes('cm'), 'Einheit „cm“ neben dem Wert');
+  await pickItem('ob-weight-kg', 69);
+  await pickItem('ob-weight-dec', 5);
+  check((await wv('ob-weight-kg')) === '69' && (await wv('ob-weight-dec')) === '5' && (await id('ob-weight-group').innerText()).includes('kg'), 'Gewicht 69,5 kg über zwei Rädchen (kg + Nachkommastelle)');
+  await pickItem('ob-weight-kg', 70);
+  await pickItem('ob-weight-dec', 0);
+  await id('ob-target-toggle').click();
+  await id('ob-target-kg').waitFor();
+  await pickItem('ob-target-kg', 68);
+  check((await wv('ob-target-kg')) === '68', 'Wunschgewicht (optional) im gleichen Rädchen-Design');
+  await shot('01a-raedchen');
   await shot('01-onboarding');
   await id('ob-next').click();
   // Mehrfachauswahl: persönliche und organisatorische Ziele
@@ -95,6 +133,15 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('activity-moderate').click();
   await id('ob-next').click();
   await id('pref-highProtein').click();
+  await id('pref-lowMeat').click();
+  await id('pref-lowSugar').click();
+  check(['pref-highProtein', 'pref-lowMeat', 'pref-lowSugar'].length === 3 && (await id('pref-lowMeat').getAttribute('aria-selected')) !== 'false', '„Wenig Fleisch“ als eigene Auswahl, kombinierbar mit „Proteinreich“ und „Zuckerarm“');
+  await id('low-meat').waitFor();
+  check((await id('low-meat-count-value').innerText()).includes('3'), 'Wenig Fleisch: Standard 3 fleischhaltige Mahlzeiten pro Woche');
+  await id('low-meat-count-minus').click();
+  check((await id('low-meat-count-value').innerText()).includes('2'), 'Anzahl fleischhaltiger Mahlzeiten pro Woche einstellbar');
+  check(/Linsen|Kichererbsen|Tofu/.test(await id('low-meat-alternatives').innerText()), 'Alternative Proteinquellen werden vorgeschlagen');
+  await shot('01c-wenig-fleisch');
   await id('ob-next').click();
   await id('int-histamine').click();
   await page.waitForTimeout(200);
@@ -265,9 +312,14 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('child-sheet').waitFor();
   await id('child-name').fill('Mia');
   const kid = new Date(now.getFullYear() - 7, now.getMonth(), now.getDate() - 1);
-  await id('child-birth').fill(`${String(kid.getDate()).padStart(2, '0')}.${String(kid.getMonth() + 1).padStart(2, '0')}.${kid.getFullYear()}`);
+  await id('child-birth-open').click();
+  await pickItem('child-birth-year', kid.getFullYear());
+  await pickItem('child-birth-month', kid.getMonth() + 1);
+  await pickItem('child-birth-day', kid.getDate());
+  check((await id('child-birth-year').locator('[data-testid="child-birth-year-item-1990"]').count()) === 0, 'Kinderprofil: altersgerechter Wertebereich (keine Jahrgänge über 18 Jahre)');
   check((await id('child-birth-age').innerText()).includes('7 Jahre'), 'Kinderprofil: Alter automatisch aus dem Geburtsdatum (7 Jahre)');
-  await id('child-weight').fill('23');
+  await pickItem('child-weight-kg', 23);
+  check((await wv('child-weight-kg')) === '23' && (await id('child-height-item-50').count()) === 1, 'Kinderprofil: Gewicht und Größe per Rädchen mit kindgerechtem Bereich');
   await id('child-save').click();
   await page.waitForTimeout(300);
   const members = await id('family-members').innerText();

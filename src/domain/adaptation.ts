@@ -17,6 +17,7 @@ import { checkIngredient, ingredientFood } from './rules';
 import { PersonCheck, Suitability, SUITABILITY_LABEL, applySubstitutions, checkForRules, findSubstitute, worst } from './suitability';
 import { DietRules, Ingredient, Recipe, RecipeVariant, Slot, VariantChange } from './types';
 import { fmtNum } from './units';
+import { LOW_MEAT_KEEP, meatAlternativeFor } from './lowMeat';
 
 /** Eine Person am Tisch (ich, Familienmitglied oder Gast). */
 export interface Diner {
@@ -34,6 +35,10 @@ export interface Diner {
   dislikes?: string[];
   likes?: string[];
   easyDigest?: boolean;
+  /** „Wenig Fleisch“: fleischreduzierte Variante anbieten */
+  lowMeat?: boolean;
+  /** Höchstzahl fleischhaltiger Mahlzeiten pro Woche (nur bei „Wenig Fleisch“) */
+  meatBudget?: number;
   mealShares?: Record<Slot, number>;
 }
 
@@ -196,11 +201,33 @@ export function adaptForDiner(recipe: Recipe, diner: Diner, slot: Slot, opts: { 
   }
   if (diner.child) reasons.push(`Altersgerechte Portion (×${fmtNum(f, 2)} einer Erwachsenenportion) – kein Kalorienziel für Kinder.`);
 
+  // 2b) „Wenig Fleisch“: fleischreduzierte Variante – halbe Fleischmenge, fehlendes Protein pflanzlich ergänzen
+  const reduce = new Map<string, number>();
+  const extra: Ingredient[] = [];
+  if (diner.lowMeat) {
+    for (const ing of base.ingredients) {
+      const fd = ingredientFood(ing);
+      if (!fd?.meat || ing.amount === undefined) continue;
+      if (merged.some((c) => c.kind === 'reduce' && c.ingredientId === ing.id && c.status === 'rejected')) continue;
+      const alt = meatAlternativeFor(ing, rules);
+      if (!alt) continue;
+      const grams = (ing.amount * factors.protein) / recipe.servings;
+      const missingProtein = (grams * (1 - LOW_MEAT_KEEP) * fd.protein) / 100;
+      const altGrams = Math.max(25, Math.round(((missingProtein / alt.protein) * 100) / 5) * 5);
+      reduce.set(ing.id, LOW_MEAT_KEEP);
+      const reason = `Wenig Fleisch: ${ing.name} halbiert, dafür ${fmtNum(altGrams)} g ${alt.name} – gleiches Protein`;
+      active.push({ kind: 'reduce', ingredientId: ing.id, name: ing.name, factor: LOW_MEAT_KEEP, reason, status: 'suggested' });
+      active.push({ kind: 'add', foodId: alt.id, name: alt.name, amount: altGrams, unit: 'g', reason, status: 'suggested' });
+      extra.push({ id: `x_${alt.id}`, name: alt.name, foodId: alt.id, amount: altGrams, unit: 'g' });
+    }
+  }
+
   // 3) Persönliche Zutatenliste
   let ingredients: Ingredient[] = base.ingredients.map((i) => ({
     ...i,
-    amount: i.amount === undefined ? undefined : Math.round(((i.amount * factors[componentOf(i)]) / recipe.servings) * 10) / 10,
+    amount: i.amount === undefined ? undefined : Math.round(((i.amount * factors[componentOf(i)] * (reduce.get(i.id) ?? 1)) / recipe.servings) * 10) / 10,
   }));
+  ingredients = ingredients.concat(extra);
 
   // 4) Beilage / Ergänzung bei großer Proteinlücke
   const nut0 = recipeNutrition({ ...base, ingredients, servings: 1, manualPerServing: undefined }).perServing;
@@ -218,6 +245,7 @@ export function adaptForDiner(recipe: Recipe, diner: Diner, slot: Slot, opts: { 
   }
   for (const c of active) {
     if ((c.kind === 'side' || c.kind === 'add') && c.foodId && c.amount) {
+      if (ingredients.some((i) => i.id === `x_${c.foodId}`)) continue;
       const fd = FOOD_BY_ID[c.foodId];
       ingredients = [...ingredients, { id: `x_${c.foodId}`, name: fd?.name ?? c.name ?? c.foodId, foodId: c.foodId, amount: c.amount, unit: c.unit ?? 'g' }];
     }
@@ -321,4 +349,5 @@ export const CHANGE_LABEL: Record<VariantChange['kind'], string> = {
   separate: 'Getrennt zubereiten',
   method: 'Zubereitung',
   omit: 'Weglassen',
+  reduce: 'Weniger Fleisch',
 };

@@ -11,6 +11,8 @@ import { toBase, fmtNum } from './units';
 import { PackSize, PantryItem, PlanEntry, PrepBatch, Profile, Recipe, SLOTS, Slot, WeekPlan } from './types';
 import { planningWeights } from './goals';
 
+import { alternativesText, isMeatRecipe, lowMeatActive, meatBudget, meatMealCount } from './lowMeat';
+
 const MEAT_FISH = new Set(['haehnchen', 'pute', 'rind', 'rinderhack', 'lachs', 'thunfisch', 'raeucherlachs', 'garnelen', 'schwein', 'speck', 'salami']);
 const ANIMAL = new Set([...MEAT_FISH, 'skyr', 'magerquark', 'huettenkaese', 'joghurt', 'milch', 'feta', 'mozzarella', 'parmesan', 'ei']);
 
@@ -223,6 +225,15 @@ export function planHints(plan: WeekPlan | undefined, recipes: Record<string, Re
           ? `Proteinziel an ${low} ${low === 1 ? 'Tag' : 'Tagen'} unterschritten – der übernommene Plan bleibt unverändert. „Woche neu vorschlagen“ berücksichtigt dein aktuelles Profil.`
           : `Proteinziel an ${low} ${low === 1 ? 'Tag' : 'Tagen'} mit den freigegebenen Rezepten nicht erreichbar – siehe Ergänzungsvorschlag am Tag.`,
       );
+    const budget = meatBudget(profile);
+    if (budget !== undefined) {
+      const meat = meatMealCount(plan.entries, recipes);
+      out.push(
+        meat > budget
+          ? `Wenig Fleisch: ${meat} fleischhaltige Mahlzeiten – mehr als deine gewünschten ${budget}, weil passende fleischlose Rezepte fehlen. Proteinquellen für dich: ${alternativesText(profile)}.`
+          : `Wenig Fleisch: ${meat} von höchstens ${budget} Mahlzeiten mit Fleisch, der Rest fleischlos. Protein kommt u. a. aus ${alternativesText(profile)}.`,
+      );
+    }
     const vegLow = sum.days.filter((d) => d.mealCount > 0 && d.nutr.veg < d.vegGoal - 0.5).length;
     if (vegLow) out.push(`Gemüseziel an ${vegLow} ${vegLow === 1 ? 'Tag' : 'Tagen'} nicht erreicht – z. B. eine Portion gegartes Gemüse ergänzen.`);
   }
@@ -261,6 +272,7 @@ export function suggestSupplement(
       f &&
       !(vegan && ANIMAL.has(f.id)) &&
       !(veggie && MEAT_FISH.has(f.id)) &&
+      !(lowMeatActive(profile) && f.meat) &&
       checkIngredient({ id: 'x', name: f.name, foodId: f.id, unit: 'g', amount: 100 }, rules).every((i) => i.level === 'info'),
   );
   let best: { s: Supplement; score: number } | undefined;
@@ -330,6 +342,11 @@ export function generateWeek(input: GenerateInput): WeekPlan {
   const month = Number(weekStart.slice(5, 7));
   // Ziele (Mehrfachauswahl) als weiche Gewichtung – verbindliche Regeln bleiben unberührt
   const W = planningWeights(profile);
+  const budget = meatBudget(profile);
+  const isMeat = new Map(pool.map((r) => [r.id, isMeatRecipe(r)]));
+  let meatMeals = 0;
+  /** passt eine (Fleisch-)Mahlzeit für n Tage noch ins Wochenbudget? */
+  const meatOk = (r: Recipe, n = 1) => budget === undefined || !isMeat.get(r.id) || meatMeals + n <= budget;
   const prefBonus = new Map(
     pool.map((r) => {
       let b = 0;
@@ -350,6 +367,11 @@ export function generateWeek(input: GenerateInput): WeekPlan {
       const seasonal = foods.filter((f) => f.season);
       if (seasonal.length) b += (seasonal.filter((f) => f.season!.includes(month)).length / seasonal.length - 0.5) * 0.6;
       if (foods.some((f) => f.micro?.includes('iron'))) b += 0.15;
+      // „Wenig Fleisch“: überwiegend fleischlos, pflanzliche Proteinquellen bevorzugen
+      if (budget !== undefined) {
+        if (isMeat.get(r.id)) b -= 0.6;
+        else if (foods.some((f) => f.kind === 'legume' || f.allergens?.includes('soy') || f.id === 'ei' || f.fish)) b += 0.35;
+      }
       return [r.id, b];
     }),
   );
@@ -379,6 +401,7 @@ export function generateWeek(input: GenerateInput): WeekPlan {
   const track = (e: PlanEntry) => {
     const r = byId[e.recipeId];
     used.set(e.recipeId, (used.get(e.recipeId) ?? 0) + 1);
+    if (isMeatRecipe(r)) meatMeals++;
     for (const i of r.ingredients) inUse.add(foodKeyOf(i));
     dayN[e.day] = add(dayN[e.day], scale(nutr.get(r.id) ?? recipeNutrition(r).perServing, e.servings));
   };
@@ -454,13 +477,17 @@ export function generateWeek(input: GenerateInput): WeekPlan {
   };
 
   const pick = (slot: Slot, day: number, filter: (r: Recipe) => boolean = () => true, days?: number[]) => {
-    let best: { r: Recipe; servings: number; score: number } | undefined;
-    for (const r of pool) {
-      if (!r.mealTypes.includes(slot) || !filter(r)) continue;
-      const s = score(r, day, slot, days);
-      if (!best || s.score > best.score) best = { r, ...s };
-    }
-    return best;
+    const run = (ok: (r: Recipe) => boolean) => {
+      let best: { r: Recipe; servings: number; score: number } | undefined;
+      for (const r of pool) {
+        if (!r.mealTypes.includes(slot) || !filter(r) || !ok(r)) continue;
+        const s = score(r, day, slot, days);
+        if (!best || s.score > best.score) best = { r, ...s };
+      }
+      return best;
+    };
+    // Fleischbudget einhalten; nur wenn es gar kein fleischloses Rezept gibt, bleibt die Mahlzeit nicht leer
+    return run((r) => meatOk(r, days?.length ?? 1)) ?? (budget !== undefined ? run(() => true) : undefined);
   };
 
   // 1) Meal-Prep-Chargen fürs Mittagessen
@@ -495,7 +522,7 @@ export function generateWeek(input: GenerateInput): WeekPlan {
       if (occupied(day, slot)) continue;
       const choice = pick(slot, day);
       const fb = freeBatch(day, slot);
-      if (fb) {
+      if (fb && meatOk(byId[fb.recipeId])) {
         const r = byId[fb.recipeId];
         const s = score(r, day, slot);
         if (s.score + 1.2 >= (choice?.score ?? -Infinity)) {

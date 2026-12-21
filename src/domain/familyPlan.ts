@@ -14,6 +14,7 @@ import { FOOD_BY_ID, foodKeyOf } from './foods';
 import { computeNeeds } from './needs';
 import { recipeNutrition } from './nutrition';
 import { rulesOf } from './rules';
+import { isMeatRecipe, lowMeatActive, meatBudget } from './lowMeat';
 import { IngredientSource } from './shopping';
 import { Suitability, worst } from './suitability';
 import { PantryItem, PlanEntry, Profile, Recipe, SLOTS, SLOT_LABEL, Slot, WeekPlan } from './types';
@@ -35,6 +36,8 @@ export function selfDiner(profile: Profile, id = ME): Diner {
     dislikes: profile.dislikes,
     likes: profile.likes,
     easyDigest: profile.prefs?.includes('easyDigest'),
+    lowMeat: lowMeatActive(profile),
+    meatBudget: meatBudget(profile),
     mealShares: profile.mealShares,
   };
 }
@@ -54,6 +57,8 @@ export function memberDiner(m: Member): Diner {
     dislikes: m.dislikes ?? p?.dislikes,
     likes: m.likes ?? p?.likes,
     easyDigest: p?.prefs?.includes('easyDigest'),
+    lowMeat: lowMeatActive(p),
+    meatBudget: meatBudget(p),
     mealShares: p?.mealShares,
   };
 }
@@ -130,6 +135,14 @@ export function generateFamilyWeek(input: FamilyGenerateInput): WeekPlan {
   const pantryKeys = new Set(input.pantry.filter((p) => p.amount > 0).map((p) => p.foodKey));
   for (const e of entries) used.set(e.recipeId, (used.get(e.recipeId) ?? 0) + 1);
   const cache = new Map<string, ReturnType<typeof scoreForTable>>();
+  // „Wenig Fleisch“: fleischhaltige Mahlzeiten je Person zählen (Fleisch bleibt gelegentlich möglich)
+  const meatEaten = new Map<string, number>();
+  const isMeat = new Map(pool.map((r) => [r.id, isMeatRecipe(r)]));
+  const countMeat = (e: PlanEntry) => {
+    if (!isMeat.get(e.recipeId)) return;
+    for (const id of e.people ?? diners.map((d) => d.id)) meatEaten.set(id, (meatEaten.get(id) ?? 0) + 1);
+  };
+  entries.forEach(countMeat);
 
   for (let day = 0; day < 7; day++) {
     for (const slot of slots) {
@@ -160,6 +173,14 @@ export function generateFamilyWeek(input: FamilyGenerateInput): WeekPlan {
         if (W?.quick && r.minutes !== undefined) s += r.minutes <= 20 ? 0.6 : r.minutes <= 30 ? 0.3 : r.minutes > 45 ? -0.5 : 0;
         if (W?.prep && (r.tags.includes('Meal Prep') || r.occasion?.freezable)) s += 0.4;
         if (r.favorite) s += 0.4;
+        const lowMeat = present.filter((d) => d.lowMeat);
+        if (lowMeat.length) {
+          if (isMeat.get(r.id)) {
+            s -= 0.6 * lowMeat.length;
+            // Wochenbudget erreicht: Fleischgerichte stark abwerten (aber nicht verbieten)
+            s -= lowMeat.filter((d) => (meatEaten.get(d.id) ?? 0) >= (d.meatBudget ?? 3)).length * 4;
+          } else s += 0.3;
+        }
         s += rand() * 0.6;
         if (!best || s > best.s) best = { r, s, portions: sc.portions };
       }
@@ -176,6 +197,7 @@ export function generateFamilyWeek(input: FamilyGenerateInput): WeekPlan {
         portions: best.portions,
       });
       used.set(best.r.id, (used.get(best.r.id) ?? 0) + 1);
+      countMeat(entries[entries.length - 1]);
       for (const i of best.r.ingredients) usedKeys.set(foodKeyOf(i), (usedKeys.get(foodKeyOf(i)) ?? 0) + 1);
     }
   }

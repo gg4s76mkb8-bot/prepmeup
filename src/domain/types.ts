@@ -115,7 +115,7 @@ export interface Recipe {
 
 /** Gespeicherte Anpassung je Person (Austausch, Ergänzung, Portion je Komponente). */
 export interface VariantChange {
-  kind: 'swap' | 'add' | 'portion' | 'side' | 'separate' | 'method' | 'omit';
+  kind: 'swap' | 'add' | 'portion' | 'side' | 'separate' | 'method' | 'omit' | 'reduce';
   /** betroffene Zutat (id im Basisrezept) */
   ingredientId?: string;
   /** neue/zusätzliche Zutat */
@@ -123,7 +123,7 @@ export interface VariantChange {
   name?: string;
   amount?: number;
   unit?: Unit;
-  /** Faktor für eine Komponente (portion) */
+  /** Faktor für eine Komponente (portion) bzw. eine Zutat (reduce) */
   factor?: number;
   reason: string;
   status: 'suggested' | 'accepted' | 'rejected';
@@ -239,6 +239,7 @@ export type DietPref =
   | 'vegetarian'
   | 'vegan'
   | 'pescetarian'
+  | 'lowMeat'
   | 'highProtein'
   | 'lowSugar'
   | 'highFiber'
@@ -280,6 +281,8 @@ export interface Profile {
   /** Sport ist im Aktivitätslevel bereits enthalten (verhindert Doppelzählung) */
   sportIncluded?: boolean;
   prefs?: DietPref[];
+  /** „Wenig Fleisch“: gewünschte Anzahl fleischhaltiger Mahlzeiten pro Woche (Standard 3) */
+  meatMealsPerWeek?: number;
   intolerances?: IntoleranceKey[];
   otherIntolerance?: string;
   /** Lebensmittel, die gern gegessen werden (Schlüssel wie foodKeyOf) */

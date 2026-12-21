@@ -16,6 +16,7 @@ import { useFamily } from '../../store/family';
 import { currentWeekStart, defaultProfile, useStore } from '../../store/store';
 import { createFamilyFlow, deleteFamilyFlow, inviteFlow, inviteMailto, leaveFamilyFlow, useSession } from '../../sync/session';
 import { Button, Card, Chip, Empty, Field, Notice, Row, SectionTitle, Segmented, Sheet } from '../components';
+import { HeightWheel, WeightWheel } from '../Wheel';
 import { BirthDateField, parseGermanDate, toGerman } from './Onboarding';
 import { useFamilyCtx } from '../people';
 import { C, F, FONT, R, S } from '../theme';
@@ -413,7 +414,7 @@ export function ChildSheet({ s }: { s: Extract<SheetState, { type: 'child' }> })
   const [name, setName] = useState(existing?.name ?? '');
   const [birth, setBirth] = useState(toGerman(base.birthDate));
   const [weight, setWeight] = useState(String(base.weightKg).replace('.', ','));
-  const [height, setHeight] = useState(base.heightCm ? String(base.heightCm) : '');
+  const [height, setHeight] = useState(base.heightCm ? String(base.heightCm) : '118');
   const [sex, setSex] = useState<Sex>(base.sex);
   const [ints, setInts] = useState<IntoleranceKey[]>(base.intolerances ?? []);
   const [prefs, setPrefs] = useState<DietPref[]>(base.prefs ?? []);
@@ -426,7 +427,7 @@ export function ChildSheet({ s }: { s: Extract<SheetState, { type: 'child' }> })
   const ageNum = ageFrom(birthDate, base.age);
   const needsBirth = !birthDate && !(existing && !base.birthDate && !birth.trim());
   const valid = name.trim() && !needsBirth && ageNum < 18 && n(weight);
-  const allowedPrefs: DietPref[] = ['mixed', 'vegetarian', 'vegan', 'pescetarian', 'plantDairy', 'lowSugar', 'highFiber', 'ironRich'];
+  const allowedPrefs: DietPref[] = ['mixed', 'vegetarian', 'vegan', 'pescetarian', 'lowMeat', 'plantDairy', 'lowSugar', 'highFiber', 'ironRich'];
 
   const save = () => {
     const profile: Profile = {
@@ -481,11 +482,11 @@ export function ChildSheet({ s }: { s: Extract<SheetState, { type: 'child' }> })
     >
       <Notice text={`Kinder haben kein eigenes Login. ${CHILD_NOTE}`} />
       <Field testID="child-name" label="Name" value={name} onChangeText={setName} />
-      <BirthDateField testID="child-birth" value={birth} onChange={setBirth} />
+      <BirthDateField testID="child-birth" child value={birth} onChange={setBirth} />
       {existing && !base.birthDate && !birth.trim() && <Text style={F.tiny}>Noch kein Geburtsdatum hinterlegt – mit Datum bleibt das Alter automatisch aktuell.</Text>}
-      <Row style={{ alignItems: 'flex-start' }}>
-        <Field testID="child-weight" label="Gewicht (kg)" value={weight} onChangeText={setWeight} keyboardType="decimal-pad" style={{ flex: 1, minWidth: 110 }} />
-        <Field label="Größe (cm)" value={height} onChangeText={setHeight} keyboardType="number-pad" style={{ flex: 1, minWidth: 110 }} />
+      <Row style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: S.lg }}>
+        <HeightWheel testID="child-height" child value={n(height) ?? 118} onChange={(v) => setHeight(String(v))} />
+        <WeightWheel testID="child-weight" child value={n(weight) ?? 21} onChange={(v) => setWeight(String(v).replace('.', ','))} />
       </Row>
       <Segmented
         label="Geschlecht"

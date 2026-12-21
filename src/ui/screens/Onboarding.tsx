@@ -24,9 +24,11 @@ import { HISTAMINE_DISCLAIMER } from '../../domain/rules';
 import { BodyGoal, DietPref, IntoleranceKey, LifeGoal, Profile, Sex, ThemeMode } from '../../domain/types';
 import { fmtNum } from '../../domain/units';
 import { useStore } from '../../store/store';
-import { Button, Card, Chip, Field, IconName, Notice, Row, Segmented } from '../components';
+import { Button, Card, Chip, Field, IconName, Notice, Row, Segmented, Stepper } from '../components';
 import { useLayout } from '../hooks';
 import { useDevice } from '../../store/device';
+import { DateWheel, HeightWheel, WeightWheel } from '../Wheel';
+import { alternativesText, LOW_MEAT_DEFAULT, meatBudget, MEAT_MEALS_MAX, MEAT_MEALS_MIN } from '../../domain/lowMeat';
 import { applyTheme, C, F, FONT, R, S, THEMES } from '../theme';
 
 const num = (s: string) => {
@@ -47,24 +49,34 @@ export function formatDateInput(v: string): string {
 }
 
 /** Geburtsdatum mit automatisch berechnetem Alter direkt daneben. */
-export function BirthDateField({ value, onChange, testID, label = 'Geburtsdatum' }: { value: string; onChange: (v: string) => void; testID?: string; label?: string }) {
+export function BirthDateField({ value, onChange, testID, label = 'Geburtsdatum', child }: { value: string; onChange: (v: string) => void; testID?: string; label?: string; child?: boolean }) {
   const iso = value.trim() ? parseGermanDate(value) : undefined;
   const age = iso ? ageFrom(iso, 0) : undefined;
-  const invalid = value.trim().length >= 10 && !iso;
-  return (
-    <Row style={{ alignItems: 'flex-end', flexWrap: 'nowrap' }}>
-      <Field testID={testID} label={label} placeholder="TT.MM.JJJJ" value={value} onChangeText={(v) => onChange(formatDateInput(v))} keyboardType="number-pad" style={{ flex: 1, minWidth: 150 }} />
-      <View
-        testID={testID ? `${testID}-age` : undefined}
-        accessibilityLiveRegion="polite"
-        accessibilityLabel={age !== undefined ? `Alter: ${age} Jahre` : 'Alter wird aus dem Geburtsdatum berechnet'}
-        style={{ minWidth: 110, minHeight: 48, paddingHorizontal: S.md, borderRadius: R.md, backgroundColor: age !== undefined ? C.pinkSoft : C.sand, justifyContent: 'center' }}
-      >
-        <Text style={F.tiny}>Alter</Text>
-        <Text style={[F.h3, F.num]}>{age !== undefined ? `${age} ${age === 1 ? 'Jahr' : 'Jahre'}` : invalid ? 'ungültig' : '–'}</Text>
-      </View>
-    </Row>
+  const ageBox = (
+    <View
+      testID={testID ? `${testID}-age` : undefined}
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={age !== undefined ? `Alter: ${age} Jahre` : 'Alter wird aus dem Geburtsdatum berechnet'}
+      style={{ minWidth: 110, minHeight: 48, paddingHorizontal: S.md, paddingVertical: 6, borderRadius: R.md, backgroundColor: age !== undefined ? C.pinkSoft : C.sand, justifyContent: 'center' }}
+    >
+      <Text style={F.tiny}>Alter</Text>
+      <Text style={[F.h3, F.num]}>{age !== undefined ? `${age} ${age === 1 ? 'Jahr' : 'Jahre'}` : '–'}</Text>
+    </View>
   );
+  if (!iso) {
+    // noch kein Datum: Rädchen erst auf Wunsch öffnen (kein stillschweigend gesetztes Datum)
+    const y = new Date().getFullYear() - (child ? 6 : 30);
+    return (
+      <View style={{ gap: 6 }}>
+        <Text style={[F.small, { fontFamily: FONT[600], color: C.navy }]}>{label}</Text>
+        <Row style={{ alignItems: 'center' }}>
+          <Button testID={testID ? `${testID}-open` : undefined} kind="soft" icon="calendar-outline" label="Geburtsdatum auswählen" onPress={() => onChange(toGerman(`${y}-01-01`))} />
+          {ageBox}
+        </Row>
+      </View>
+    );
+  }
+  return <DateWheel testID={testID} title={label} child={child} iso={iso} onChange={(v) => onChange(toGerman(v))} aside={ageBox} />;
 }
 
 /** Mindestens ein Ziel gewählt und kein offener Widerspruch */
@@ -154,6 +166,29 @@ function BigOption({ label, text, icon, selected, onPress, testID, multi }: { la
   );
 }
 
+/** „Wenig Fleisch“: optionale Anzahl fleischhaltiger Mahlzeiten pro Woche + passende Proteinquellen. */
+export function LowMeatCard({ p, onChange, testID = 'low-meat' }: { p: Profile; onChange: (n: number) => void; testID?: string }) {
+  const excluded = p.prefs?.some((x) => x === 'vegetarian' || x === 'vegan' || x === 'pescetarian');
+  const alt = alternativesText(p, 6);
+  return (
+    <Card style={{ gap: S.sm }} testID={testID}>
+      <Text style={F.h3}>Wenig Fleisch</Text>
+      {excluded ? (
+        <Text style={F.small}>Mit deiner Auswahl „Vegetarisch“, „Vegan“ oder „Pescetarisch“ ist Fleisch bereits ausgeschlossen.</Text>
+      ) : (
+        <>
+          <Text style={F.small}>Wochenpläne und Vorschläge sind überwiegend fleischlos. Fleisch wird weiterhin gelegentlich eingeplant – höchstens so oft, wie du hier festlegst.</Text>
+          <Row style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: S.sm }}>
+            <Text style={[F.body, { flex: 1, minWidth: 180 }]}>Mahlzeiten mit Fleisch pro Woche (optional)</Text>
+            <Stepper testID={`${testID}-count`} label="Mahlzeiten mit Fleisch pro Woche" value={meatBudget(p) ?? LOW_MEAT_DEFAULT} step={1} min={MEAT_MEALS_MIN} max={MEAT_MEALS_MAX} format={(v) => `${v}×`} onChange={onChange} />
+          </Row>
+        </>
+      )}
+      {!!alt && <Text style={F.small} testID={`${testID}-alternatives`}>Proteinquellen, die zu deinen Angaben passen: {alt}. Dein Proteinbedarf bleibt das Ziel jedes Wochenplans.</Text>}
+    </Card>
+  );
+}
+
 export function ProfileWizard({ mode, onDone, startStep = 0 }: { mode: 'onboarding' | 'edit'; onDone: () => void; startStep?: number }) {
   const stored = useStore((s) => s.profile);
   const setProfile = useStore((s) => s.setProfile);
@@ -167,7 +202,8 @@ export function ProfileWizard({ mode, onDone, startStep = 0 }: { mode: 'onboardi
   // Schritt 1: Eingabefelder als Text
   const [name, setName] = useState(stored.name ?? '');
   const [birth, setBirth] = useState(toGerman(stored.birthDate));
-  const [height, setHeight] = useState(stored.heightCm ? String(stored.heightCm) : '');
+  // Rädchen zeigen immer einen Wert – der angezeigte Startwert gilt als gewählt
+  const [height, setHeight] = useState(stored.heightCm ? String(stored.heightCm) : '170');
   const [weight, setWeight] = useState(String(stored.weightKg).replace('.', ','));
   const [target, setTarget] = useState(stored.targetWeightKg ? String(stored.targetWeightKg).replace('.', ',') : '');
   const [query, setQuery] = useState('');
@@ -176,11 +212,16 @@ export function ProfileWizard({ mode, onDone, startStep = 0 }: { mode: 'onboardi
     const e: string[] = [];
     if (!name.trim()) e.push('Vorname');
     const bd = birth.trim() ? parseGermanDate(birth) : undefined;
-    if (!bd || ageFrom(bd, 0) > 120) e.push('Geburtsdatum (TT.MM.JJJJ)');
+    if (!bd || ageFrom(bd, 0) > 120) e.push('Geburtsdatum');
     if (!(num(height) && num(height)! > 50 && num(height)! < 250)) e.push('Größe');
     if (!(num(weight) && num(weight)! > 2 && num(weight)! < 350)) e.push('Gewicht');
     return e;
   }, [name, birth, height, weight]);
+
+  const stepChild = (() => {
+    const bd = birth.trim() ? parseGermanDate(birth) : undefined;
+    return bd ? ageFrom(bd, p.age) < 18 : false;
+  })();
 
   const commitStep1 = () => {
     const birthDate = birth.trim() ? parseGermanDate(birth) : undefined;
@@ -264,11 +305,19 @@ export function ProfileWizard({ mode, onDone, startStep = 0 }: { mode: 'onboardi
                 { value: 'unspecified', label: 'keine Angabe' },
               ]}
             />
-            <Row style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
-              <Field testID="ob-height" label="Größe (cm)" value={height} onChangeText={setHeight} keyboardType="number-pad" style={{ flex: 1, minWidth: 100 }} />
-              <Field testID="ob-weight" label="Gewicht (kg)" value={weight} onChangeText={setWeight} keyboardType="decimal-pad" style={{ flex: 1, minWidth: 100 }} />
-              <Field testID="ob-target" label="Zielgewicht (optional)" value={target} onChangeText={setTarget} keyboardType="decimal-pad" style={{ flex: 1, minWidth: 120 }} />
+            <Row style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: S.lg }}>
+              <HeightWheel testID="ob-height" value={num(height) ?? 170} onChange={(v) => setHeight(String(v))} />
+              <WeightWheel testID="ob-weight" value={num(weight) ?? 70} onChange={(v) => setWeight(String(v).replace('.', ','))} />
             </Row>
+            {!stepChild && (
+              <View style={{ gap: S.sm }}>
+                <Pressable testID="ob-target-toggle" accessibilityRole="checkbox" aria-checked={!!target} onPress={() => setTarget(target ? '' : (weight || '70'))} style={{ flexDirection: 'row', gap: 10, alignItems: 'center', minHeight: 44 }}>
+                  <Ionicons name={target ? 'checkbox' : 'square-outline'} size={24} color={C.navy} />
+                  <Text style={[F.small, { flex: 1, color: C.navy }]}>Wunschgewicht festlegen (optional)</Text>
+                </Pressable>
+                {!!target && <WeightWheel testID="ob-target" title="Wunschgewicht" value={num(target) ?? 70} onChange={(v) => setTarget(String(v).replace('.', ','))} />}
+              </View>
+            )}
             {step1Errors.length > 0 && <Text style={[F.tiny, { color: C.ink }]}>Noch offen: {step1Errors.join(', ')}</Text>}
           </View>
         );
@@ -295,6 +344,7 @@ export function ProfileWizard({ mode, onDone, startStep = 0 }: { mode: 'onboardi
                 <Chip key={d.id} testID={`pref-${d.id}`} label={d.label} selected={p.prefs?.includes(d.id)} onPress={() => up({ prefs: toggle<DietPref>(p.prefs, d.id) })} />
               ))}
             </Row>
+            {p.prefs?.includes('lowMeat') && <LowMeatCard p={p} onChange={(n) => up({ meatMealsPerWeek: n })} />}
           </View>
         );
       case 4: {

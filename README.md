@@ -10,9 +10,9 @@ Die App enthält **keine Demo- oder Beispielrezepte**. Rezepte entstehen durch A
 | --- | --- | --- |
 | ![Willkommen](docs/screenshots/00-willkommen.png) | ![Farbschema](docs/screenshots/00b-willkommen-harbor.png) | ![Login](docs/screenshots/00c-login-harbor.png) |
 
-| Ziele (Mehrfachauswahl) | Maßeinheiten |
-| --- | --- |
-| ![Ziele](docs/screenshots/01b-ziele-hauptziel.png) | ![Einheiten](docs/screenshots/04b-einheiten.png) |
+| Auswahlrädchen | Ziele (Mehrfachauswahl) | Wenig Fleisch | Maßeinheiten |
+| --- | --- | --- | --- |
+| ![Rädchen](docs/screenshots/01a-raedchen.png) | ![Ziele](docs/screenshots/01b-ziele-hauptziel.png) | ![Wenig Fleisch](docs/screenshots/01c-wenig-fleisch.png) | ![Einheiten](docs/screenshots/04b-einheiten.png) |
 
 | Onboarding | Bedarf (transparent) | Heute | Harbor Blue Edition |
 | --- | --- | --- | --- |
@@ -46,7 +46,7 @@ Die Markenfarben sind zentral in `src/ui/theme.ts` (`BRAND`, `T`, `C`) hinterleg
 
 ### Farbschema schon vor dem Login
 
-Willkommens-, Login-, Registrierungs- und Bestätigungsbildschirm zeigen unten einen dezenten Umschalter **Candy Pink | Harbor Blue** mit Palettenvorschau (Soft Linen · Harbor Navy · Akzent). Es gibt keinen zusätzlichen Pflichtschritt; der Claim bleibt in beiden Varianten.
+Willkommens-, Login-, Registrierungs- und Bestätigungsbildschirm zeigen oben rechts zwei runde Farbfelder (**Candy Pink** · **Ocean Blue**); die aktive Auswahl trägt einen kleinen Haken. Es gibt keinen zusätzlichen Pflichtschritt; der Claim bleibt in beiden Varianten.
 
 - **Sofort:** Die ganze Oberfläche wechselt beim Tippen (Tokens in `theme.ts`, Neuaufbau über `App.tsx`).
 - **Unabhängig vom Geschlecht:** Standard ist Candy Pink, die Wahl ist rein persönlich.
@@ -58,6 +58,25 @@ Willkommens-, Login-, Registrierungs- und Bestätigungsbildschirm zeigen unten e
 - **Danach** ist das Profil maßgeblich: änderbar unter **Profil → Design**, über `users/{uid}/state/profile` geräteübergreifend synchronisiert. Das Gerät merkt sich das zuletzt genutzte Schema für den nächsten Login-Bildschirm.
 - **Familie:** Jedes Familienmitglied hat ein eigenes Konto und damit ein eigenes Schema.
 - **Lokaler Modus** (ohne Firebase): Die Wahl auf dem Willkommensbildschirm geht direkt ins Profil; der Design-Schritt im Onboarding ist damit vorausgewählt.
+
+### Auswahlrädchen für Geburtsdatum, Größe und Gewicht
+
+`src/ui/Wheel.tsx` stellt Rädchen im Stil der iPhone-Datumsauswahl bereit: vertikal scrollbar, Einrasten auf dem Wert, hervorgehobene Mitte, ausgeblendete Nachbarwerte, leichtes haptisches Feedback (`expo-haptics`, wo verfügbar), keine Tastatur nötig.
+
+- **Geburtsdatum:** Tag · Monat · Jahr; das Alter steht direkt daneben und aktualisiert sich sofort.
+- **Größe:** 1-cm-Schritte mit „cm“.
+- **Gewicht und optionales Wunschgewicht:** ganze Kilogramm + Nachkommastelle (z. B. 69,5 kg) mit „kg“.
+- **Kinderprofile:** altersgerechte Bereiche (Jahrgänge bis 18 Jahre, 2–150 kg, 45–200 cm); kein Wunschgewicht für Kinder.
+- **Barrierearm:** Screenreader-Wischgesten (Rolle „adjustable“), Pfeiltasten im Browser, Antippen eines sichtbaren Werts.
+- Protein- und Energiebedarf werden aus dem Gewicht berechnet und folgen jeder Änderung automatisch, solange kein manueller Zielwert gesetzt ist.
+
+### Ernährungspräferenz „Wenig Fleisch“
+
+- Eigene Auswahl im Onboarding und unter **Profil → Profil bearbeiten**, kombinierbar mit „Proteinreich“, „Zuckerarm“ usw.; auch für Kinderprofile.
+- Optional: gewünschte Anzahl fleischhaltiger Mahlzeiten pro Woche (1–7, Standard 3).
+- **Wochenplan** (`src/domain/lowMeat.ts`, `planner.ts`): überwiegend fleischlos, Fleisch höchstens im gewählten Umfang, aber nicht ausgeschlossen. Fleischlose Gerichte mit Hülsenfrüchten, Soja, Ei oder Fisch werden bevorzugt; der Proteinbedarf bleibt das Ziel (Portionen und Ergänzungen wie bisher).
+- **Proteinalternativen** passend zu Allergien, Unverträglichkeiten und Ernährungsform (z. B. bei Sojaallergie kein Tofu, bei Ei-/Milchallergie kein Ei/Hüttenkäse).
+- **Familiengerichte:** Für Personen mit „Wenig Fleisch“ schlägt die Rezeptanpassung eine fleischreduzierte Variante vor: halbe Fleischmenge plus gleich viel Protein aus einer passenden Alternative. Annehmen oder ablehnen wie jede Variante. Die Familienwoche begrenzt Fleischgerichte für diese Personen.
 
 ## Starten
 
@@ -216,9 +235,9 @@ Die Web-App ist zusätzlich mit `noindex` markiert und erscheint nicht in Suchma
 
 | Befehl | Prüft |
 | --- | --- |
-| `npm test` | Fachlogik: Altersberechnung, Ziele (Mehrfachauswahl, Hauptziel, Planung), Maßeinheiten (Brüche, Nährwerte, Import, Einkauf), Bedarf (inkl. Muskelaufbau 1,6–2,2 g/kg), Gewichts- und Zieländerung, Unverträglichkeitsfilter, Rollen, Kinder, Portionen, Familienplan, Einkauf, Events, Brotdosen, Sport, Rezeptentfernung, Design-Modi, Farbschema vor dem Login (Gerätespeicher, Übernahme bei Registrierung, Profilschema, Neuauswahl) |
+| `npm test` | Fachlogik: Altersberechnung, Ziele (Mehrfachauswahl, Hauptziel, Planung), Maßeinheiten (Brüche, Nährwerte, Import, Einkauf), Bedarf (inkl. Muskelaufbau 1,6–2,2 g/kg), Gewichts- und Zieländerung, Unverträglichkeitsfilter, Rollen, Kinder, Portionen, Familienplan, Einkauf, Events, Brotdosen, Sport, Rezeptentfernung, Design-Modi, Farbschema vor dem Login (Gerätespeicher, Übernahme bei Registrierung, Profilschema, Neuauswahl), Wenig Fleisch (Budget, Proteinalternativen, Familienvarianten) |
 | `npm run test:emulator` | Mit Firebase-Emulator (Java nötig): Registrierung, Bestätigung, Login, Passwort-Reset, Persistenz und Sync Handy ↔ iPad, Farbschema-Übernahme nach Login, Einladungen, Rollen, Freigaben, Einkaufs-Sync, Austritt, Konto löschen, Zugriffsschutz |
-| `npx expo export --platform web && node e2e/flow.e2e.js` | End-to-End im Browser (Playwright): Willkommen mit Claim und Farbschema-Umschalter, Geburtsdatum → Alter, Ziele mit Hauptziel, neue Einheiten, Onboarding, Generator, Woche, Import, Einkauf, Design-Wechsel, Neustart, Familie, iPad-Layout |
+| `npx expo export --platform web && node e2e/flow.e2e.js` | End-to-End im Browser (Playwright): Willkommen mit Claim und Farbkreisen, Auswahlrädchen, Wenig Fleisch, Geburtsdatum → Alter, Ziele mit Hauptziel, neue Einheiten, Onboarding, Generator, Woche, Import, Einkauf, Design-Wechsel, Neustart, Familie, iPad-Layout |
 
 | `npm run test:e2e-auth` | End-to-End gegen die Emulatoren: Farbschema auf dem Login-Bildschirm, Registrierung übernimmt es, zweites Gerät lädt das Profilschema, Neuauswahl beim Login gewinnt, Sync zwischen Geräten |
 

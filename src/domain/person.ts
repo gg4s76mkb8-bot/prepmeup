@@ -48,6 +48,7 @@ export const DIET_PREFS: { id: DietPref; label: string }[] = [
   { id: 'vegetarian', label: 'Vegetarisch' },
   { id: 'vegan', label: 'Vegan' },
   { id: 'pescetarian', label: 'Pescetarisch' },
+  { id: 'lowMeat', label: 'Wenig Fleisch' },
   { id: 'highProtein', label: 'Proteinreich' },
   { id: 'lowSugar', label: 'Zuckerarm' },
   { id: 'highFiber', label: 'Ballaststoffreich' },

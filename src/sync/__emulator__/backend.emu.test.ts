@@ -209,13 +209,15 @@ describe('Persistenz & Sync zwischen Geräten', () => {
     s1.setState({
       profile: profile({
         name: 'Mara',
-        weightKg: 70,
         birthDate: '1990-03-14',
         age: 36,
         goal: 'recomp',
         bodyGoals: ['muscle', 'maintain', 'healthy'],
         lifeGoals: ['family', 'mealprep'],
-        prefs: ['highProtein'],
+        prefs: ['highProtein', 'lowMeat', 'lowSugar'],
+        meatMealsPerWeek: 2,
+        heightCm: 176,
+        weightKg: 70.5,
         intolerances: ['histamine'],
         theme: 'harbor',
       }),
@@ -239,6 +241,9 @@ describe('Persistenz & Sync zwischen Geräten', () => {
     await e2.whenReady();
     expect(s2.getState().profile.name).toBe('Mara');
     expect(s2.getState().profile.theme).toBe('harbor');
+    expect(s2.getState().profile.prefs).toEqual(['highProtein', 'lowMeat', 'lowSugar']);
+    expect(s2.getState().profile.meatMealsPerWeek).toBe(2);
+    expect(s2.getState().profile.weightKg).toBe(70.5);
     expect(s2.getState().profile.intolerances).toEqual(['histamine']);
     expect(s2.getState().profile.bodyGoals).toEqual(['muscle', 'maintain', 'healthy']);
     expect(s2.getState().profile.lifeGoals).toEqual(['family', 'mealprep']);

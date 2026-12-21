@@ -28,16 +28,16 @@ function Frame({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: C.navy }}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: S.lg, paddingTop: insets.top + S.xl, paddingBottom: insets.bottom + S.xl }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: S.lg, paddingTop: insets.top + S.xl + 40, paddingBottom: insets.bottom + S.xl }} keyboardShouldPersistTaps="handled">
         <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: S.lg }}>
           <View style={{ alignItems: 'center', gap: S.md }}>
             <Logo size={30} />
             <Claim variant="inline" onDark />
           </View>
           {children}
-          <ThemeSwitch />
         </View>
       </ScrollView>
+      <ThemeSwitch />
     </KeyboardAvoidingView>
   );
 }
