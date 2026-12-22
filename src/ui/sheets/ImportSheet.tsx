@@ -18,10 +18,12 @@ import { fmtAmount } from '../../domain/units';
 import { ImportError, ImportFailure, WebDraft, detectSource, draftFromText, extractUrl, importFromUrl, siteName } from '../../domain/webImport';
 import { useFamily } from '../../store/family';
 import { useStore } from '../../store/store';
-import { Button, Chip, Field, Notice, Row, Sheet, Stepper, Tag } from '../components';
+import { Button, IconButton, Chip, Field, Notice, Row, Sheet, Stepper, Tag } from '../components';
 import { FoodThumb } from '../FoodThumb';
 import { useFamilyCtx, useRules } from '../people';
-import { ConfirmedCats, NutritionFocus, Picks, ProfileCard } from '../recipeParts';
+import { AltToggle, AltWheel, ConfirmedCats, NutritionFocus, Picks, ProfileCard, mergeHints, optKey } from '../recipeParts';
+import { swapSuggestions, withSwaps } from '../../domain/swaps';
+import { hintText, ingredientHints } from '../../domain/hints';
 import { C, F, FONT, R, S } from '../theme';
 import { SheetState, useUi } from '../uiStore';
 
@@ -129,7 +131,8 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const [kinds, setKinds] = useState<RecipeKind[]>([]);
   const [overrides, setOverrides] = useState<Recipe['catOverrides']>();
   const [picks, setPicks] = useState<Picks>({});
-  const [asVariant, setAsVariant] = useState(true);
+  const [altMode, setAltMode] = useState(false);
+  const [openAlt, setOpenAlt] = useState<string | undefined>();
   const [toFamily, setToFamily] = useState(false);
   const url = extractUrl(link);
   const busy = useRef(0);
@@ -226,21 +229,19 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const pickList = Object.entries(picks).map(([ingredientId, opt]) => ({ ingredientId, opt }));
   const adapted = useMemo(() => (base && pickList.length ? applyAlternatives(base, pickList) : base), [base, picks]); // eslint-disable-line react-hooks/exhaustive-deps
   const cats = useMemo(() => (adapted ? classifyRecipe(adapted) : []), [adapted]);
+  const altSuggestions = useMemo(() => (base ? swapSuggestions(base, rules) : []), [base, rules]);
+  const altFor = Object.fromEntries(altSuggestions.map((x) => [x.ingredientId, x]));
   const famOk = fam.active && fam.can('editRecipes');
 
   const save = async () => {
     if (!base || !draft) return;
     // gewähltes Webfoto möglichst in den eigenen Medienspeicher übernehmen (sonst bleibt die https-Adresse)
     const kept = await keepImportedPhoto(base.photoUri).catch(() => base.photoUri);
-    const r = { ...base, photoUri: kept, title: title.trim() || base.title };
+    // gewählte Alternativen direkt übernehmen – das Original bleibt im Rezept erhalten (jederzeit zurückwechselbar)
+    const r = withSwaps({ ...base, photoUri: kept, title: title.trim() || base.title }, Object.fromEntries(pickList.map((p) => [p.ingredientId, p.opt.foodId])));
     if (toFamily && famOk) upsertFam({ ...r, familyId: fam.family?.id });
     else store.upsertRecipe(r);
-    let msg = 'Rezept gespeichert';
-    if (pickList.length && asVariant && adapted && !(toFamily && famOk)) {
-      const v: Recipe = { ...adapted, photoUri: kept, id: uid('r'), title: `${r.title} (meine Variante)`, variantOf: r.id, catOverrides: undefined };
-      store.upsertRecipe(v);
-      msg = 'Rezept und Variante gespeichert';
-    }
+    const msg = 'Rezept gespeichert';
     ui.close();
     ui.openRecipe(r.id);
     ui.showToast(msg);
@@ -423,38 +424,46 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
 
           <NutritionFocus recipe={{ ...adapted, servings: sv }} need={{ protein: need.protein, kcal: need.kcal }} testID="import-nutrition" />
 
-          <ProfileCard
-            verdict={verdict}
-            testID="import-status"
-            altTestID="import-alts"
-            picks={picks}
-            onPick={(id, o) =>
-              setPicks((p) => {
-                const n = { ...p };
-                if (o) n[id] = o;
-                else delete n[id];
-                return n;
-              })
-            }
-          />
-          {pickList.length > 0 && (
-            <Pressable testID="import-as-variant" accessibilityRole="checkbox" aria-checked={asVariant} onPress={() => setAsVariant(!asVariant)} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-              <Ionicons name={asVariant ? 'checkbox' : 'square-outline'} size={22} color={C.navy} />
-              <Text style={[F.small, { flex: 1, color: C.navy }]}>Original speichern und angepasste Version als meine Variante</Text>
-            </Pressable>
-          )}
+          <ProfileCard verdict={verdict} testID="import-status" />
 
           <View style={{ gap: 6 }} testID="import-ingredients">
             <Text style={F.h3}>Zutaten</Text>
+            {altSuggestions.length > 0 && <AltToggle testID="import-alts-toggle" on={altMode} onPress={() => { setAltMode(!altMode); setOpenAlt(undefined); }} />}
             {adapted.ingredients.map((i) => {
-              const d = draft.ingredients.find((x) => x.id === i.id);
               const flag = i.amount === undefined ? 'Menge fehlt' : !i.foodId ? 'Nährwerte unbekannt' : undefined;
+              const alt = altFor[i.id];
+              const picked = picks[i.id];
+              const hints = mergeHints(picked?.props, ingredientHints(i, rules));
               return (
-                <Row key={i.id} style={{ flexWrap: 'nowrap', borderBottomWidth: 1, borderBottomColor: C.line, paddingBottom: 6 }}>
-                  <Text style={[F.body, F.num, { fontFamily: FONT[700], width: 92 }]}>{i.amount !== undefined ? fmtAmount(i.amount, i.unit) : '–'}</Text>
-                  <Text style={[F.body, { flex: 1 }]}>{i.name}</Text>
-                  {(flag || (d && picks[i.id])) && <Tag label={flag ?? 'getauscht'} tone={flag ? 'warn' : 'coast'} />}
-                </Row>
+                <View key={i.id} testID={`import-ing-${i.id}`} style={{ gap: S.sm, borderBottomWidth: 1, borderBottomColor: C.line, paddingBottom: 6 }}>
+                  <Row style={{ flexWrap: 'nowrap', alignItems: 'center' }}>
+                    <Text style={[F.body, F.num, { fontFamily: FONT[700], width: 92 }]}>{i.amount !== undefined ? fmtAmount(i.amount, i.unit) : '–'}</Text>
+                    <Text style={[F.body, { flex: 1 }]}>
+                      {i.name}
+                      {hints.length > 0 && <Text style={[F.small, { color: C.muted }]}>{'  '}{hintText(hints)}</Text>}
+                    </Text>
+                    {flag && <Tag label={flag} tone="warn" />}
+                    {alt && (altMode || picked) && (
+                      <IconButton testID={`import-alt-${i.id}`} icon={picked ? 'swap-horizontal' : 'swap-horizontal-outline'} bg={picked ? C.coast : undefined} label={`Alternative für ${alt.from} wählen${picked ? `, ersetzt durch ${picked.name}` : ''}`} onPress={() => setOpenAlt(openAlt === i.id ? undefined : i.id)} />
+                    )}
+                  </Row>
+                  {alt && openAlt === i.id && (
+                    <AltWheel
+                      s={alt}
+                      testID={`import-alt-wheel-${i.id}`}
+                      initial={picked ? optKey(picked) : undefined}
+                      onConfirm={(o) => {
+                        setPicks((p) => {
+                          const n = { ...p };
+                          if (o.original) delete n[i.id];
+                          else n[i.id] = o;
+                          return n;
+                        });
+                        setOpenAlt(undefined);
+                      }}
+                    />
+                  )}
+                </View>
               );
             })}
           </View>

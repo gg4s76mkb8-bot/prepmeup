@@ -1,11 +1,12 @@
 import { useRules } from '../people';
 import { CAKE_LABEL, CAKE_PIECES, isCake,} from '../../domain/cake';
-import { applyAlternatives, profileVerdict } from '../../domain/alternatives';
+import { AltOption, applyAlternatives, profileVerdict } from '../../domain/alternatives';
+import { swapSuggestions, withSwap, withSwaps } from '../../domain/swaps';
 import { KINDS, KIND_LABEL, classifyRecipe, confirmedCategories, confirmedLabels, kindsOf } from '../../domain/classify';
 import { profileFit } from '../../domain/fit';
 import { uid, weekStartOf } from '../../domain/dates';
 import { computeNeeds } from '../../domain/needs';
-import { AltWheel, ConfirmedCats, DietLabels, NutritionFocus, Picks, optKey as altKey } from '../recipeParts';
+import { AltToggle, AltWheel, ConfirmedCats, DietLabels, NutritionFocus, Picks, mergeHints, optKey as altKey } from '../recipeParts';
 import { hintText, ingredientHints } from '../../domain/hints';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useRef, useState } from 'react';
@@ -221,11 +222,14 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [picks, setPicks] = useState<Picks>({});
   const [openAlt, setOpenAlt] = useState<string | undefined>();
+  const [altMode, setAltMode] = useState(false);
   const rules = useRules();
   const need = useMemo(() => computeNeeds(store.profile), [store.profile]);
   const verdict = useMemo(() => (r ? profileVerdict(r, rules) : undefined), [r, rules]);
   const pickList = Object.entries(picks).map(([ingredientId, opt]) => ({ ingredientId, opt }));
+  // Familienrezepte: Vorschau + eigene Variante; eigene Rezepte: Austausch wird direkt gespeichert (Original bleibt erhalten)
   const shown = useMemo(() => (r && pickList.length ? applyAlternatives(r, pickList) : r), [r, picks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const altSuggestions = useMemo(() => (r && !r.isIdea ? swapSuggestions(r, rules) : []), [r, rules]);
   const cats = useMemo(() => (shown ? classifyRecipe(shown) : []), [shown]);
   if (!r || !shown || !verdict) return <Empty icon="restaurant-outline" title="Rezept nicht gefunden" text="Es wurde gelöscht oder noch nicht ausgewählt." />;
   // Kuchen: fest 1 Kuchen = 12 Stücke, Zutaten für den ganzen Kuchen (keine Portionsanpassung)
@@ -245,7 +249,26 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
     ui.push({ name: 'recipe', id: v.id });
   };
   const missing = r.importInfo?.missing.filter((x) => !/Foto|Zeit/.test(x)) ?? [];
-  const altFor = Object.fromEntries(verdict.suggestions.map((x) => [x.ingredientId, x]));
+  const altFor = Object.fromEntries(altSuggestions.map((x) => [x.ingredientId, x]));
+  const swapped = r.swap?.picks ?? {};
+  /** gewählte Option je Zutat (dauerhaft gespeichert bzw. Vorschau beim Familienrezept) */
+  const chosen = (ingId: string): AltOption | undefined => {
+    const f = isFamilyRecipe ? picks[ingId]?.foodId : swapped[ingId];
+    return f ? altFor[ingId]?.options.find((o) => o.foodId === f) : undefined;
+  };
+  const pickAlt = (ingId: string, o: AltOption) => {
+    if (isFamilyRecipe) {
+      setPicks((p) => {
+        const n = { ...p };
+        if (o.original) delete n[ingId];
+        else n[ingId] = o;
+        return n;
+      });
+      return;
+    }
+    save(withSwap(r, ingId, o.original ? undefined : o.foodId));
+    ui.showToast(o.original ? 'Originalzutat wiederhergestellt' : `${o.name.charAt(0).toUpperCase() + o.name.slice(1)} übernommen`);
+  };
   const safety = verdict.safety.filter((x) => !x.startsWith('Nicht eindeutig überprüfbar'));
   const canPlan = !r.isIdea && r.ingredients.length > 0;
   const family = fam.active && !r.isIdea && r.ingredients.length > 0 ? familyFit(fam.diners, r) : undefined;
@@ -334,11 +357,12 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
       {isFamilyRecipe && <Notice icon="people-outline" text="Gemeinsames Familienrezept – Änderungen sehen alle Familienmitglieder." />}
       <Card>
         <SectionTitle title="Zutaten" sub={cake ? `für den ganzen Kuchen (${CAKE_PIECES} Stücke)` : `für ${fmtNum(servings, 1)} Portionen`} />
+        {altSuggestions.length > 0 && <AltToggle on={altMode} onPress={() => { setAltMode(!altMode); setOpenAlt(undefined); }} />}
         {scaled.map((i) => {
           const ing = ingredientNutrition(i);
-          const hints = r.isIdea ? [] : ingredientHints(i, rules);
           const alt = altFor[i.id];
-          const picked = picks[i.id];
+          const picked = chosen(i.id);
+          const hints = r.isIdea ? [] : mergeHints(picked?.props, ingredientHints(i, rules));
           return (
             <View key={i.id} style={{ gap: S.sm, borderBottomWidth: 1, borderBottomColor: C.line, paddingBottom: 8 }} testID={`ing-${i.id}`}>
               <Row style={{ flexWrap: 'nowrap', alignItems: 'center' }}>
@@ -356,22 +380,17 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
                   {ing.missing ? ing.missing : `${fmtNum(ing.nutr.protein, 1)} g P`}
                   {ing.corrected ? ' · korrigiert' : ''}
                 </Text>
-                {alt && (
-                  <IconButton testID={`alt-${i.id}`} icon={picked ? 'swap-horizontal' : 'swap-horizontal-outline'} label={`Alternative für ${alt.from} wählen${picked ? `, ersetzt durch ${picked.name}` : ''}`} onPress={() => setOpenAlt(openAlt === i.id ? undefined : i.id)} />
+                {alt && (altMode || picked) && (
+                  <IconButton testID={`alt-${i.id}`} icon={picked ? 'swap-horizontal' : 'swap-horizontal-outline'} bg={picked ? C.coast : undefined} label={`Alternative für ${alt.from} wählen${picked ? `, ersetzt durch ${picked.name}` : ''}`} onPress={() => setOpenAlt(openAlt === i.id ? undefined : i.id)} />
                 )}
               </Row>
               {alt && openAlt === i.id && (
                 <AltWheel
                   s={alt}
                   testID={`alt-wheel-${i.id}`}
-                  initial={picked ? altKey(picked) : undefined}
+                  initial={picked ? altKey(picked) : 'orig'}
                   onConfirm={(o) => {
-                    setPicks((p) => {
-                      const n = { ...p };
-                      if (o.original) delete n[i.id];
-                      else n[i.id] = o;
-                      return n;
-                    });
+                    pickAlt(i.id, o);
                     setOpenAlt(undefined);
                   }}
                 />
@@ -379,7 +398,13 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
             </View>
           );
         })}
-        {pickList.length > 0 && (
+        {!isFamilyRecipe && r.swap && (
+          <Pressable testID="restore-original" accessibilityRole="button" onPress={() => { save(withSwaps(r, {})); ui.showToast('Originalrezept wiederhergestellt'); }} style={{ flexDirection: 'row', gap: 6, alignItems: 'center', alignSelf: 'flex-start', minHeight: 36 }}>
+            <Ionicons name="arrow-undo-outline" size={16} color={C.navy} />
+            <Text style={[F.small, { color: C.navy, textDecorationLine: 'underline' }]}>Originalrezept wiederherstellen</Text>
+          </Pressable>
+        )}
+        {isFamilyRecipe && pickList.length > 0 && (
           <View style={{ gap: S.sm }} testID="variant-preview">
             <Text style={F.tiny}>Vorschau mit {pickList.length} Austausch{pickList.length > 1 ? 'en' : ''} – Hinweise und Nährwerte sind angepasst, das Original bleibt erhalten.</Text>
             <Row>

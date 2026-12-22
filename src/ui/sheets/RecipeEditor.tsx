@@ -137,6 +137,11 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       manualPerServing: mp !== undefined || mk !== undefined ? { protein: mp, kcal: mk } : undefined,
       sourceUrl: sourceUrl.trim() || undefined,
       isIdea: ingredients.length === 0 && cleanSteps.length === 0 ? true : undefined,
+      // gewählte Alternativen bleiben, solange Zutaten und Schritte unverändert sind; sonst gilt die bearbeitete Fassung als neues Original
+      swap:
+        existing?.swap && ingredientsKey({ ingredients }) === ingredientsKey(existing) && cleanSteps.join('\n') === existing.steps.map((x) => x.trim()).filter(Boolean).join('\n')
+          ? existing.swap
+          : undefined,
       storage: existing?.storage,
       importInfo: existing?.importInfo ?? (draft ? { from: draft.from ?? 'instagram', taken: draft.taken, missing: draft.missing, site: draft.site } : undefined),
       createdAt: existing?.createdAt ?? now,

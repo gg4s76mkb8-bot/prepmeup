@@ -142,6 +142,7 @@ const T: Record<string, Row> = {
   sahne_lf: [0, 10, 1, 0.3, 80, 0.3, 3],
   kochcreme: [0.4, 15, 0, 1, 10, 0.2, 1],
   kokosjoghurt: [0.4, 20, 0, 0, 10, 0.2, 2],
+  mandeljoghurt: [0.4, 25, 0, 0, 15, 0.3, 2],
   putenaufschnitt: [1, 25, 0, 0.02, 10, 1.5, 1],
   kabeljau: [0.4, 30, 1, 0.2, 16, 0.4, 0],
   erbsen: [1.5, 22, 18, 0.03, 24, 0.7, 5],

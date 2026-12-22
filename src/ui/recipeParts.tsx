@@ -379,7 +379,9 @@ export function ProfileCard({
 
 // ---------- Zutatenalternativen ----------
 
-const optLabel = (o: AltOption) => `${o.name}${o.original ? ' (Original)' : ''}`;
+const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+/** „Sojajoghurt (vegan, laktosefrei)“ – zutreffende Eigenschaften direkt hinter der Bezeichnung */
+export const optLabel = (o: Pick<AltOption, 'name' | 'props'>) => `${cap(o.name)}${o.props?.length ? ` (${o.props.join(', ')})` : ''}`;
 export const optKey = (o: AltOption) => o.foodId ?? 'orig';
 
 /** Auswahlrädchen: Originalzutat + Alternativen; Übernahme per Bestätigungsbutton. */
@@ -401,7 +403,7 @@ export function AltWheel({ s, initial, onConfirm, testID }: { s: AltSuggestion; 
       </WheelGroup>
       <Text style={[F.small, F.num]} testID={`${testID}-amount`}>
         {sel.amount !== undefined ? `${fmtAmount(sel.amount, sel.unit)} ` : ''}
-        {sel.name}
+        {sel.amount !== undefined ? `${sel.name}${sel.props?.length ? ` (${sel.props.join(', ')})` : ''}` : optLabel(sel)}
         {sel.extra ? ` + ${fmtAmount(sel.extra.amount, sel.extra.unit)} ${sel.extra.name}` : ''}
       </Text>
       {sel.note && <Text style={F.tiny}>{sel.note}</Text>}
@@ -453,6 +455,36 @@ export function AlternativesPanel({ suggestions, picks, onPick, testID = 'alts',
       })}
     </View>
   );
+}
+
+/** Button „Alternativen“ direkt über der Zutatenliste: blendet die Austauschmöglichkeiten je Zutat ein. */
+export function AltToggle({ on, onPress, testID = 'alts-toggle' }: { on: boolean; onPress: () => void; testID?: string }) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      aria-expanded={on}
+      accessibilityLabel="Alternativen – einzelne Zutaten austauschen"
+      onPress={onPress}
+      style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 8, minHeight: 44, paddingHorizontal: 16, borderRadius: R.pill, borderWidth: 1.5, borderColor: C.navy, backgroundColor: on ? C.navy : 'transparent' }}
+    >
+      <Ionicons name="swap-horizontal" size={20} color={on ? C.white : C.navy} />
+      <Text style={[F.body, { fontFamily: FONT[700], color: on ? C.white : C.navy }]}>Alternativen</Text>
+    </Pressable>
+  );
+}
+
+/** Hinweis hinter einer Zutat: bei getauschten Zutaten die Eigenschaften der Alternative, dazu Sicherheitshinweise */
+export function mergeHints(props: string[] | undefined, hints: string[]): string[] {
+  const out = [...(props ?? [])];
+  const has = (x: string) => out.includes(x);
+  for (const h of hints) {
+    if (has(h)) continue;
+    if ((h === 'mit Laktose' || h === 'ggf. mit Laktose') && has('laktosefrei')) continue;
+    if ((h === 'glutenhaltig' || h === 'ggf. glutenhaltig') && has('glutenfrei')) continue;
+    out.push(h);
+  }
+  return out;
 }
 
 // ---------- Nährwerte ----------

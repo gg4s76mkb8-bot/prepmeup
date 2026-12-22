@@ -424,9 +424,18 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   check(cats.includes('keine Zertifizierung'), 'Import: Hinweis „Anhand der Zutaten eingestuft – keine Zertifizierung“');
   check((await id('profile-status').getAttribute('data-status')) === 'adapt' && (await id('import-status').innerText()).includes('An dein Profil anpassen') && (await id('import-status').innerText()).includes('Zutatenalternative verfügbar'), 'Profilkarte: „An dein Profil anpassen“ · Alternative verfügbar (Spinat bei Histamin)');
   check((await id('import-status').innerText()).includes('keine garantierte Verträglichkeit'), 'Histamin-Hinweis bleibt sichtbar, keine Garantie');
-  const altRow = page.locator('[data-testid^="import-alts-"]:not([data-testid*="wheel"])').first();
-  await altRow.click();
-  const wheel = page.locator('[data-testid^="import-alts-wheel-"][data-value]').first();
+  // Button „Alternativen“ direkt über der Zutatenliste
+  {
+    const tg = id('import-alts-toggle');
+    const tb = await tg.boundingBox();
+    const firstIng = await page.locator('[data-testid^="import-ing-"]').first().boundingBox();
+    check((await tg.innerText()).replace(/[^A-Za-zÄÖÜäöüß]/g, '') === 'Alternativen' && tb.y < firstIng.y && (await tg.getAttribute('aria-expanded')) === 'false', 'Import: Button „Alternativen“ direkt über der Zutatenliste');
+    check((await page.locator('[data-testid^="import-ing-"] [data-testid^="import-alt-"]').count()) === 0, 'Import: Austausch-Symbole erst nach Tippen auf „Alternativen“');
+    await tg.click();
+  }
+  const spinatRow = page.locator('[data-testid^="import-ing-"]', { hasText: 'Spinat' }).first();
+  await spinatRow.locator('[data-testid^="import-alt-"]').first().click();
+  const wheel = page.locator('[data-testid^="import-alt-wheel-"][data-value]').first();
   const wheelId = await wheel.getAttribute('data-testid');
   check(!!wheelId && (await id(wheelId).getAttribute('data-value')) === 'brokkoli', 'Alternativen-Rädchen: passendste Alternative vorausgewählt');
   check((await id(`${wheelId}-item-orig`).count()) === 1, 'Rädchen zeigt Originalzutat und Alternativen');
@@ -456,7 +465,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('import-kind-dinner').click();
   await id('import-save').click();
   await id('toast').waitFor();
-  check((await id('toast').innerText()) === 'Rezept und Variante gespeichert', 'Original gespeichert, angepasste Version als persönliche Variante');
+  check((await id('toast').innerText()) === 'Rezept gespeichert', 'Import: ein Rezept mit gewählter Alternative gespeichert');
   await id('recipe-detail').waitFor();
   check((await id('back').innerText()).includes('Zurück zu Rezepten'), 'Nach dem Speichern: eigene Detailseite mit „Zurück zu Rezepten“');
   {
@@ -467,22 +476,22 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('back').click();
   await id('recipe-search').fill('Spinat');
   await page.waitForTimeout(200);
-  check((await page.locator('[data-testid^="recipe-r_"]').count()) === 2, 'Original und Variante in der Rezeptesammlung');
+  check((await page.locator('[data-testid^="recipe-r_"]').count()) === 1, 'Ein Rezept in der Sammlung (Original im Hintergrund erhalten)');
   {
     const card = await page.locator('[data-testid^="recipe-r_"]').first().innerText();
     check(/\d+ kcal · [\d,]+ g Protein pro Portion/.test(card) && !card.includes('?') && !card.includes('Verträglichkeit prüfen'), 'Rezeptkarte: kcal und Protein pro Portion, keine offenen Merkmale');
   }
-  await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Variante' }).first().click();
+  await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Spinat-Pfannkuchen' }).first().click();
   await id('recipe-detail').waitFor();
-  check((await id('recipe-detail').innerText()).includes('Deine Variante von „Spinat-Pfannkuchen“'), 'Variante mit Original verknüpft');
   check((await id('profile-status').count()) === 0 && (await id('suitability-card').count()) === 0, 'Detail: keine große Verträglichkeitsabfrage mehr');
   {
     const names = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="ing-"]:not([data-testid^="ing-hint"])')].map((e) => e.innerText).join(' | '));
-    check(!names.includes('Spinat') && names.includes('Zucchini'), 'Variante: Zucchini statt Spinat');
+    check(!names.includes('Spinat') && names.includes('Zucchini') && (await id('detail-steps').innerText()).includes('Zucchini fein hacken'), 'Import-Alternative gespeichert: Zucchini statt Spinat (Zutaten und Schritte)');
+    await id('restore-original').click();
+    await page.waitForTimeout(200);
+    const back = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="ing-"]:not([data-testid^="ing-hint"])')].map((e) => e.innerText).join(' | '));
+    check(back.includes('Spinat') && !back.includes('Zucchini') && (await id('restore-original').count()) === 0, 'Originalrezept wiederhergestellt (Spinat)');
   }
-  await id('back').click().catch(() => {});
-  await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Spinat-Pfannkuchen' }).filter({ hasNotText: 'Variante' }).first().click();
-  await id('recipe-detail').waitFor();
   {
     // Aktionen als vier Icons oben rechts über dem Foto
     const acts = await page.evaluate(() => ['recipe-fav', 'recipe-edit', 'recipe-share', 'recipe-mealprep'].map((t) => { const el = document.querySelector(`[data-testid="${t}"]`); const r = el.getBoundingClientRect(); return { t, x: r.x, y: r.y, w: r.width, h: r.height, text: el.innerText.trim(), label: el.getAttribute('aria-label') }; }));
@@ -511,7 +520,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(150);
     await shot('17d-zutaten-hinweise');
     // Austausch direkt an der Zutat aktualisiert den Hinweis
-    const altBtn = page.locator('[data-testid^="alt-ing_"], [data-testid^="alt-"]:not([data-testid^="alt-wheel"])').first();
+    await id('alts-toggle').click();
+    const altBtn = page.locator('[data-testid^="ing-"]', { hasText: 'Spinat' }).locator('[data-testid^="alt-"]').first();
     const altId = (await altBtn.getAttribute('data-testid')).replace('alt-', '');
     await altBtn.click();
     const w2 = `alt-wheel-${altId}`;
@@ -521,7 +531,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(200);
     const row = await id(`ing-${altId}`).innerText();
     check(/Zucchini/.test(row) && !/histamin/.test(row), 'Austausch: Zutat und Hinweis automatisch aktualisiert');
-    await id('reset-alts').click();
+    await id('restore-original').click();
+    await id('alts-toggle').click();
   }
   const proteinBig = await id('protein-per-serving').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   check(proteinBig >= 22, 'Protein prominent');
@@ -993,6 +1004,125 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('sheet-close').click();
   }
 
+  // ── Zutatenalternativen: Button, Kennzeichnung, Übernahme, dauerhaft, Einkauf/Woche ──
+  {
+    await id('recipe-search').fill('');
+    await id('new-recipe').click();
+    await id('editor-sheet').waitFor();
+    await id('editor-title').fill('Joghurt-Bowl');
+    await id('add-ingredient').click();
+    await id('ing-amount-0').fill('200');
+    await id('ing-name-0').fill('Joghurt');
+    await id('add-ingredient').click();
+    await id('ing-amount-1').fill('100');
+    await id('ing-name-1').fill('Heidelbeeren');
+    await id('add-step').click();
+    await id('step-0').fill('Joghurt in eine Schale geben.');
+    await id('add-step').click();
+    await id('step-1').fill('Heidelbeeren darüber verteilen.');
+    if (await id('editor-servings-set').count()) await id('editor-servings-set').click();
+    await id('editor-kind-breakfast').click();
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    const jRow = () => page.locator('[data-testid^="ing-"]:not([data-testid^="ing-hint"])', { hasText: /joghurt/i }).first();
+    const rowText = async () => (await jRow().innerText()).replace(/\s+/g, ' ').replace(/[^\x20-\x7EÄÖÜäöüß%,()·]/g, '').trim();
+    check(/200 g Joghurt \(mit Laktose(, [^)]*)?\)/.test(await rowText()), `Vorher: „200 g Joghurt (mit Laktose)“`);
+    const tg = id('alts-toggle');
+    const tb = await tg.boundingBox();
+    const zut = await page.evaluate(() => { const h = [...document.querySelectorAll('[data-testid="recipe-detail"] [role="heading"], [data-testid="recipe-detail"] h2, [data-testid="recipe-detail"] div')].find((d) => d.textContent.trim() === 'Zutaten'); return h ? h.getBoundingClientRect().y : 0; });
+    const firstIng = await jRow().boundingBox();
+    check(tb.y > zut && tb.y < firstIng.y && (await tg.innerText()).replace(/[^A-Za-zÄÖÜäöüß]/g, '') === 'Alternativen', 'Button „Alternativen“ gut sichtbar direkt über der Zutatenliste');
+    check(/swap|\uF4/.test(await tg.innerHTML()) || (await tg.locator('div').count()) > 0, 'Button mit Austausch-Symbol (zwei gegenläufige Pfeile)');
+    check((await tg.getAttribute('aria-label')).includes('austauschen'), 'Zugänglicher Name erklärt den Austausch');
+    await tg.click();
+    check((await tg.getAttribute('aria-expanded')) === 'true', '„Alternativen“ aktiv: Austausch je Zutat sichtbar');
+    const jId = (await jRow().getAttribute('data-testid')).replace('ing-', '');
+    check((await id(`alt-${jId}`).count()) === 1, 'Joghurt: Austausch-Symbol an der Zutat');
+    await id(`alt-${jId}`).click();
+    const w = `alt-wheel-${jId}`;
+    await id(w).waitFor();
+    const items = await page.locator(`[data-testid^="${w}-item-"]`).allInnerTexts();
+    const want = ['Joghurt (mit Laktose)', 'Laktosefreier Joghurt (laktosefrei)', 'Sojajoghurt (vegan, laktosefrei)', 'Kokosjoghurt (vegan, laktosefrei)'];
+    check(want.every((x) => items.map((t) => t.trim()).includes(x)), `Alternativen mit Eigenschaften in Klammern: ${items.map((t) => t.trim()).join(' · ')}`);
+    check(items.map((t) => t.trim()).includes('Mandeljoghurt (vegan, laktosefrei)') || (await page.evaluate(() => JSON.stringify(localStorage)).then((x) => /nuts|Nuss/.test(x))), 'Mandeljoghurt (vegan, laktosefrei) – außer bei Nussallergie');
+    await shot('19a-alternativen-auswahl');
+    await pickItem(w, 'joghurt_lf');
+    await id(`${w}-confirm`).click();
+    await page.waitForTimeout(250);
+    check(/200 g laktosefreier Joghurt \(laktosefrei(, potenziell histaminreich)?\)/.test(await rowText()), `Nachher: „200 g laktosefreier Joghurt (laktosefrei)“ (${await rowText()})`);
+    check((await id('detail-steps').innerText()).includes('Laktosefreier Joghurt in eine Schale geben.'), 'Zubereitung nennt die Alternative');
+    check((await id('label-lactoseFree').count()) === 1 && (await id('label-vegan').count()) === 0, 'Badges: laktosefrei, aber noch nicht vegan');
+    const p1 = await id('protein-per-serving').innerText();
+    const pct1 = await id('nutrition-top').innerText();
+    await id(`alt-${jId}`).click();
+    await pickItem(w, 'sojajoghurt');
+    await id(`${w}-confirm`).click();
+    await page.waitForTimeout(250);
+    check(/200 g Sojajoghurt \(vegan, laktosefrei(, [^)]*)?\)/.test(await rowText()), 'Nachher: „200 g Sojajoghurt (vegan, laktosefrei)“');
+    check((await id('label-vegan').count()) === 1 && (await id('label-lactoseFree').count()) === 1, 'Badges: vegan erst, wenn alle Zutaten vegan sind (Sojajoghurt + Heidelbeeren)');
+    check((await id('protein-per-serving').innerText()) !== p1 && (await id('nutrition-top').innerText()) !== pct1, `Nährwerte und Tagesziel-% aktualisiert (${p1} → ${await id('protein-per-serving').innerText()})`);
+    await shot('19b-alternative-uebernommen');
+    // dauerhaft: Neuladen und erneut öffnen
+    await page.reload();
+    await id('tab-rezepte').click();
+    await id('recipe-search').fill('Joghurt-Bowl');
+    await page.waitForTimeout(300);
+    const card = page.locator('[data-testid^="recipe-r_"]', { hasText: 'Joghurt-Bowl' }).first();
+    check((await card.locator('[data-testid="label-vegan"]').count()) + (await card.locator('img[alt*="egan"], [aria-label*="egan"]').count()) > 0, 'Rezeptkarte: Vegan-Badge nach dem Austausch');
+    await card.click();
+    await id('recipe-detail').waitFor();
+    check(/200 g Sojajoghurt \(vegan, laktosefrei(, [^)]*)?\)/.test(await rowText()) && (await id('restore-original').count()) === 1, 'Nach Neuladen: gewählte Alternative direkt angezeigt, Original wiederherstellbar');
+    // Einkaufsliste und Wochenplan
+    await id('recipe-mealprep').click();
+    await id('batch-sheet').waitFor();
+    await id('batch-day-3').click();
+    await id('batch-save').click();
+    await page.waitForTimeout(300);
+    await id('tab-einkauf').click();
+    await page.waitForTimeout(400);
+    if (await page.locator('text=Meine Liste').count()) await page.locator('text=Meine Liste').first().click();
+    await page.waitForTimeout(300);
+    const shop = await page.evaluate(() => document.body.innerText);
+    check(/Sojajoghurt/.test(shop), 'Einkaufsliste enthält die Alternative (Sojajoghurt)');
+    await id('tab-woche').click();
+    await page.waitForTimeout(300);
+    check((await page.evaluate(() => document.body.innerText)).includes('Joghurt-Bowl'), 'Wochenplan/Meal Prep nutzt das Rezept mit Alternative');
+    // zurück zum Original
+    await id('tab-rezepte').click();
+    await id('recipe-search').fill('Joghurt-Bowl');
+    await page.waitForTimeout(300);
+    await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Joghurt-Bowl' }).first().click();
+    await id('recipe-detail').waitFor();
+    await id('alts-toggle').click();
+    await id(`alt-${jId}`).click();
+    check((await id(w).getAttribute('data-value')) === 'sojajoghurt', 'Rädchen startet bei der gespeicherten Alternative');
+    await pickItem(w, 'orig');
+    await id(`${w}-confirm`).click();
+    await page.waitForTimeout(250);
+    check(/200 g Joghurt \(mit Laktose(, [^)]*)?\)/.test(await rowText()) && (await id('label-vegan').count()) === 0 && (await id('detail-steps').innerText()).includes('Joghurt in eine Schale geben.'), 'Zurück zur Originalzutat: Zutat, Schritte und Badges wie vorher');
+    await id(`alt-${jId}`).click();
+    await pickItem(w, 'sojajoghurt');
+    await id(`${w}-confirm`).click();
+    await page.waitForTimeout(200);
+    // Candy Pink: gleiche Funktion
+    await id('back').click();
+    await id('tab-profil').click();
+    await id('design-candy').click();
+    await page.waitForTimeout(200);
+    await id('tab-rezepte').click();
+    await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Joghurt-Bowl' }).first().click();
+    await id('recipe-detail').waitFor();
+    await id('alts-toggle').click();
+    await jRow().scrollIntoViewIfNeeded();
+    await shot('19c-alternativen-pink');
+    await id('back').click();
+    await id('tab-profil').click();
+    await id('design-harbor').click();
+    await page.waitForTimeout(200);
+    await id('tab-rezepte').click();
+    await id('recipe-search').fill('');
+  }
+
   // ── Rezeptfotos dauerhaft speichern ──
   {
     const fs = require('fs');
@@ -1103,6 +1233,13 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       await touchDrag(id('steps-handle-1'), -((await id('steps-item-0').boundingBox()).height + 8));
       const b1 = await stepTexts('step-', 2);
       check(b1[0] === b0[1] && b1[1] === b0[0], `iPad ${name}: Schritt per Touch am Ziehgriff verschoben`);
+      await id('sheet-close').click();
+      await id('recipe-detail').waitFor();
+      const tgb = await id('alts-toggle').boundingBox();
+      const ib = await page.locator('[data-testid="recipe-detail"] [data-testid^="ing-"]:not([data-testid^="ing-hint"])').first().boundingBox();
+      check(tgb && ib && tgb.y < ib.y && (await id('alts-toggle').isVisible()), `iPad ${name}: Button „Alternativen“ über der Zutatenliste`);
+      await id('recipe-edit').click();
+      await id('editor-sheet').waitFor();
       if (name === 'quer') await shot('18c-schritte-ipad');
       await id('sheet-close').click();
       await id('recipe-detail').waitFor();

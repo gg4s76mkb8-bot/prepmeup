@@ -116,6 +116,12 @@ export interface Recipe {
   occasion?: { transport?: boolean; noCooling?: boolean; finger?: boolean; freezable?: boolean; costEUR?: number };
   /** Persönliche Rezeptvarianten – mit dem Basisrezept verknüpft statt als Duplikat */
   variants?: RecipeVariant[];
+  /**
+   * Gewählte Zutatenalternativen: Zutaten und Schritte des Rezepts enthalten bereits den Austausch
+   * (Einkauf, Wochenplan, Nährwerte nutzen sie direkt); das Original bleibt hier erhalten.
+   * picks: Zutat-ID des Originals → gewähltes Lebensmittel.
+   */
+  swap?: { base: { ingredients: Ingredient[]; steps: string[] }; picks: Record<string, string> };
   /** Gehört zur gemeinsamen Familiensammlung */
   familyId?: string;
   ownerId?: string;

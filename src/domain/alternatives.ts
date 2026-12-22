@@ -67,7 +67,7 @@ const EXTRA: Record<string, string[]> = {
   haferflocken: ['haferflocken_gf', 'hirseflocken'],
   milch: ['milch_lf', 'mandeldrink', 'sojadrink', 'hafermilch'],
   sahne: ['sahne_lf', 'kochcreme', 'kokosmilch'],
-  joghurt: ['joghurt_lf', 'sojajoghurt', 'kokosjoghurt'],
+  joghurt: ['joghurt_lf', 'sojajoghurt', 'kokosjoghurt', 'mandeljoghurt'],
   magerquark: ['quark_lf', 'sojajoghurt', 'kokosjoghurt'],
   skyr: ['quark_lf', 'sojajoghurt', 'kokosjoghurt'],
   frischkaese: ['quark_lf', 'hummus', 'kokosjoghurt'],
@@ -77,6 +77,22 @@ const EXTRA: Record<string, string[]> = {
 export const candidatesFor = (foodId: string): string[] => [...new Set([...(EXTRA[foodId] ?? []), ...(SUBSTITUTES[foodId] ?? []).filter((x) => x !== 'omit')])];
 
 export const shortName = (f: Food) => f.name.replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** Konkrete Bezeichnung einer Alternative im Fließtext (z. B. „200 g laktosefreier Joghurt“). */
+const ALT_NAME: Record<string, string> = {
+  joghurt: 'Naturjoghurt',
+  joghurt_lf: 'laktosefreier Joghurt',
+  milch_lf: 'laktosefreie Milch',
+  sahne_lf: 'laktosefreie Sahne',
+  quark_lf: 'laktosefreier Magerquark',
+  haferflocken_gf: 'glutenfreie Haferflocken',
+  mehl_gf: 'glutenfreie Mehlmischung',
+  sojajoghurt: 'Sojajoghurt',
+  kokosjoghurt: 'Kokosjoghurt',
+  mandeljoghurt: 'Mandeljoghurt',
+  mandeldrink: 'Mandeldrink',
+};
+export const altName = (f: Food) => ALT_NAME[f.id] ?? shortName(f);
 
 export interface AltOption {
   /** undefined = Originalzutat */
@@ -88,6 +104,8 @@ export interface AltOption {
   prep?: string;
   extra?: Ingredient;
   original?: boolean;
+  /** zutreffende Ernährungseigenschaften, z. B. [„vegan“, „laktosefrei“] */
+  props?: string[];
 }
 
 export interface AltSuggestion {
@@ -110,7 +128,7 @@ export function convertTo(ing: Ingredient, toId: string): AltOption {
   const from = ingredientFood(ing);
   const to = FOOD_BY_ID[toId];
   const conv = CONVERSIONS[`${from?.id}>${toId}`] ?? {};
-  const name = to ? shortName(to) : toId;
+  const name = to ? altName(to) : toId;
   let amount = ing.amount;
   let unit: Unit = ing.unit;
   let extra: Ingredient | undefined;
@@ -193,15 +211,19 @@ export function applyAlternative(recipe: Recipe, ingredientId: string, opt: AltO
   // Namen in den Schritten ersetzen (Originalname, Lebensmittelname, Aliasse)
   const names = [...new Set([ing.name, from ? shortName(from) : '', ...(from?.aliases ?? [])].filter((n) => n && n.length > 2))].sort((a, b) => b.length - a.length);
   let mentioned = -1;
+  // ein Durchgang mit allen Namen (längste zuerst) – bereits ersetzter Text wird nicht erneut ersetzt
+  const re = names.length ? new RegExp(`(^|[^\\p{L}])(${names.map(esc).join('|')})(?=$|[^\\p{L}])`, 'giu') : undefined;
   let steps = recipe.steps.map((s, idx) => {
-    let t = s;
-    for (const n of names) {
-      const re = new RegExp(`(^|[^\\p{L}])${esc(n)}(?=$|[^\\p{L}])`, 'giu');
-      if (re.test(t)) {
-        if (mentioned < 0) mentioned = idx;
-        t = t.replace(re, (_m, pre: string) => `${pre}${opt.name}`);
-      }
-    }
+    if (!re) return s;
+    let hit = false;
+    const t = s.replace(re, (_m, pre: string, _n: string, offset: number, all: string) => {
+      hit = true;
+      // Satzanfang: groß („Laktosefreier Joghurt …“), sonst wie benannt
+      const before = all.slice(0, offset + pre.length).trim();
+      const name = !before || /[.!?:]$/.test(before) ? opt.name.charAt(0).toUpperCase() + opt.name.slice(1) : opt.name;
+      return `${pre}${name}`;
+    });
+    if (hit && mentioned < 0) mentioned = idx;
     return t;
   });
   if (opt.note) {
