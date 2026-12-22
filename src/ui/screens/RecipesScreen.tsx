@@ -252,7 +252,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
   return (
     <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.lg, paddingBottom: 48, maxWidth: 860, width: '100%', alignSelf: 'center' }} testID="recipe-detail">
       <Row gap={10} style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }} testID="detail-actions">
-        <ActionIcon testID="recipe-fav" icon={r.favorite ? 'bookmark' : 'bookmark-outline'} label={r.favorite ? 'Gemerkt – nicht mehr merken' : 'Rezept merken'} pressed={!!r.favorite} onPress={() => (isFamilyRecipe ? upsertFam({ ...r, favorite: !r.favorite }) : store.toggleFavorite(r.id))} />
+        <ActionIcon testID="recipe-fav" icon={r.favorite ? 'heart' : 'heart-outline'} label={r.favorite ? 'Gemerkt – nicht mehr merken' : 'Rezept merken'} pressed={!!r.favorite} onPress={() => (isFamilyRecipe ? upsertFam({ ...r, favorite: !r.favorite }) : store.toggleFavorite(r.id))} />
         <ActionIcon testID="recipe-edit" icon="pencil-outline" label={isFamilyRecipe ? 'Familienrezept – Bearbeiten nicht möglich' : 'Rezept bearbeiten'} disabled={isFamilyRecipe} onPress={() => ui.open({ type: 'editor', recipeId: r.id })} />
         <ActionIcon testID="recipe-share" icon="share-social-outline" label="Rezept teilen" onPress={() => shareText(r.title, recipeShareText(r, sv, store.profile))} />
         <ActionIcon testID="recipe-mealprep" icon="calendar-outline" label={canPlan ? 'Als Meal Prep planen' : 'Als Meal Prep planen – erst Zutaten ergänzen'} disabled={!canPlan} onPress={() => ui.open({ type: 'batch', recipeId: r.id })} />

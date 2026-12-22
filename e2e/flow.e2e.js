@@ -442,9 +442,10 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     const det = await id('recipe-detail').innerText();
     check(!/\b(Merken|Bearbeiten|Teilen|Als Meal Prep planen)\b/.test(det.replace(/Mit Familie teilen/g, '')), 'Keine großen Aktionsbuttons mit Schriftzug mehr');
     const before = await id('recipe-fav').getAttribute('aria-pressed');
+    const glyph = await id('recipe-fav').innerText();
     await id('recipe-fav').click();
     await page.waitForTimeout(150);
-    check(before !== (await id('recipe-fav').getAttribute('aria-pressed')) && /Gemerkt|merken/.test(await id('recipe-fav').getAttribute('aria-label')), 'Lesezeichen ändert sich sichtbar beim Merken');
+    check(before !== (await id('recipe-fav').getAttribute('aria-pressed')) && /Gemerkt|merken/.test(await id('recipe-fav').getAttribute('aria-label')) && (await id('recipe-fav').innerText()) !== glyph, 'Herz ändert sich sichtbar beim Merken (ausgefüllt)');
     await id('recipe-fav').click();
     // Hinweise direkt bei den Zutaten
     const ings = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="ing-hint-"]')].map((e) => e.closest('[data-testid^="ing-"]:not([data-testid^="ing-hint"])').innerText.replace(/\s+/g, ' ')));
@@ -692,32 +693,15 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check((await id('recipe-mealprep').getAttribute('aria-label')) === 'Als Meal Prep planen' && det.includes('Zutaten') && det.includes('Zubereitung'), 'Detail: Meal Prep, Zutaten und Zubereitung');
     const kcalPiece = (await id('nut-kcal').innerText()).split('\n').pop();
     await shot('14b-brownies-detail');
-    // Bearbeiten: offene Merkmale ganz unten in „Ernährung & Verträglichkeit“
+    // Bearbeiten: kein Bereich „Ernährung & Verträglichkeit“ mehr
     await id('recipe-edit').click();
-    await id('editor-diet').waitFor();
-    const yDiet = (await id('editor-diet').boundingBox()).y;
-    const yLast = Math.max((await id('step-1').boundingBox()).y, (await page.locator('text=Quellenlink (optional)').boundingBox()).y);
-    check(yDiet > yLast, 'Bearbeiten: „Ernährung & Verträglichkeit“ ganz unten');
-    check((await id('editor-cats-vegan').getAttribute('data-state')) === 'no' && (await id('cat-set-vegan-yes').count()) === 0, 'Bearbeiten: Vegan eindeutig ausgeschlossen (Eier), nicht bestätigbar');
-    check((await id('editor-cats-glutenFree').getAttribute('data-state')) === 'unclear' && (await id('editor-cats').innerText()).includes('Schokoladenstückchen'), 'Bearbeiten: Glutenfrei offen – Schokoladenstückchen prüfen');
-    await id('editor-diet').scrollIntoViewIfNeeded();
+    await id('editor-sheet').waitFor();
+    check((await id('editor-diet').count()) === 0 && !(await id('editor-sheet').innerText()).includes('Ernährung & Verträglichkeit'), 'Bearbeiten: kein Bereich „Ernährung & Verträglichkeit“');
     await shot('14c-brownies-bearbeiten');
-    // offenes Merkmal bestätigen → erscheint danach als bestätigt
-    await id('cat-set-glutenFree-yes').click();
-    check((await id('editor-cats-glutenFree').getAttribute('data-state')) === 'yes', 'Offenes Merkmal nach Prüfung bestätigt');
-    await id('editor-save').click();
-    await id('recipe-detail').waitFor();
-    check((await id('label-glutenFree').count()) === 1 && (await id('label-vegan').count()) === 0, 'Detail: bestätigtes „Glutenfrei“ als Textlabel, weiterhin kein Vegan');
-    check((await id('label-glutenFree').getAttribute('aria-label')).includes('keine Zertifizierung'), 'Label mit zugänglichem Textnamen');
-    // Zutaten geändert → Bestätigung wird neu geprüft
-    await id('recipe-edit').click();
-    await id('editor-diet').waitFor();
     await id('ing-amount-4').fill('80');
-    await page.waitForTimeout(150);
-    check((await id('editor-cats-glutenFree').getAttribute('data-state')) === 'unclear', 'Nach Zutatenänderung: Glutenfrei wieder offen (neu prüfen)');
     await id('editor-save').click();
     await id('recipe-detail').waitFor();
-    check((await id('label-glutenFree').count()) === 0, 'Nach Zutatenänderung: kein Glutenfrei-Label ohne erneute Prüfung');
+    check((await id('label-vegan').count()) === 0 && (await id('label-glutenFree').count()) === 0, 'Nach dem Bearbeiten: kein Vegan (Eier), Glutenfrei bleibt offen (Schokoladenstückchen)');
     await id('back').click();
     await id('recipe-grid').waitFor();
     // Karte
