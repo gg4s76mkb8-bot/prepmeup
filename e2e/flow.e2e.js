@@ -40,6 +40,35 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   page.on('pageerror', (e) => errors.push(e.message));
   const id = (t) => page.locator(`[data-testid="${t}"]`);
   const shot = (n) => page.screenshot({ path: path.join(SHOTS, `${n}.png`) });
+  // Ziehen am Griff per Maus (Computer) – in kleinen Schritten wie ein Mensch
+  const mouseDrag = async (handle, dy) => {
+    await handle.scrollIntoViewIfNeeded();
+    const b = await handle.boundingBox();
+    const x = b.x + b.width / 2, y = b.y + b.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let k = 1; k <= 12; k++) await page.mouse.move(x, y + (dy * k) / 12);
+    await page.waitForTimeout(250);
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+  };
+  // Ziehen per Touch (Smartphone/iPad) über echte Touch-Ereignisse
+  const touchDrag = async (handle, dy, opts = {}) => {
+    await handle.scrollIntoViewIfNeeded();
+    const cdp = await page.context().newCDPSession(page);
+    const b = await handle.boundingBox();
+    const x = b.x + b.width / 2, y = b.y + b.height / 2;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let k = 1; k <= 12; k++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + (dy * k) / 12 }] });
+      await page.waitForTimeout(16);
+    }
+    if (opts.midway) await opts.midway();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(400);
+    await cdp.detach();
+  };
+  const stepTexts = async (prefix, n) => { const out = []; for (let i = 0; i < n; i++) out.push(await id(`${prefix}${i}`).evaluate((e) => ('value' in e && e.tagName !== 'DIV' ? e.value : e.innerText))); return out; };
 
   await page.goto(base);
 
@@ -406,12 +435,34 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id(`${wheelId}-confirm`).click();
   await page.waitForTimeout(200);
   check((await id('import-ingredients').innerText()).includes('Zucchini') && (await id('import-steps-list').innerText()).includes('Zucchini fein hacken'), 'Nach Bestätigung: Zutatenliste und Schritte angepasst');
+  // Import: Schritte per Ziehgriff (Maus) umsortieren
+  {
+    const before = await stepTexts('import-step-', 3);
+    const h = id('import-steps-sort-handle-2');
+    check((await h.innerText()).replace(/\s/g, '') !== '' && !/[A-Za-zÄÖÜäöü]/.test(await h.innerText()) && (await h.evaluate((e) => getComputedStyle(e.querySelector('div') ?? e).color)) === 'rgb(33, 70, 105)', 'Import: Ziehgriff (drei Striche) in Harbor Navy, ohne Schriftzug');
+    const rowH = (await id('import-steps-sort-item-1').boundingBox()).height;
+    await mouseDrag(h, -(rowH + 8) * 2);
+    const after = await stepTexts('import-step-', 3);
+    check(after[0] === before[2] && after[1] === before[0] && after[2] === before[1], 'Import: letzter Schritt per Maus an den Anfang gezogen');
+    check([...after].sort().join('|') === [...before].sort().join('|'), 'Import: Inhalte der Schritte vollständig erhalten');
+    check((await id('import-step-num-0').innerText()) === '1' && (await id('import-step-num-2').innerText()) === '3', 'Import: Nummerierung passt sich an');
+    await mouseDrag(id('import-steps-sort-handle-0'), (rowH + 8) * 2);
+    check((await stepTexts('import-step-', 3)).join('|') === before.join('|'), 'Import: zurück an die alte Stelle gezogen');
+    await mouseDrag(id('import-steps-sort-handle-0'), (rowH + 8) * 1);
+    var importOrder = await stepTexts('import-step-', 3);
+    check(importOrder[0] === before[1] && importOrder[1] === before[0], 'Import: Schritt 1 und 2 getauscht');
+  }
   await id('import-kind-dinner').click();
   await id('import-save').click();
   await id('toast').waitFor();
   check((await id('toast').innerText()) === 'Rezept und Variante gespeichert', 'Original gespeichert, angepasste Version als persönliche Variante');
   await id('recipe-detail').waitFor();
   check((await id('back').innerText()).includes('Zurück zu Rezepten'), 'Nach dem Speichern: eigene Detailseite mit „Zurück zu Rezepten“');
+  {
+    const dt = await id('detail-steps').innerText();
+    importOrder = importOrder.map((x) => x.split(' ').slice(-3).join(' ')); // Original oder Variante: gleiche Satzenden
+    check(dt.indexOf(importOrder[0]) >= 0 && dt.indexOf(importOrder[0]) < dt.indexOf(importOrder[1]) && dt.indexOf(importOrder[1]) < dt.indexOf(importOrder[2]), 'Import: neue Reihenfolge der Schritte gespeichert');
+  }
   await id('back').click();
   await id('recipe-search').fill('Spinat');
   await page.waitForTimeout(200);
@@ -822,6 +873,103 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('recipe-search').fill('');
   }
 
+  // ── Zubereitungsschritte per Ziehgriff verschieben (Bearbeiten, Neu anlegen) ──
+  {
+    const sheetScroll = () => id('editor-sheet').evaluate((el) => { const s = [...el.querySelectorAll('div')].find((d) => /(auto|scroll)/.test(getComputedStyle(d).overflowY) && d.scrollHeight > d.clientHeight); return s ? s.scrollTop : -1; });
+    await id('recipe-search').fill('Bohnen');
+    await page.waitForTimeout(200);
+    await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Bohnenbrownies' }).first().click();
+    await id('recipe-detail').waitFor();
+    await id('recipe-edit').click();
+    await id('editor-sheet').waitFor();
+    let n = await page.locator('[data-testid^="steps-item-"]').count();
+    const extra = ['Ofen auf 180 °C vorheizen.', 'Form einfetten.', 'Abkühlen lassen und in 12 Stücke schneiden.'];
+    for (const t of extra) { await id('add-step').click(); await id(`step-${n}`).fill(t); n++; }
+    const before = await stepTexts('step-', n);
+    const h0 = id(`steps-handle-${n - 1}`);
+    await h0.scrollIntoViewIfNeeded();
+    const hb = await h0.boundingBox();
+    const tb = await id(`step-${n - 1}`).boundingBox();
+    check(hb.x > tb.x + tb.width - 2 && (await h0.innerText()).trim() !== '' && !/[A-Za-zÄÖÜäöü]/.test(await h0.innerText()), 'Bearbeiten: Ziehgriff rechts neben jedem Schritt, ohne Schriftzug');
+    check((await h0.evaluate((e) => getComputedStyle(e.querySelector('div') ?? e).color)) === 'rgb(33, 70, 105)' && hb.width >= 40 && hb.height >= 44, 'Ziehgriff: drei Striche in Harbor Navy, ausreichend groß zum Antippen');
+    check((await page.locator('[data-testid^="steps-handle-"]').count()) === n, 'Jeder Schritt hat einen Ziehgriff');
+    await shot('18a-schritte-ziehgriff');
+    // Touch (Smartphone): letzten Schritt ganz nach oben ziehen; die anderen rücken währenddessen nach unten
+    const rowH = (await id(`steps-item-1`).boundingBox()).height + 8;
+    const scroll0 = await sheetScroll();
+    let shifted = false;
+    let lifted = false;
+    await touchDrag(h0, -rowH * (n - 1), {
+      midway: async () => {
+        shifted = await id('steps-item-0').evaluate((e) => /matrix\(1, 0, 0, 1, 0, (\d+)/.test(getComputedStyle(e).transform) && Number(getComputedStyle(e).transform.match(/, ([\d.]+)\)$/)[1]) > 20);
+        lifted = (await id(`steps-item-${n - 1}`).getAttribute('data-dragging')) === 'true';
+        await shot('18b-schritte-verschieben');
+      },
+    });
+    check(shifted && lifted, 'Touch: gezogener Schritt hebt sich ab, die anderen Schritte machen Platz (animiert)');
+    let after = await stepTexts('step-', n);
+    check(after[0] === before[n - 1] && after.slice(1).join('|') === before.slice(0, n - 1).join('|'), 'Touch: letzter Schritt nach oben verschoben, übrige rücken nach');
+    check([...after].sort().join('|') === [...before].sort().join('|'), 'Inhalte aller Schritte vollständig erhalten');
+    check(Math.abs((await sheetScroll()) - scroll0) < 2, 'Beim Ziehen scrollt das Fenster nicht mit');
+    const nums = []; for (let i = 0; i < n; i++) nums.push(await id(`step-num-${i}`).innerText());
+    check(nums.join(' ') === Array.from({ length: n }, (_, i) => `${i + 1}.`).join(' '), 'Nummerierung automatisch angepasst');
+    // Maus (Computer): ersten Schritt um zwei nach unten
+    await mouseDrag(id('steps-handle-0'), rowH * 2);
+    after = await stepTexts('step-', n);
+    check(after[2] === before[n - 1] && after[0] === before[0] && after[1] === before[1], 'Maus: Schritt um zwei Positionen nach unten gezogen');
+    // Ziehen nur über den Griff: Ziehen auf dem Text verschiebt nichts
+    const t1 = await id('step-1').boundingBox();
+    await page.mouse.move(t1.x + 30, t1.y + t1.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(t1.x + 30, t1.y + t1.height / 2 + rowH * 2, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    check((await stepTexts('step-', n)).join('|') === after.join('|'), 'Ziehen auf dem Text verschiebt keinen Schritt');
+    // Text bleibt bearbeitbar
+    await id('step-1').click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' Gut verrühren.');
+    const edited = await stepTexts('step-', n);
+    check(edited[1] === after[1] + ' Gut verrühren.' && edited.filter((x, i) => i !== 1).join('|') === after.filter((x, i) => i !== 1).join('|'), 'Text eines Schritts lässt sich nach dem Verschieben normal bearbeiten');
+    // normales Scrollen funktioniert weiterhin
+    const sc1 = await sheetScroll();
+    await id('step-0').hover();
+    await page.mouse.wheel(0, -300);
+    await page.waitForTimeout(300);
+    check((await sheetScroll()) !== sc1, 'Normales Scrollen im Fenster funktioniert weiterhin');
+    // Tastatur / Screenreader: Pfeiltaste am Griff
+    await id('steps-handle-2').focus();
+    await page.keyboard.press('ArrowUp');
+    await page.waitForTimeout(200);
+    const kb = await stepTexts('step-', n);
+    check(kb[1] === edited[2] && kb[2] === edited[1] && (await id('steps-handle-1').getAttribute('aria-label')) === 'Schritt 2 verschieben', 'Tastatur: Pfeiltaste am Griff verschiebt (zugänglicher Name „Schritt … verschieben“)');
+    const finalOrder = kb.map((x) => x.trim());
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    const detailOrder = async () => { const t = await id('detail-steps').innerText(); return finalOrder.every((x, i) => i === 0 || t.indexOf(finalOrder[i - 1]) < t.indexOf(x)) && finalOrder.every((x) => t.includes(x)); };
+    check(await detailOrder(), 'Gespeichert: Detailansicht zeigt die neue Reihenfolge');
+    await page.reload();
+    await id('tab-rezepte').click();
+    await id('recipe-search').fill('Bohnen');
+    await page.waitForTimeout(300);
+    await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Bohnenbrownies' }).first().click();
+    await id('recipe-detail').waitFor();
+    check(await detailOrder(), 'Nach Neuladen: neue Reihenfolge dauerhaft übernommen');
+    await id('recipe-edit').click();
+    await id('editor-sheet').waitFor();
+    check((await stepTexts('step-', n)).map((x) => x.trim()).join('|') === finalOrder.join('|'), 'Erneutes Bearbeiten: Schritte in der gespeicherten Reihenfolge');
+    await id('sheet-close').click();
+    await id('back').click();
+    // Neues Rezept manuell anlegen: ebenfalls verschiebbar
+    await id('recipe-search').fill('');
+    await id('new-recipe').click();
+    await id('editor-sheet').waitFor();
+    for (const [i, t] of ['Zwiebel würfeln.', 'Anbraten.', 'Würzen.'].entries()) { await id('add-step').click(); await id(`step-${i}`).fill(t); }
+    await mouseDrag(id('steps-handle-0'), ((await id('steps-item-0').boundingBox()).height + 8) * 2);
+    check((await stepTexts('step-', 3)).join('|') === 'Anbraten.|Würzen.|Zwiebel würfeln.', 'Neues Rezept: Schritte per Ziehgriff verschiebbar');
+    await id('sheet-close').click();
+  }
+
   // ── Rezeptfotos dauerhaft speichern ──
   {
     const fs = require('fs');
@@ -925,6 +1073,17 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await shot(`12-ipad-rezepte-${name}`);
     await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Bohnenbrownies' }).first().click();
     await id('recipe-detail').waitFor();
+    {
+      await id('recipe-edit').click();
+      await id('editor-sheet').waitFor();
+      const b0 = await stepTexts('step-', 2);
+      await touchDrag(id('steps-handle-1'), -((await id('steps-item-0').boundingBox()).height + 8));
+      const b1 = await stepTexts('step-', 2);
+      check(b1[0] === b0[1] && b1[1] === b0[0], `iPad ${name}: Schritt per Touch am Ziehgriff verschoben`);
+      if (name === 'quer') await shot('18c-schritte-ipad');
+      await id('sheet-close').click();
+      await id('recipe-detail').waitFor();
+    }
     check((await id('recipe-grid').count()) === 0 && (await id('tab-rezepte').isVisible()), `iPad ${name}: eigene Detailseite im Inhaltsbereich, Navigation bleibt`);
     check((await id('nutrition-card-unit').innerText()) === 'Nährwerte pro Stück' && (await id('label-vegan').count()) === 0, `iPad ${name}: Bohnenbrownies pro Stück, kein Vegan-Label`);
     {

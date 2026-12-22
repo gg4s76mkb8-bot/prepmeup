@@ -1,3 +1,5 @@
+import { SortableList } from '../SortableList';
+import { moveItem } from '../../domain/move';
 import { Ionicons } from '@expo/vector-icons';
 import { CAKE_LABEL, CAKE_PIECES } from '../../domain/cake';
 import * as Clipboard from 'expo-clipboard';
@@ -115,6 +117,11 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const [fail, setFail] = useState<string | undefined>();
   const [partial, setPartial] = useState<WebDraft | undefined>();
   const [draft, setDraft] = useState<WebDraft | undefined>();
+  // stabile Schlüssel der Zubereitungsschritte (Verschieben per Ziehgriff)
+  const [stepKeys, setStepKeys] = useState<string[]>([]);
+  useEffect(() => {
+    if (draft && stepKeys.length !== draft.steps.length) setStepKeys(draft.steps.map(() => uid('s')));
+  }, [draft, stepKeys.length]);
   const [title, setTitle] = useState('');
   const [servings, setServings] = useState(2);
   const [servingsSet, setServingsSet] = useState(false);
@@ -451,15 +458,25 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
               );
             })}
           </View>
-          {adapted.steps.length > 0 && (
+          {draft.steps.length > 0 && (
             <View style={{ gap: 8 }} testID="import-steps-list">
               <Text style={F.h3}>Zubereitung</Text>
-              {adapted.steps.map((st, i) => (
-                <Row key={i} gap={S.sm} style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
-                  <Text style={[F.small, { fontFamily: FONT[800], color: C.navy, width: 20 }]}>{i + 1}</Text>
-                  <Text style={[F.body, { flex: 1 }]}>{st}</Text>
-                </Row>
-              ))}
+              <SortableList
+                testID="import-steps-sort"
+                keys={stepKeys}
+                handleLabel={(i) => `Schritt ${i + 1} verschieben`}
+                onMove={(from, to) => {
+                  setStepKeys((k) => moveItem(k, from, to));
+                  setDraft((d) => (d ? { ...d, steps: moveItem(d.steps, from, to) } : d));
+                }}
+                renderItem={(i, handle) => (
+                  <Row gap={S.sm} style={{ flexWrap: 'nowrap', alignItems: 'center', backgroundColor: C.sand }}>
+                    <Text testID={`import-step-num-${i}`} style={[F.small, { fontFamily: FONT[800], color: C.navy, width: 20 }]}>{i + 1}</Text>
+                    <Text testID={`import-step-${i}`} style={[F.body, { flex: 1 }]}>{adapted.steps[i] ?? draft.steps[i]}</Text>
+                    {handle}
+                  </Row>
+                )}
+              />
             </View>
           )}
           <Pressable

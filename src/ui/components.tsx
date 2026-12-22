@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
+import React, { createContext, useState } from 'react';
 import {
   Modal,
   Platform,
@@ -369,6 +369,9 @@ export function Empty({ icon, title, text, action }: { icon: IconName; title: st
 }
 
 /** Bildschirmfüllendes Blatt (auf iPad als Formular-Blatt). */
+/** Scrollen des umgebenden Fensters während eines Zieh-Vorgangs sperren (z. B. Schritte verschieben) */
+export const ScrollLock = createContext<(locked: boolean) => void>(() => undefined);
+
 export function Sheet({
   visible,
   title,
@@ -385,6 +388,7 @@ export function Sheet({
   testID?: string;
 }) {
   const insets = useSafeAreaInsets();
+  const [scrollLocked, setScrollLocked] = useState(false);
   return (
     <Modal
       visible={visible}
@@ -401,8 +405,8 @@ export function Sheet({
             </Text>
             <IconButton testID="sheet-close" icon="close" label="Schließen" onPress={onClose} bg={C.coast} />
           </View>
-          <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.lg, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
-            {children}
+          <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.lg, paddingBottom: 40 }} keyboardShouldPersistTaps="handled" scrollEnabled={!scrollLocked}>
+            <ScrollLock.Provider value={setScrollLocked}>{children}</ScrollLock.Provider>
           </ScrollView>
           {footer ? <View style={[st.sheetFoot, { paddingBottom: Math.max(insets.bottom, 12) }]}>{footer}</View> : null}
         </View>

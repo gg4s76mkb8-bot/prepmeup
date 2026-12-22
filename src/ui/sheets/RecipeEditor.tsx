@@ -1,4 +1,6 @@
 import { KINDS, KIND_LABEL, RecipeKind, ingredientsKey, kindsFromSlots, kindsOf, slotsOfKinds, suggestKinds } from '../../domain/classify';
+import { SortableList } from '../SortableList';
+import { moveItem } from '../../domain/move';
 import { CAKE_LABEL, CAKE_PIECES } from '../../domain/cake';
 import { Ionicons } from '@expo/vector-icons';
 import { keepImportedPhoto, savePhoto } from '../../media/photos';
@@ -62,7 +64,9 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   // Geprüfte Merkmale; ändern sich danach die Zutaten, werden Bestätigungen erneut geprüft
   const [overrides] = useState<Recipe['catOverrides']>(existing?.catOverrides ?? draft?.catOverrides);
   const [manualK, setManualK] = useState(numStr(existing?.manualPerServing?.kcal));
-  const [steps, setSteps] = useState<string[]>(existing?.steps ?? draft?.steps ?? []);
+  // Schritte mit stabilen Schlüsseln (für das Verschieben per Ziehgriff)
+  const [stepItems, setStepItems] = useState(() => (existing?.steps ?? draft?.steps ?? []).map((text) => ({ id: uid('s'), text })));
+  const steps = useMemo(() => stepItems.map((x) => x.text), [stepItems]);
   const [open, setOpen] = useState<string | null>(null);
   const [ings, setIngs] = useState<EditIng[]>(() =>
     (draft?.ingredients ?? existing?.ingredients ?? []).map((i: Ingredient & { issues?: string[] }) => ({
@@ -385,21 +389,31 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
 
       <View style={{ gap: S.sm }}>
         <Text style={F.h2}>Zubereitung</Text>
-        {steps.map((st, idx) => (
-          <Row key={idx} style={{ alignItems: 'flex-start' }}>
-            <Text style={[F.h3, { width: 24, paddingTop: 12 }]}>{idx + 1}.</Text>
-            <TextInput
-              testID={`step-${idx}`}
-              value={st}
-              multiline
-              onChangeText={(v) => setSteps(steps.map((x, j) => (j === idx ? v : x)))}
-              accessibilityLabel={`Schritt ${idx + 1}`}
-              style={[inputSm, { flex: 1, minHeight: 60, paddingTop: 10, textAlignVertical: 'top' }]}
-            />
-            <IconButton icon="close" label={`Schritt ${idx + 1} entfernen`} onPress={() => setSteps(steps.filter((_, j) => j !== idx))} />
-          </Row>
-        ))}
-        <Button icon="add" label="Schritt hinzufügen" kind="soft" onPress={() => setSteps([...steps, ''])} />
+        <SortableList
+          testID="steps"
+          keys={stepItems.map((x) => x.id)}
+          handleLabel={(idx) => `Schritt ${idx + 1} verschieben`}
+          onMove={(from, to) => setStepItems((cur) => moveItem(cur, from, to))}
+          renderItem={(idx, handle) => {
+            const it = stepItems[idx];
+            return (
+              <Row style={{ alignItems: 'flex-start', flexWrap: 'nowrap', backgroundColor: C.sand }}>
+                <Text testID={`step-num-${idx}`} style={[F.h3, { width: 24, paddingTop: 12 }]}>{idx + 1}.</Text>
+                <TextInput
+                  testID={`step-${idx}`}
+                  value={it.text}
+                  multiline
+                  onChangeText={(v) => setStepItems((cur) => cur.map((x) => (x.id === it.id ? { ...x, text: v } : x)))}
+                  accessibilityLabel={`Schritt ${idx + 1}`}
+                  style={[inputSm, { flex: 1, minHeight: 60, paddingTop: 10, textAlignVertical: 'top' }]}
+                />
+                <IconButton icon="close" label={`Schritt ${idx + 1} entfernen`} onPress={() => setStepItems((cur) => cur.filter((x) => x.id !== it.id))} />
+                {handle}
+              </Row>
+            );
+          }}
+        />
+        <Button testID="add-step" icon="add" label="Schritt hinzufügen" kind="soft" onPress={() => setStepItems((cur) => [...cur, { id: uid('s'), text: '' }])} />
       </View>
 
       <View style={{ gap: S.sm, backgroundColor: C.card, borderRadius: R.md, padding: S.md }}>

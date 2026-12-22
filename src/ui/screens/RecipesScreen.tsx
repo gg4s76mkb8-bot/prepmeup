@@ -406,7 +406,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
         )}
       </Card>
       {shown.steps.length > 0 && (
-        <Card>
+        <Card testID="detail-steps">
           <SectionTitle title="Zubereitung" />
           {shown.steps.map((st, i) => (
             <Row key={i} style={{ alignItems: 'flex-start' }} gap={S.md}>
