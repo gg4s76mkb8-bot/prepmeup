@@ -16,7 +16,7 @@ import { checkIngredient, glutenOf, rulesOf } from '../../domain/rules';
 import { Ingredient, Recipe, Unit } from '../../domain/types';
 import { LOOSE_UNITS, fmtFraction, fmtNum, fractionUnit, parseAmount, unitConversion, unitLabel } from '../../domain/units';
 import { useStore } from '../../store/store';
-import { Button, Chip, Field, IconButton, Notice, Row, Sheet, Stepper, Tag } from '../components';
+import { AutoGrowInput, Button, Chip, Field, IconButton, Notice, Row, Sheet, Stepper, Tag } from '../components';
 import { C, F, R, S, FONT } from '../theme';
 import { SheetState, useUi } from '../uiStore';
 
@@ -399,13 +399,13 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
             return (
               <Row style={{ alignItems: 'flex-start', flexWrap: 'nowrap', backgroundColor: C.sand }}>
                 <Text testID={`step-num-${idx}`} style={[F.h3, { width: 24, paddingTop: 12 }]}>{idx + 1}.</Text>
-                <TextInput
+                <AutoGrowInput
                   testID={`step-${idx}`}
                   value={it.text}
-                  multiline
                   onChangeText={(v) => setStepItems((cur) => cur.map((x) => (x.id === it.id ? { ...x, text: v } : x)))}
                   accessibilityLabel={`Schritt ${idx + 1}`}
-                  style={[inputSm, { flex: 1, minHeight: 60, paddingTop: 10, textAlignVertical: 'top' }]}
+                  minHeight={60}
+                  style={[inputSm, { flex: 1, paddingTop: 10, paddingBottom: 10 }]}
                 />
                 <IconButton icon="close" label={`Schritt ${idx + 1} entfernen`} onPress={() => setStepItems((cur) => cur.filter((x) => x.id !== it.id))} />
                 {handle}

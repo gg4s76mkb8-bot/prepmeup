@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { createContext, useState } from 'react';
+import React, { createContext, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
   Modal,
   Platform,
@@ -219,6 +219,50 @@ export function Meter({
   );
 }
 
+/**
+ * Mehrzeiliges Textfeld, das mit dem Inhalt mitwächst (und wieder schrumpft) – nichts wird abgeschnitten.
+ * Web: Höhe aus scrollHeight; iOS/Android: aus onContentSizeChange.
+ */
+export function AutoGrowInput({ minHeight = 60, style, onContentSizeChange, onLayout, ...props }: TextInputProps & { minHeight?: number }) {
+  const ref = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const [height, setHeight] = useState(minHeight);
+  const width = useRef(0);
+  const border = 3; // 2 × 1,5 pt Rahmen
+  const measureWeb = useCallback(() => {
+    if (Platform.OS !== 'web') return;
+    const el = ref.current as unknown as HTMLTextAreaElement | null;
+    if (!el || typeof el.scrollHeight !== 'number') return;
+    const prev = el.style.height;
+    el.style.height = '0px';
+    const h = el.scrollHeight + border;
+    el.style.height = prev;
+    setHeight(Math.max(minHeight, Math.ceil(h)));
+  }, [minHeight]);
+  useLayoutEffect(measureWeb, [props.value, measureWeb]);
+  return (
+    <TextInput
+      ref={ref}
+      multiline
+      scrollEnabled={false}
+      {...props}
+      onContentSizeChange={(e) => {
+        if (Platform.OS !== 'web') setHeight(Math.max(minHeight, Math.ceil(e.nativeEvent.contentSize.height + border)));
+        onContentSizeChange?.(e);
+      }}
+      onLayout={(e) => {
+        // Breite geändert (z. B. iPad gedreht) → Zeilenumbruch und Höhe neu bestimmen
+        const w = Math.round(e.nativeEvent.layout.width);
+        if (w !== width.current) {
+          width.current = w;
+          measureWeb();
+        }
+        onLayout?.(e);
+      }}
+      style={[style, { minHeight, height, textAlignVertical: 'top', overflow: 'hidden' }]}
+    />
+  );
+}
+
 export function Field({
   label,
   hint,
@@ -241,6 +285,15 @@ export function Field({
     <View style={[{ gap: 6 }, style]}>
       <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }, plain && { fontSize: 16 }]}>{label}</Text>
       <View style={{ justifyContent: 'center' }}>
+        {props.multiline ? (
+          <AutoGrowInput
+            accessibilityLabel={label}
+            placeholderTextColor={C.placeholder}
+            minHeight={110}
+            {...props}
+            style={[st.input, plain && { borderRadius: 12, borderColor: C.white, fontSize: 17, paddingHorizontal: 18 }, { paddingTop: 12, paddingBottom: 12 }]}
+          />
+        ) : (
         <TextInput
           accessibilityLabel={label}
           placeholderTextColor={C.placeholder}
@@ -250,9 +303,9 @@ export function Field({
             st.input,
             plain && { minHeight: 56, borderRadius: 12, borderColor: C.white, fontSize: 17, paddingHorizontal: 18 },
             revealable && { paddingRight: 52 },
-            props.multiline && { minHeight: 110, textAlignVertical: 'top', paddingTop: 12 },
           ]}
         />
+        )}
         {revealable && (
           <Pressable
             testID={props.testID ? `${props.testID}-reveal` : undefined}

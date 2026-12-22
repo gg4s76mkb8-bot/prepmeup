@@ -280,6 +280,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('import-caption').waitFor();
   check((await id('import-sheet').innerText()).includes('Instagram gibt Rezepttexte nicht frei'), 'Zugriff gesperrt → kurzer Hinweis, Text oder Screenshot einfügen');
   await id('import-caption').fill('Quark-Bowl 🫐✨\nIhr habt so oft nach meinem Lieblingsfrühstück gefragt, heute zeige ich es euch endlich!\nFür 2 Portionen, fertig in 5 Minuten.\n\nZutaten:\n- 500 g Magerquark\n- 200 g Heidelbeeren\n- 60 g Haferflocken\n- ½ Päckchen Vanillezucker\n- 1 Prise Salz\n\nZubereitung:\n1. Alles verrühren.\n\nSpeichere dir das Rezept! Link in Bio 👉 #frühstück #protein @prepqueen');
+  check(await id('import-caption').evaluate((e) => e.scrollHeight <= e.clientHeight + 1 && e.clientHeight > 300), 'Rezepttext beim Import: Feld wächst mit, gesamter Text sichtbar');
   await id('import-draft').click();
   await id('import-review').waitFor();
   check((await id('import-title').inputValue()) === 'Quark-Bowl', 'Titel ohne Emojis übernommen');
@@ -885,6 +886,28 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     let n = await page.locator('[data-testid^="steps-item-"]').count();
     const extra = ['Ofen auf 180 °C vorheizen.', 'Form einfetten.', 'Abkühlen lassen und in 12 Stücke schneiden.'];
     for (const t of extra) { await id('add-step').click(); await id(`step-${n}`).fill(t); n++; }
+    // Textfelder wachsen mit dem Inhalt – nichts abgeschnitten
+    const fits = (t) => id(t).evaluate((e) => e.scrollHeight <= e.clientHeight + 1);
+    const hOf = async (t) => (await id(t).boundingBox()).height;
+    let allFit = true;
+    for (let i = 0; i < n; i++) allFit = allFit && (await fits(`step-${i}`));
+    check(allFit, 'Alle Schritt-Textfelder zeigen den vollständigen Text (nichts abgeschnitten)');
+    const short = await hOf(`step-${n - 2}`);
+    await id(`step-${n - 2}`).fill('Form einfetten. Den Boden mit Backpapier auslegen, die Ränder dünn mit Öl bestreichen und mit etwas Kakao bestäuben, damit sich die Brownies später leicht lösen.');
+    await page.waitForTimeout(100);
+    const tall = await hOf(`step-${n - 2}`);
+    check(tall > short + 40 && (await fits(`step-${n - 2}`)), `Langer Text: Feld wächst automatisch mit (${Math.round(short)} → ${Math.round(tall)} px)`);
+    await shot('18d-schritte-mitwachsend');
+    await id(`step-${n - 2}`).fill('Form einfetten.');
+    await page.waitForTimeout(100);
+    check(Math.abs((await hOf(`step-${n - 2}`)) - short) < 2, 'Text gekürzt: Feld schrumpft wieder auf die Grundhöhe');
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.waitForTimeout(300);
+    let fitNarrow = true;
+    for (let i = 0; i < n; i++) fitNarrow = fitNarrow && (await fits(`step-${i}`));
+    check(fitNarrow, 'Schmales Smartphone (320 px): Felder passen sich der neuen Breite an');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
     const before = await stepTexts('step-', n);
     const h0 = id(`steps-handle-${n - 1}`);
     await h0.scrollIntoViewIfNeeded();
