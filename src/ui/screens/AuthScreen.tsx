@@ -8,7 +8,7 @@ import { checkVerified, signOutEverywhere, useSession } from '../../sync/session
 import { CONSENT_VERSION, useStore } from '../../store/store';
 import { Button, Card, Field, Notice } from '../components';
 import { C, F, FONT, R, S } from '../theme';
-import { StartFrame } from '../brand';
+import { BrandImage, StartFrame } from '../brand';
 import { PrivacyText } from './PrivacyScreen';
 
 type Mode = 'login' | 'register' | 'reset';
@@ -59,7 +59,8 @@ export function AuthScreen() {
   const login_ = () => run(async () => void (await login(b.auth, email, password)));
 
   return (
-    <Frame hideClaim={mode !== 'login'}>
+    <Frame hideClaim={mode === 'reset'}>
+      {mode !== 'reset' && <BrandImage />}
       <View style={{ gap: S.md }} testID="auth-card">
         {mode !== 'login' && (
           <Text style={[F.title, { textAlign: 'center' }]} accessibilityRole="header">

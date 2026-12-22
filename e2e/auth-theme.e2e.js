@@ -80,6 +80,14 @@ async function waitFor(fn, ms = 10000) {
   await a.page.goto(base);
   await a.id('auth-card').waitFor();
   check(await a.id('start-theme').isVisible(), 'Login: Farbschema-Umschalter vor der Anmeldung sichtbar');
+  {
+    const ids = ['start-theme', 'logo', 'claim-inline', 'brand-image', 'auth-email', 'auth-password', 'auth-to-reset', 'auth-login', 'auth-to-register'];
+    const tops = await a.page.evaluate((list) => list.map((t) => document.querySelector(`[data-testid="${t}"]`).getBoundingClientRect().top), ids);
+    check(tops.every((v, i) => i === 0 || v > tops[i - 1]), 'Login: Reihenfolge Look → Logo → Claim → Bild → E-Mail → Passwort → Vergessen → Einloggen → Konto erstellen');
+    const box = await a.id('brand-image').boundingBox();
+    check(box && Math.abs(box.width / box.height - 16 / 9) < 0.02, 'Login: Markenbild 16:9, unverzerrt');
+    check((await a.html()).includes('Made for your everyday life.'), 'Login: Footer „Made for your everyday life.“');
+  }
   check((await a.id('start-theme-candy').getAttribute('aria-checked')) === 'true', 'Login: Standard Candy Pink');
   check((await a.page.locator('text=Less planning. More living.').count()) > 0, 'Login: Claim vorhanden');
   await a.id('start-theme-harbor').click();
@@ -90,6 +98,8 @@ async function waitFor(fn, ms = 10000) {
   await a.page.screenshot({ path: path.join(SHOTS, '00c-login-harbor.png') });
 
   await a.id('auth-to-register').click();
+  await a.id('auth-name').waitFor();
+  check(await a.id('brand-image').isVisible(), 'Registrierung: gleiches Markenbild');
   await a.id('auth-name').fill('Theo');
   await a.id('auth-email').fill(EMAIL);
   await a.id('auth-password').fill(PASSWORD);

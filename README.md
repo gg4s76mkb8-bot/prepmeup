@@ -8,7 +8,7 @@ Die App enthält **keine Demo- oder Beispielrezepte**. Rezepte entstehen durch A
 
 | Willkommen | Farbschema vor dem Start | Login in Harbor Blue |
 | --- | --- | --- |
-| ![Willkommen](docs/screenshots/00-willkommen.png) | ![Farbschema](docs/screenshots/00b-willkommen-harbor.png) | ![Login](docs/screenshots/00c-login-harbor.png) |
+| ![Willkommen](docs/screenshots/00-willkommen.png) | ![Farbschema](docs/screenshots/00b-willkommen-harbor.png) | ![Login](docs/screenshots/00c-login.png) |
 
 | Auswahlrädchen | Ziele (Mehrfachauswahl) | Wenig Fleisch | Maßeinheiten |
 | --- | --- | --- | --- |
@@ -41,7 +41,7 @@ Die Markenfarben sind zentral in `src/ui/theme.ts` (`BRAND`, `T`, `C`) hinterleg
   - Status wird nie allein über Farbe vermittelt, sondern immer zusätzlich über Icon und Text.
   - Tippflächen sind mindestens 44 pt groß.
   - Bedienelemente haben Screenreader-Labels.
-- **Startbildschirme (Willkommen, Login, Bestätigung):** Soft Linen, „Dein Look“ mit zwei Farbkreisen oben rechts, gestapelte Wortmarke „prep / meup.“ („me“ im dunklen Akzent), Claim, weiße Eingabefelder ohne Rahmen, große Hauptaktion im Akzent, „Konto erstellen“ als Outline-Button, Fußzeile „Made for your everyday life.“
+- **Startbildschirme (Willkommen, Login, Bestätigung):** Soft Linen, „Dein Look“ mit zwei Farbkreisen oben rechts, gestapelte Wortmarke „prep / meup.“ („me“ im dunklen Akzent), Claim und Subclaim, Markenbild (`assets/images/prepmeup-login.webp`, für Prepmeup generiertes Meal-Prep-Foto, 16:9, abgerundete Ecken, in beiden Farbschemata identisch; auch bei der Registrierung), weiße Eingabefelder ohne Rahmen, große Hauptaktion im Akzent, „Konto erstellen“ als Outline-Button, Fußzeile „Made for your everyday life.“
 - **Onboarding:** Wortmarke links, Fortschrittsbalken in Segmenten, freundliche Überschriften („Erzähl uns von dir.“), Größe/Gewicht/Geburtsdatum als weiße Karten mit großem Auswahlrädchen und Leinen-Band, „Weiter“ als große Akzent-Schaltfläche.
 - **Rezept prüfen/Detail:** Foto mit Quellen-Badge, großer Titel, Kategorie-Pillen mit Häkchen, Zeit und Portionen mit Symbolen, weiße Nährwertkarte (Protein groß mit Ring „% Tagesziel“, Eisen, Magnesium, Vitamin C, Omega-3, Energie, Ballaststoffe), Karte „An dein Profil anpassen“ mit Alternativen-Rädchen, Rezeptart als Pillen (gewählt in Navy mit Häkchen).
 - **Typografie:** Plus Jakarta Sans (`@expo-google-fonts/plus-jakarta-sans`).

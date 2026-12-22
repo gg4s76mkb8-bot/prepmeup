@@ -5,7 +5,7 @@
  */
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "./components";
 import { Logo } from "./Logo";
@@ -73,6 +73,20 @@ export function ThemeSwitch({
   );
 }
 
+/** Markenbild (Meal-Prep-Foto) für Start, Login und Registrierung – in beiden Farbschemata identisch. */
+export function BrandImage() {
+  return (
+    <View testID="brand-image" style={{ width: "100%", aspectRatio: 16 / 9, borderRadius: 18, overflow: "hidden", backgroundColor: C.sandDeep }}>
+      <Image
+        source={require("../../assets/images/prepmeup-login.webp")}
+        style={{ width: "100%", height: "100%" }}
+        resizeMode="cover"
+        accessibilityLabel="Meal-Prep-Boxen mit Joghurt und Beeren, Hähnchen-Quinoa-Bowl, Pancakes, Kürbissuppe und Salat mit Ei"
+      />
+    </View>
+  );
+}
+
 export const BRAND_FOOTER = "Made for your everyday life.";
 
 export const BRAND_CLAIM = "Less planning. More living.";
@@ -123,7 +137,8 @@ export function Claim({
         <Text
           style={{
             fontFamily: FONT[variant === "subtle" ? 500 : 400],
-            fontSize: variant === "subtle" ? 12 : 17,
+            fontSize: variant === "subtle" ? 12 : 16,
+            letterSpacing: variant === "subtle" ? 0 : -0.2,
             color: variant === "subtle" ? muted : main,
             textAlign: align,
           }}
@@ -139,6 +154,7 @@ export function Claim({
 export function WelcomeScreen({ onStart }: { onStart: () => void }) {
   return (
     <StartFrame testID="welcome">
+      <BrandImage />
       <Button testID="welcome-start" kind="accent" big label="Los geht’s" onPress={onStart} />
     </StartFrame>
   );

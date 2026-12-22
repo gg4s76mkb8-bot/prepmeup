@@ -47,6 +47,13 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('welcome').waitFor();
   const welcome = await id('welcome').innerText();
   check(welcome.includes('Less planning. More living.') && welcome.includes('Deine Ernährung. Deine Familie. Dein Leben.'), 'Willkommen: Claim „Less planning. More living.“ mit Subclaim');
+  const img = await id('brand-image').boundingBox();
+  check(img && Math.abs(img.width / img.height - 16 / 9) < 0.02, 'Markenbild im Seitenverhältnis 16:9');
+  const order = await page.evaluate(() => ['logo', 'claim-inline', 'brand-image', 'welcome-start'].map((t) => document.querySelector(`[data-testid="${t}"]`).getBoundingClientRect().top));
+  check(order.every((v, i) => i === 0 || v > order[i - 1]), 'Reihenfolge: Logo → Claim → Markenbild → Aktion');
+  const imgSrc = () => page.evaluate(() => { const el = document.querySelector('[data-testid="brand-image"] img') || document.querySelector('[data-testid="brand-image"] [style*="background-image"]'); return el ? el.getAttribute('src') || el.style.backgroundImage : ''; });
+  const srcCandy = await imgSrc();
+  check(srcCandy.includes('prepmeup-login'), 'Markenbild lokal aus dem Projekt (prepmeup-login.webp)');
   await shot('00-willkommen');
 
   // ── Farbschema schon auf dem Willkommensbildschirm wählen (ohne Pflichtschritt) ──
@@ -63,6 +70,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   check((await id('start-theme-harbor').innerText()).trim().length > 0, 'Haken wandert zum gewählten Farbkreis');
   check((await id('start-theme-harbor').getAttribute('aria-checked')) === 'true' && (await startBg()) === 'rgb(91, 145, 191)', 'Harbor Blue gewählt → gesamtes Farbschema wechselt sofort (Ocean Blue #5B91BF)');
   check((await id('welcome').innerText()).includes('Less planning. More living.'), 'Claim bleibt im Harbor-Blue-Design erhalten');
+  check((await imgSrc()) === srcCandy, 'Markenbild in beiden Farbschemata identisch');
   await shot('00b-willkommen-harbor');
   await page.reload();
   await id('welcome').waitFor();
