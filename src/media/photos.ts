@@ -163,8 +163,16 @@ const pathFor = (scope: string, uid: string, id: string) => (scope === 'user' ? 
 async function uploadOne(id: string, scope: string): Promise<void> {
   const data = await getLocalData(id);
   if (!data || !ctx) return; // nicht (mehr) lokal vorhanden – nichts zu übertragen
-  await setDoc(doc(ctx.db, pathFor(scope, ctx.uid, id)), { v: data, u: serverTimestamp(), by: ctx.uid });
+  try {
+    await setDoc(doc(ctx.db, pathFor(scope, ctx.uid, id)), { v: data, u: serverTimestamp(), by: ctx.uid });
+  } catch (e) {
+    // Sind die Regeln für den Medienspeicher noch nicht bereitgestellt, liegt das Foto im eigenen,
+    // bereits freigegebenen Kontobereich (Feld „img“ – wird von der Synchronisierung nicht angefasst).
+    if (scope !== 'user' || (e as { code?: string })?.code !== 'permission-denied') throw e;
+    await setDoc(doc(ctx.db, fallbackPath(ctx.uid, id)), { img: data, u: serverTimestamp(), by: ctx.uid });
+  }
 }
+const fallbackPath = (uid: string, id: string) => `users/${uid}/state/media_${id}`;
 
 let flushing: Promise<void> | undefined;
 /** Ausstehende Uploads übertragen; Fehler werden gemeldet und später erneut versucht. */
@@ -212,13 +220,14 @@ export function configureMedia(next: MediaCtx | undefined) {
 
 async function fetchRemote(id: string): Promise<string | undefined> {
   if (!ctx) return undefined;
-  const paths = [`users/${ctx.uid}/media/${id}`];
+  const paths = [`users/${ctx.uid}/media/${id}`, fallbackPath(ctx.uid, id)];
   const fid = ctx.familyId?.();
   if (fid) paths.push(`families/${fid}/media/${id}`);
   for (const p of paths) {
     try {
       const s = await getDoc(doc(ctx.db, p));
-      const v = s.exists() ? (s.data().v as string | undefined) : undefined;
+      const d = s.exists() ? s.data() : undefined;
+      const v = (d?.v ?? d?.img) as string | undefined;
       if (v) return putLocal(id, v);
     } catch {
       /* nächster Ort */

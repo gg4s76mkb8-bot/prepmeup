@@ -11,6 +11,7 @@
  *   families/{fid}/weeks|checked|tasks|recipes|events|lunchboxes|pantry
  *   invites/{fid}__{email}                          Einladungen
  */
+import { stableJson } from './engine';
 import { isDurableUri } from '../media/uri';
 import { normalizeCakes } from '../domain/cake';
 import { where } from 'firebase/firestore';
@@ -76,13 +77,24 @@ function recordBinding<S, K extends keyof S>(
  * Temporäre Gerätepfade (blob:, file:) sind anderswo ungültig und werden nicht übertragen.
  */
 export const encodeRecipe = (r: Recipe): Recipe => (r.photoUri && !isDurableUri(r.photoUri) ? { ...r, photoUri: undefined } : r);
-/** Ein lokales, noch nicht übernommenes Altfoto geht durch eine Fernänderung nicht verloren; bewusstes Entfernen wird übernommen. */
-const keepPhoto = (local: Recipe, remote: Recipe): Recipe => (remote.photoUri || !local.photoUri || isDurableUri(local.photoUri) ? remote : { ...remote, photoUri: local.photoUri });
+/**
+ * Ein Foto geht durch eine Fernänderung nur verloren, wenn es dort bewusst entfernt wurde
+ * (photoRemovedAt). Ältere App-Versionen entfernen beim Speichern Foto-Verweise, die sie nicht kennen –
+ * das gilt nicht als Löschen.
+ */
+export const keepPhoto = (local: Recipe, remote: Recipe): Recipe => {
+  if (remote.photoUri || !local.photoUri) return remote;
+  if (remote.photoRemovedAt && remote.photoRemovedAt >= (local.photoRemovedAt ?? 0) && (local.updatedAt ?? 0) <= remote.photoRemovedAt) return remote;
+  return { ...remote, photoUri: local.photoUri, photoRemovedAt: local.photoRemovedAt };
+};
+/** Fernfassung ohne Foto (ältere App-Version) ist gleichwertig – nicht erneut hochladen (kein Hin und Her) */
+const samePhotoless = (local: Recipe, remote: Recipe) => !!local.photoUri && !remote.photoUri && !remote.photoRemovedAt && stableJson({ ...local, photoUri: undefined }) === stableJson({ ...remote, photoUri: undefined });
 
 function recipeBinding<S>(store: StoreLike<S>, path: string, key: keyof S, writable?: () => boolean): Binding<Recipe> {
   return {
     path,
     encode: encodeRecipe,
+    equivalent: samePhotoless,
     select: () => (store.getState()[key] ?? {}) as Record<string, Recipe>,
     apply: (changes) =>
       // Kuchen aus älteren Geräten/Versionen: fest 12 Stücke

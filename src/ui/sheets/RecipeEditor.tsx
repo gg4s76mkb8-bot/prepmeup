@@ -164,7 +164,9 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
     if (problems.length || photoBusy) return;
     // importierte Webfotos möglichst in den eigenen Medienspeicher übernehmen (sonst bleibt die https-Adresse)
     const kept = recipe.photoUri && !recipe.photoUri.startsWith('media:') ? await keepImportedPhoto(recipe.photoUri).catch(() => recipe.photoUri) : recipe.photoUri;
-    store.upsertRecipe(kept === recipe.photoUri ? recipe : { ...recipe, photoUri: kept });
+    // Foto nur durch bewusstes Entfernen löschen – als Markierung für alle Geräte
+    const removed = !kept && !!existing?.photoUri ? Date.now() : kept ? undefined : existing?.photoRemovedAt;
+    store.upsertRecipe({ ...recipe, photoUri: kept, photoRemovedAt: removed });
     ui.close();
     ui.showToast(existing ? 'Rezept gespeichert' : recipe.isIdea ? 'Als Rezeptidee gespeichert' : 'Rezept angelegt');
     ui.openRecipe(recipe.id);

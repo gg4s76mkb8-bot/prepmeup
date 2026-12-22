@@ -85,6 +85,8 @@ export interface Recipe {
   id: string;
   title: string;
   photoUri?: string;
+  /** Zeitpunkt, zu dem das Foto bewusst entfernt wurde (nur dann wird ein Foto geräteübergreifend gelöscht) */
+  photoRemovedAt?: number;
   servings: number;
   ingredients: Ingredient[];
   steps: string[];

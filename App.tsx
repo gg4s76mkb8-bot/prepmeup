@@ -7,6 +7,7 @@ import {
   useFonts,
 } from '@expo-google-fonts/plus-jakarta-sans';
 import { StatusBar } from 'expo-status-bar';
+import { startWebUpdateCheck } from './src/ui/webUpdate';
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -46,6 +47,7 @@ export default function App() {
   // Web-App: App-Icon, Apple-Touch-Icon, Favicon und Manifest folgen dem aktiven Farbschema
   useEffect(() => syncWebIcons(theme), [theme]);
   useEffect(() => initSession(), []);
+  useEffect(() => startWebUpdateCheck(), []);
   useEffect(() => startAgeRefresh(), []);
   // Bei einem Ladefehler mit Systemschrift weiterarbeiten
   if ((!loaded && !error) || !deviceReady) return <View style={{ flex: 1, backgroundColor: BRAND.harborNavy }} />;

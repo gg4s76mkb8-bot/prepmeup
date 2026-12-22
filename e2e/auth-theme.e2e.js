@@ -244,6 +244,60 @@ async function waitFor(fn, ms = 10000) {
     // Fremdes Konto darf das Foto nicht lesen
     const foreign = await fetch(`http://${HOST}:8080/v1/projects/${PROJECT}/databases/(default)/documents/users/${uid}/media`);
     check(foreign.status === 403 || foreign.status === 401, 'Medienspeicher nur für das eigene Konto lesbar');
+
+    // Ältere App-Version entfernt den Foto-Verweis beim Speichern → Foto bleibt, kein Hin und Her
+    const recipesUrl = `http://${HOST}:8080/v1/projects/${PROJECT}/databases/(default)/documents/users/${uid}/recipes`;
+    const rdoc = ((await (await fetch(recipesUrl, { headers: owner })).json()).documents ?? []).find((d) => JSON.parse(d.fields.v.stringValue).title === 'Milchreis');
+    const rv = JSON.parse(rdoc.fields.v.stringValue);
+    check(String(rv.photoUri).startsWith('media:'), 'Rezept im Konto verweist auf das Foto (media:…)');
+    const { photoUri: _p, ...stripped } = rv;
+    await fetch(`http://${HOST}:8080/v1/${rdoc.name}?updateMask.fieldPaths=v`, { method: 'PATCH', headers: owner, body: JSON.stringify({ fields: { v: { stringValue: JSON.stringify(stripped) } } }) });
+    await new Promise((r) => setTimeout(r, 2500));
+    check((await photoOk(n, '[data-testid="detail-photo"]')) && (await photoOk(b, '[data-testid^="card-photo-"]')), 'Ältere App-Version entfernt Verweis: Foto bleibt auf den Geräten');
+    const t1 = (await (await fetch(`http://${HOST}:8080/v1/${rdoc.name}`, { headers: owner })).json()).updateTime;
+    await new Promise((r) => setTimeout(r, 2500));
+    const t2 = (await (await fetch(`http://${HOST}:8080/v1/${rdoc.name}`, { headers: owner })).json()).updateTime;
+    check(t1 === t2, 'Kein Hin-und-Her-Schreiben zwischen den Versionen');
+
+    // Regeln für den Medienspeicher noch nicht bereitgestellt → Foto im eigenen Kontobereich
+    const rulesNow = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
+    const oldRules = rulesNow.replace("'extras', 'media']", "'extras']").replace(/\n\s*&& \(col != 'media' \|\| validPhoto\(\)\);/, ';').replace(/\n\s*\/\/ Fotos der Familienrezepte[\s\S]*?match \/media\/\{id\} \{[\s\S]*?\n      \}/, '');
+    const setRules = (content) => fetch(`http://${HOST}:8080/emulator/v1/projects/${PROJECT}:securityRules`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules', content }] } }) });
+    check((await setRules(oldRules)).ok && !oldRules.includes("'media'"), 'Emulator: alte Regeln ohne Medienspeicher aktiv');
+    const file2 = path.join(dir, 'neu.png');
+    fs.writeFileSync(file2, Buffer.from(await a.page.evaluate(() => { const c = document.createElement('canvas'); c.width = 800; c.height = 600; const g = c.getContext('2d'); g.fillStyle = '#2f6b2f'; g.fillRect(0, 0, 800, 600); return c.toDataURL('image/png').split(',')[1]; }), 'base64'));
+    await a.id('recipe-edit').click();
+    const [fc2] = await Promise.all([a.page.waitForEvent('filechooser'), a.id('editor-photo-pick').click()]);
+    await fc2.setFiles(file2);
+    await a.id('editor-photo').waitFor({ timeout: 10000 });
+    await a.id('editor-save').click();
+    await a.id('recipe-detail').waitFor();
+    const fb = await waitFor(async () => {
+      const r = await fetch(`http://${HOST}:8080/v1/projects/${PROJECT}/databases/(default)/documents/users/${uid}/state`, { headers: owner });
+      return ((await r.json()).documents ?? []).find((d) => d.name.includes('/media_') && d.fields.img);
+    }, 15000);
+    check(!!fb, 'Ohne neue Regeln: Foto im freigegebenen Kontobereich gespeichert');
+    const m = await device();
+    await m.page.goto(base);
+    await m.id('auth-card').waitFor();
+    await m.id('auth-email').fill(EMAIL);
+    await m.id('auth-password').fill(PASSWORD);
+    await m.id('auth-login').click();
+    await m.id('tab-heute').waitFor({ timeout: 20000 });
+    await openCard(m);
+    const onM = await waitFor(async () => ((await photoOk(m, '[data-testid^="card-photo-"]')) ? true : undefined), 15000);
+    check(!!onM, 'Ohne neue Regeln: Foto trotzdem auf einem neuen Gerät');
+    const stateClean = ((await (await fetch(`http://${HOST}:8080/v1/projects/${PROJECT}/databases/(default)/documents/users/${uid}/state`, { headers: owner })).json()).documents ?? []).some((d) => d.name.includes('/media_'));
+    check(stateClean, 'Synchronisierung lässt das gespeicherte Foto unangetastet');
+    await setRules(rulesNow);
+
+    // Bewusstes Entfernen wirkt auf allen Geräten
+    await a.id('recipe-edit').click();
+    await a.id('editor-photo-remove').click();
+    await a.id('editor-save').click();
+    await a.id('recipe-detail').waitFor();
+    const goneOnM = await waitFor(async () => ((await m.page.locator('[data-testid^="card-photo-"]').count()) === 0 ? true : undefined), 15000);
+    check(!!goneOnM, 'Foto bewusst entfernt: auf anderen Geräten ebenfalls entfernt');
   }
 
   // ── Konto von der Inhaberin/dem Inhaber angelegt (ohne Registrierungsformular): Einwilligung beim ersten Login ──

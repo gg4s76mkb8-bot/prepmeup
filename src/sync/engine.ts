@@ -48,6 +48,8 @@ export interface Binding<T = unknown> {
   readOnly?: boolean;
   /** ist der lokale Wert neuer als der entfernte? (Standard: Feld updatedAt) */
   newer?: (local: T, remote: T) => boolean;
+  /** lokaler Wert gilt als gleichwertig zum zuletzt bekannten entfernten – kein erneutes Schreiben */
+  equivalent?: (local: T, remote: T) => boolean;
   /** Dokumente, die nicht geschrieben werden dürfen (z. B. fremde Mitgliedseinträge) */
   writable?: (id: string, value: T | undefined) => boolean;
 }
@@ -260,7 +262,15 @@ export class SyncEngine {
         if (!can(id, value)) continue;
         const enc = b.encode ? b.encode(value) : value;
         const json = stableJson(enc);
-        if (st.known.get(id) === json) continue;
+        const knownJson = st.known.get(id);
+        if (knownJson === json) continue;
+        if (b.equivalent && knownJson !== undefined) {
+          try {
+            if (b.equivalent(enc, JSON.parse(knownJson))) continue;
+          } catch {
+            /* weiter wie gewohnt */
+          }
+        }
         st.known.set(id, json);
         batch.set(doc(this.db, b.path, id), { v: json, u: serverTimestamp(), by: this.opts.uid, ...(b.fields?.(id, value) ?? {}) });
         ops++;

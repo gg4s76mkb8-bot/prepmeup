@@ -948,6 +948,25 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   }
   await page.setViewportSize({ width: 390, height: 844 });
 
+  // Neue Version live → länger geöffnete App lädt beim Zurückkehren neu (keine veralteten Versionen)
+  {
+    await page.keyboard.press('Escape').catch(() => {});
+    const same = page.waitForEvent('load', { timeout: 2500 }).then(() => true).catch(() => false);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    check(!(await same), 'Gleiche Version: kein unnötiges Neuladen');
+    const url = page.url().split('#')[0];
+    let served = false;
+    await page.route(url, async (route) => {
+      if (route.request().resourceType() !== 'fetch') return route.continue();
+      const res = await route.fetch();
+      served = true;
+      await route.fulfill({ response: res, body: (await res.text()).replace(/(index|entry)-[0-9a-f]+\.js/, '$1-ffffffffffffffffffffffffffffffff.js') });
+    });
+    const reloaded = page.waitForEvent('load', { timeout: 8000 }).then(() => true).catch(() => false);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    check((await reloaded) && served, 'Neue Version: App lädt beim Zurückkehren automatisch neu');
+    await page.unroute(url);
+  }
   check(errors.length === 0, `Keine Laufzeitfehler${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
   server.close();
