@@ -7,6 +7,14 @@ import { RecipeDraft } from '../domain/instagram';
 
 export type Tab = 'heute' | 'woche' | 'rezepte' | 'einkauf' | 'familie' | 'profil';
 
+export interface RecipeQuery {
+  q: string;
+  tags: string[];
+  fav: boolean;
+  fit: boolean;
+  kind?: import('../domain/classify').RecipeKind;
+}
+
 export type Route =
   | { name: 'recipe'; id: string; servings?: number }
   | { name: 'calendar' }
@@ -51,6 +59,12 @@ interface UiState {
   setAudience: (a: 'me' | 'couple' | 'family' | 'custom', custom?: string[]) => void;
   setScope: (s: 'me' | 'family') => void;
   selectedRecipe?: string;
+  /** Rezeptbuch: Suche, Filter und Scrollposition bleiben beim Öffnen eines Rezepts erhalten */
+  recipeQuery: RecipeQuery;
+  setRecipeQuery: (q: Partial<RecipeQuery>) => void;
+  recipeScroll: number;
+  /** Rezept im Rezeptbuch als eigene Detailseite öffnen (nur wenn das Rezeptbuch aktiv ist oder force) */
+  openRecipe: (id: string, opts?: { force?: boolean; replace?: boolean }) => void;
   toast?: string;
   setTab: (t: Tab) => void;
   push: (r: Route) => void;
@@ -74,9 +88,22 @@ export const useUi = create<UiState>((set, get) => ({
   scope: 'me',
   audience: 'me',
   custom: [],
+  recipeQuery: { q: '', tags: [], fav: false, fit: false },
+  setRecipeQuery: (p) => set((s) => ({ recipeQuery: { ...s.recipeQuery, ...p } })),
+  recipeScroll: 0,
+  openRecipe: (id, opts) => {
+    const s = get();
+    if (!opts?.force && s.tab !== 'rezepte') return;
+    const route: Route = { name: 'recipe', id };
+    const cur = s.stacks.rezepte;
+    const top = cur[cur.length - 1];
+    if (top?.name === 'recipe' && top.id === id) return set({ tab: 'rezepte' });
+    set({ tab: 'rezepte', stacks: { ...s.stacks, rezepte: opts?.replace || opts?.force ? [route] : [...cur, route] } });
+  },
   setAudience: (audience, custom) => set((s) => ({ audience, custom: custom ?? s.custom })),
   setScope: (scope) => set({ scope }),
-  setTab: (tab) => set({ tab }),
+  // Beim Öffnen des Rezeptbuchs ist kein Rezept vorausgewählt
+  setTab: (tab) => set((s) => (tab === 'rezepte' && s.tab !== 'rezepte' ? { tab, stacks: { ...s.stacks, rezepte: [] }, recipeScroll: 0 } : { tab })),
   push: (r) => set((s) => ({ stacks: { ...s.stacks, [s.tab]: [...s.stacks[s.tab], r] } })),
   pop: () => {
     const s = get();

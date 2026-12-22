@@ -223,7 +223,7 @@ export type ProfileStatus = 'fits' | 'adapt' | 'check' | 'unsuitable';
 export const PROFILE_STATUS_LABEL: Record<ProfileStatus, string> = {
   fits: 'Passt zu deinem Profil',
   adapt: 'Anpassung verfügbar',
-  check: 'Verträglichkeit prüfen',
+  check: 'Noch nicht bestätigt',
   unsuitable: 'Nicht geeignet',
 };
 export const PROFILE_STATUS_ICON: Record<ProfileStatus, string> = {

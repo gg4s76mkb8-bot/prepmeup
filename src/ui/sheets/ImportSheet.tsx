@@ -5,7 +5,7 @@ import * as ImagePicker from 'expo-image-picker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { applyAlternatives, profileVerdict } from '../../domain/alternatives';
-import { KINDS, KIND_LABEL, RecipeKind, classifyRecipe, slotsOfKinds, suggestKinds } from '../../domain/classify';
+import { KINDS, KIND_LABEL, RecipeKind, classifyRecipe, confirmedCategories, openCategories, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { uid } from '../../domain/dates';
 import { fetchInstagramOEmbed, ideaFromLink } from '../../domain/instagram';
 import { computeNeeds } from '../../domain/needs';
@@ -17,7 +17,7 @@ import { useStore } from '../../store/store';
 import { Button, Chip, Field, Notice, Row, Sheet, Stepper, Tag } from '../components';
 import { FoodThumb } from '../FoodThumb';
 import { useFamilyCtx, useRules } from '../people';
-import { CategoryPanel, NutritionFocus, Picks, ProfileCard } from '../recipeParts';
+import { ConfirmedCats, NutritionFocus, Picks, ProfileCard } from '../recipeParts';
 import { C, F, FONT, R, S } from '../theme';
 import { SheetState, useUi } from '../uiStore';
 
@@ -224,7 +224,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
       msg = 'Rezept und Variante gespeichert';
     }
     ui.close();
-    ui.selectRecipe(r.id);
+    ui.openRecipe(r.id);
     ui.showToast(msg);
   };
 
@@ -232,7 +232,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     const r = ideaFromLink(url!, partial?.title);
     store.upsertRecipe({ ...r, photoUri: partial?.photoCandidates[0], importInfo: { from: detectSource(url!) === 'instagram' ? 'instagram' : 'web', taken: ['Quellenlink'], missing: ['Zutaten', 'Zubereitungsschritte'], site: siteName(url!) } });
     ui.close();
-    ui.selectRecipe(r.id);
+    ui.openRecipe(r.id);
     ui.showToast('Als Rezeptidee gespeichert');
   };
 
@@ -356,7 +356,12 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
               placeholderTextColor={C.placeholder}
               style={{ fontFamily: FONT[700], fontSize: 30, lineHeight: 36, color: C.navy, padding: 0, letterSpacing: -0.4 }}
             />
-            <CategoryPanel cats={cats} onOverride={(id, v) => setOverrides({ ...(overrides ?? {}), [id]: v })} testID="import-cats" />
+            <ConfirmedCats cats={confirmedCategories(cats)} testID="import-cats" />
+            {openCategories(cats).length > 0 && (
+              <Text style={[F.tiny, { color: C.muted }]} testID="import-cats-open">
+                {openCategories(cats).length} Merkmal{openCategories(cats).length === 1 ? '' : 'e'} nicht eindeutig – nach dem Speichern unter „Bearbeiten“ prüfen.
+              </Text>
+            )}
             <Row gap={18} testID="import-meta" style={{ alignItems: 'center' }}>
               {draft.minutes ? (
                 <Row gap={6} style={{ alignItems: 'center' }}>
@@ -448,7 +453,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
           <Pressable
             testID="import-edit"
             accessibilityRole="button"
-            onPress={() => ui.open({ type: 'editor', draft: { ...draft, title, servings: cake ? CAKE_PIECES : servingsSet ? servings : draft.servings, photoUri: photo, kinds, mealTypes: slotsOfKinds(kinds) } })}
+            onPress={() => ui.open({ type: 'editor', draft: { ...draft, catOverrides: overrides, title, servings: cake ? CAKE_PIECES : servingsSet ? servings : draft.servings, photoUri: photo, kinds, mealTypes: slotsOfKinds(kinds) } })}
             style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}
           >
             <Ionicons name="create-outline" size={18} color={C.navy} />

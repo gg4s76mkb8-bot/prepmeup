@@ -91,10 +91,10 @@ export function classifyRecipe(recipe: Recipe): CatResult[] {
   res.lactoseFree = byIngredients(
     recipe,
     (i) => food(i)?.lactose === 'high',
-    (i) => unknownIng(i) || (food(i)?.dairy === 'animal' && food(i)?.lactose !== 'low' && food(i)?.lactose !== 'high'),
+    (i) => unknownIng(i) || !!food(i)?.composite || (food(i)?.dairy === 'animal' && food(i)?.lactose !== 'low' && food(i)?.lactose !== 'high'),
     'Keine laktosehaltigen Zutaten.',
     'Enthält Laktose',
-    'Geringe Laktosemengen möglich oder unbekannt',
+    'Geringe Laktosemengen möglich, Zusammensetzung unbekannt oder Zutat nicht erkannt',
   );
   res.histamineLow = byIngredients(
     recipe,
@@ -109,7 +109,14 @@ export function classifyRecipe(recipe: Recipe): CatResult[] {
   const animal = (i: Recipe['ingredients'][number]) => !!food(i)?.animal;
   res.meatless = byIngredients(recipe, meat, unknownIng, 'Ohne Fleisch.', 'Enthält Fleisch', 'Zutat nicht erkannt');
   res.vegetarian = byIngredients(recipe, (i) => meat(i) || fish(i), unknownIng, 'Ohne Fleisch und Fisch.', 'Enthält Fleisch/Fisch', 'Zutat nicht erkannt');
-  res.vegan = byIngredients(recipe, animal, (i) => unknownIng(i) || ['proteinpulver', 'gemuesebruehe', 'currypaste'].includes(i.foodId ?? ''), 'Rein pflanzlich.', 'Tierische Zutaten', 'Nicht eindeutig (Produkt prüfen)');
+  res.vegan = byIngredients(
+    recipe,
+    animal,
+    (i) => unknownIng(i) || !!food(i)?.composite || ['proteinpulver', 'gemuesebruehe', 'currypaste'].includes(i.foodId ?? ''),
+    'Rein pflanzlich.',
+    'Tierische Zutaten',
+    'Nicht eindeutig (Zusammensetzung des Produkts prüfen)',
+  );
 
   // Nährwertbasierte Kategorien
   const kcal = ps.kcal;
@@ -156,10 +163,35 @@ export function classifyRecipe(recipe: Recipe): CatResult[] {
   // Logik: vegan ⇒ vegetarisch ⇒ fleischlos
   if (res.vegan.state === 'yes' && res.vegetarian.state !== 'yes') res.vegetarian = { state: 'yes', why: 'Rein pflanzlich.' };
   return CAT_IDS.map((id) => {
+    // Bestätigen („Ja“) nur bei offenen Merkmalen – eindeutige Einstufungen (z. B. Ei ⇒ nicht vegan) haben Vorrang.
+    // Ausschließen („Nein“) ist immer möglich (strenger als automatisch).
     const o = recipe.catOverrides?.[id];
-    if (o !== undefined) return { id, label: CAT_LABEL[id], state: o ? 'yes' : 'no', why: `Von dir festgelegt. Automatisch: ${res[id].why}`, manual: true };
+    if (o === false && res[id].state !== 'no') return { id, label: CAT_LABEL[id], state: 'no', why: `Von dir ausgeschlossen. Automatisch: ${res[id].why}`, manual: true };
+    if (o === true && res[id].state === 'unclear') return { id, label: CAT_LABEL[id], state: 'yes', why: `Von dir geprüft und bestätigt. Automatisch: ${res[id].why}`, manual: true };
     return { id, label: CAT_LABEL[id], ...res[id] };
   });
+}
+
+/** Bestätigte, zutreffende Merkmale (Übersicht und Detailseite) – offene Merkmale erscheinen nur beim Bearbeiten. */
+export const confirmedCategories = (cats: CatResult[]): CatResult[] => cardCategories(cats);
+
+/** Kennzeichnungen auf der Rezeptkarte: nur bestätigt glutenfrei und vegan. */
+export const LABEL_CATS: CatId[] = ['glutenFree', 'vegan'];
+export const confirmedLabels = (cats: CatResult[]): CatResult[] => LABEL_CATS.map((id) => cats.find((c) => c.id === id)).filter((c): c is CatResult => c?.state === 'yes');
+
+/** Offene Merkmale (nicht eindeutig) – werden beim Bearbeiten geprüft. */
+export const openCategories = (cats: CatResult[]): CatResult[] => cats.filter((c) => c.state === 'unclear');
+
+/** Zutaten-Fingerabdruck: ändert er sich, werden bestätigte offene Merkmale neu geprüft. */
+export const ingredientsKey = (r: Pick<Recipe, 'ingredients'>): string =>
+  r.ingredients.map((i) => [i.name.trim().toLowerCase(), i.foodId ?? '', i.amount ?? '', i.unit, i.glutenFreeConfirmed ? 1 : 0].join('|')).join(';');
+
+/** Nach Änderungen an den Zutaten: Bestätigungen („Ja“) verwerfen, Ausschlüsse („Nein“) behalten. */
+export function recheckOverrides(prev: Pick<Recipe, 'ingredients'> | undefined, next: Pick<Recipe, 'ingredients' | 'catOverrides'>): Recipe['catOverrides'] {
+  const o = next.catOverrides;
+  if (!o || !prev || ingredientsKey(prev) === ingredientsKey(next)) return o;
+  const kept = Object.fromEntries(Object.entries(o).filter(([, v]) => v === false)) as Recipe['catOverrides'];
+  return kept && Object.keys(kept).length ? kept : undefined;
 }
 
 /** Für die Karte: nur zutreffende Kategorien, redundante weglassen (vegan ⇒ vegetarisch ⇒ fleischlos). */

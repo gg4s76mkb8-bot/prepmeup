@@ -184,12 +184,14 @@ function Content() {
   const pop = useUi((s) => s.pop);
   const top = stack[stack.length - 1];
   if (!top) return <TabRoot tab={tab} />;
+  // Rezeptdetail im Rezeptbuch: zurück zur Übersicht (Suche, Filter und Scrollposition bleiben erhalten)
+  const backLabel = tab === 'rezepte' && top.name === 'recipe' && stack.length === 1 ? 'Zurück zu Rezepten' : 'Zurück';
   return (
     <View style={{ flex: 1 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: S.sm, minHeight: 52, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: C.sand }}>
-        <Pressable testID="back" accessibilityRole="button" accessibilityLabel="Zurück" onPress={pop} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 8, gap: 2 }}>
+        <Pressable testID="back" accessibilityRole="button" accessibilityLabel={backLabel} onPress={pop} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 8, gap: 2 }}>
           <Ionicons name="chevron-back" size={24} color={C.navy} />
-          <Text style={[F.body, { fontFamily: FONT[700] }]}>Zurück</Text>
+          <Text style={[F.body, { fontFamily: FONT[700] }]}>{backLabel}</Text>
         </Pressable>
       </View>
       <RouteView route={top} />

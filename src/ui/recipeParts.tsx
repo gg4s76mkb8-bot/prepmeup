@@ -63,6 +63,119 @@ export function CatTags({ cats, max = 4, small, testID }: { cats: CatResult[]; m
   );
 }
 
+// ---------- Kennzeichnungen (nur bestätigt) ----------
+
+/**
+ * Kennzeichnungen „Glutenfrei“ und „Vegan“ als schlichte Textlabels. Die geschützten Siegel (durchgestrichene Ähre,
+ * V-Label) liegen nicht als lizenzierte Originaldateien vor und dürfen nur für zertifizierte Produkte verwendet werden –
+ * eine Einstufung anhand der Zutaten ist keine Zertifizierung.
+ */
+export function DietLabels({ cats, small, testID }: { cats: CatResult[]; small?: boolean; testID?: string }) {
+  if (!cats.length) return null;
+  return (
+    <Row gap={4} testID={testID}>
+      {cats.map((c) => (
+        <View
+          key={c.id}
+          testID={`label-${c.id}`}
+          accessibilityRole="text"
+          accessibilityLabel={`${c.label}, nach Zutaten eingestuft, keine Zertifizierung`}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: R.pill, paddingHorizontal: small ? 8 : 10, paddingVertical: small ? 3 : 5, backgroundColor: C.sand }}
+        >
+          <Ionicons name={c.id === 'vegan' ? 'leaf-outline' : 'checkmark'} size={small ? 12 : 14} color={C.navy} />
+          <Text style={{ fontFamily: FONT[600], fontSize: small ? 12 : 14, color: C.navy }}>{c.label.replace('*', '')}</Text>
+        </View>
+      ))}
+    </Row>
+  );
+}
+
+/** Bestätigte, zutreffende Merkmale auf der Detailseite – ohne Fragezeichen, ohne Bearbeitung. */
+export function ConfirmedCats({ cats, testID }: { cats: CatResult[]; testID?: string }) {
+  if (!cats.length) return null;
+  const labels = cats.filter((c) => c.id === 'glutenFree' || c.id === 'vegan');
+  const rest = cats.filter((c) => c.id !== 'glutenFree' && c.id !== 'vegan');
+  return (
+    <View style={{ gap: 4 }} testID={testID}>
+      <Row gap={6}>
+        <DietLabels cats={labels} />
+        {rest.map((c) => (
+          <CatTag key={c.id} c={c} />
+        ))}
+      </Row>
+      <Text style={[F.tiny, { color: C.muted }]}>
+        Anhand der Zutaten eingestuft – keine Zertifizierung.{cats.some((c) => c.id === 'histamineLow') ? ' *Potenziell histaminverträglich, keine Garantie.' : ''}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * Merkmale prüfen (nur beim Bearbeiten): eindeutig eingestufte Merkmale sind festgelegt, offene können nach Prüfung
+ * der Produktangaben bestätigt werden. Ausschließen ist immer möglich.
+ */
+export function CategoryEditor({ cats, onOverride, testID = 'cat-editor' }: { cats: CatResult[]; onOverride: (id: CatId, v: boolean | undefined) => void; testID?: string }) {
+  const open = cats.filter((c) => c.state === 'unclear' && !c.manual);
+  const order = (c: CatResult) => (c.state === 'unclear' ? 0 : c.manual ? 1 : c.state === 'yes' ? 2 : 3);
+  return (
+    <View style={{ gap: 10 }} testID={testID}>
+      <Text style={[F.small, { color: C.muted }]} testID={`${testID}-summary`}>
+        {open.length
+          ? `${open.length} Merkmal${open.length === 1 ? '' : 'e'} offen – Produktangaben prüfen und bestätigen oder ausschließen.`
+          : 'Alle Merkmale sind eindeutig eingestuft.'}
+      </Text>
+      {[...cats].sort((a, b) => order(a) - order(b)).map((c) => {
+        const canYes = c.state === 'unclear' || (c.manual && c.state === 'yes');
+        const canNo = c.state !== 'no' || c.manual;
+        const selYes = !!c.manual && c.state === 'yes';
+        const selNo = !!c.manual && c.state === 'no';
+        return (
+          <View key={c.id} style={{ gap: 2 }} testID={`${testID}-${c.id}`} {...{ dataSet: { state: c.state } }}>
+            <Row style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }} gap={6}>
+              <Ionicons name={c.state === 'yes' ? 'checkmark-circle' : c.state === 'no' ? 'close-circle-outline' : 'help-circle-outline'} size={18} color={C.navy} />
+              <Text style={[F.small, { flex: 1, fontFamily: FONT[700], color: C.navy }]}>
+                {c.label}
+                {c.state === 'unclear' ? ' – offen' : c.state === 'no' ? ' – trifft nicht zu' : ''}
+              </Text>
+              <Row gap={4}>
+                {canYes && (
+                  <Pressable
+                    testID={`cat-set-${c.id}-yes`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${c.label}: geprüft, trifft zu`}
+                    accessibilityState={{ selected: selYes }}
+                    onPress={() => onOverride(c.id, selYes ? undefined : true)}
+                    style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: R.pill, backgroundColor: selYes ? C.navy : C.sandDeep }}
+                  >
+                    <Text style={{ fontFamily: FONT[700], fontSize: 12, color: selYes ? C.white : C.navy }}>Trifft zu</Text>
+                  </Pressable>
+                )}
+                {canNo && (
+                  <Pressable
+                    testID={`cat-set-${c.id}-no`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${c.label}: trifft nicht zu`}
+                    accessibilityState={{ selected: selNo }}
+                    onPress={() => onOverride(c.id, selNo ? undefined : false)}
+                    style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: R.pill, backgroundColor: selNo ? C.navy : C.sandDeep }}
+                  >
+                    <Text style={{ fontFamily: FONT[700], fontSize: 12, color: selNo ? C.white : C.navy }}>Nein</Text>
+                  </Pressable>
+                )}
+              </Row>
+            </Row>
+            <Text style={[F.tiny, { paddingLeft: 24 }]}>{c.why}</Text>
+          </View>
+        );
+      })}
+      <Text style={F.tiny}>
+        Automatisch aus Zutaten, Mengen und Nährwerten eingestuft – nicht aus dem Rezeptnamen. Eindeutige Einstufungen (z. B. Ei ⇒ nicht vegan) lassen sich nicht überstimmen; bei zusammengesetzten Zutaten wie Schokolade entscheidet die
+        Zutatenliste der Packung. Nach Änderungen an den Zutaten werden bestätigte Merkmale erneut geprüft. Eine Einstufung ist keine Zertifizierung. {CAT_CRITERIA.histamineLow}
+      </Text>
+    </View>
+  );
+}
+
 /** Alle Kategorien mit Kriterien – zum Prüfen und Korrigieren (ausklappbar). */
 export function CategoryPanel({ cats, onOverride, testID = 'cat-panel' }: { cats: CatResult[]; onOverride?: (id: CatId, v: boolean | undefined) => void; testID?: string }) {
   const [open, setOpen] = useState(false);
@@ -181,7 +294,7 @@ function profileHead(v: ProfileVerdict, picked: number): { icon: IconName; title
         line: `${list} durch ${n > 1 ? 'geeignete Alternativen' : 'eine geeignete Alternative'} ersetzen.`,
       };
     case 'check':
-      return { icon: 'help-circle-outline', title: 'Verträglichkeit prüfen', sub: 'Nicht alle Zutaten sind eindeutig überprüfbar' };
+      return { icon: 'ellipsis-horizontal-circle-outline', title: 'Noch nicht bestätigt', sub: 'Einzelne Angaben sind nicht eindeutig – unter „Bearbeiten“ im Abschnitt „Ernährung & Verträglichkeit“ prüfen.' };
     default:
       return { icon: 'close-circle-outline', title: 'Nicht geeignet', sub: n ? `${n} Zutatenalternative${n > 1 ? 'n' : ''} verfügbar` : 'Für einzelne Zutaten gibt es keine passende Alternative' };
   }
@@ -198,7 +311,10 @@ export function ProfileCard({
   details,
   testID = 'profile-card',
   altTestID = 'alts',
+  hideOpen,
 }: {
+  /** Detailseite: offene Prüfpunkte nur beim Bearbeiten zeigen */
+  hideOpen?: boolean;
   verdict: ProfileVerdict;
   picks?: Picks;
   onPick?: (ingredientId: string, o: AltOption | undefined) => void;
@@ -215,7 +331,7 @@ export function ProfileCard({
         <Text testID="profile-status" {...{ dataSet: { status: verdict.status } }} accessibilityLabel={`${PROFILE_STATUS_LABEL[verdict.status]}. ${h.title}`} style={[F.h2, { flex: 1, fontFamily: FONT[600] }]}>
           {h.title}
         </Text>
-        {(details || verdict.open.length > 0) && (
+        {(details || (!hideOpen && verdict.open.length > 0)) && (
           <Pressable testID={`${testID}-info`} accessibilityRole="button" accessibilityLabel={open ? 'Details ausblenden' : 'Details zur Verträglichkeit'} onPress={() => setOpen(!open)} hitSlop={10}>
             <Ionicons name={open ? 'chevron-up-circle-outline' : 'information-circle-outline'} size={22} color={C.navy} />
           </Pressable>
@@ -231,7 +347,7 @@ export function ProfileCard({
       ))}
       {open && (
         <View style={{ gap: 4 }} testID={`${testID}-details`}>
-          {verdict.open.map((x) => (
+          {!hideOpen && verdict.open.map((x) => (
             <Text key={x.text} style={F.tiny}>
               • {x.text}
             </Text>

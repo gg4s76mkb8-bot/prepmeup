@@ -1,8 +1,9 @@
-import { KINDS, KIND_LABEL, RecipeKind, kindsFromSlots, kindsOf, slotsOfKinds, suggestKinds } from '../../domain/classify';
+import { KINDS, KIND_LABEL, RecipeKind, classifyRecipe, ingredientsKey, kindsFromSlots, kindsOf, slotsOfKinds, suggestKinds } from '../../domain/classify';
+import { CategoryEditor } from '../recipeParts';
 import { CAKE_LABEL, CAKE_PIECES } from '../../domain/cake';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Image, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { uid } from '../../domain/dates';
 import { FOODS, FOOD_BY_ID, matchFood, normalizeName } from '../../domain/foods';
@@ -70,6 +71,9 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   const [newTag, setNewTag] = useState('');
   const [sourceUrl, setSourceUrl] = useState(existing?.sourceUrl ?? draft?.sourceUrl ?? '');
   const [manualP, setManualP] = useState(numStr(existing?.manualPerServing?.protein));
+  // Geprüfte Merkmale; ändern sich danach die Zutaten, werden Bestätigungen erneut geprüft
+  const [overrides, setOverrides] = useState<Recipe['catOverrides']>(existing?.catOverrides ?? draft?.catOverrides);
+  const [overridesKey, setOverridesKey] = useState<string>();
   const [manualK, setManualK] = useState(numStr(existing?.manualPerServing?.kcal));
   const [steps, setSteps] = useState<string[]>(existing?.steps ?? draft?.steps ?? []);
   const [open, setOpen] = useState<string | null>(null);
@@ -103,7 +107,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       }),
     );
 
-  const recipe: Recipe = useMemo(() => {
+  const recipeBase: Recipe = useMemo(() => {
     const now = Date.now();
     const ingredients: Ingredient[] = ings
       .filter((i) => i.name.trim())
@@ -135,7 +139,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       tags,
       favorite: existing?.favorite ?? false,
       photoCandidates: existing?.photoCandidates,
-      catOverrides: existing?.catOverrides,
+      catOverrides: overrides,
       variantOf: existing?.variantOf,
       variants: existing?.variants,
       occasion: existing?.occasion,
@@ -147,7 +151,18 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
-  }, [ings, manualP, manualK, steps, existing, title, photoUri, servings, cake, minutes, category, mealTypes, kinds, tags, sourceUrl, draft]);
+  }, [ings, overrides, manualP, manualK, steps, existing, title, photoUri, servings, cake, minutes, category, mealTypes, kinds, tags, sourceUrl, draft]);
+  // Zutaten seit dem Öffnen bzw. der letzten Bestätigung geändert → Bestätigungen erneut prüfen (Ausschlüsse bleiben)
+  const initKey = useRef<string>(undefined);
+  if (initKey.current === undefined) initKey.current = ingredientsKey(recipeBase);
+  const key = overridesKey ?? initKey.current;
+  const recipe = useMemo(() => {
+    const r = recipeBase;
+    if (!r.catOverrides || ingredientsKey(r) === key) return r;
+    const kept = Object.fromEntries(Object.entries(r.catOverrides).filter(([, v]) => v === false)) as Recipe['catOverrides'];
+    return { ...r, catOverrides: kept && Object.keys(kept).length ? kept : undefined };
+  }, [recipeBase, key]);
+  const cats = useMemo(() => classifyRecipe(recipe), [recipe]);
   const suggested = useMemo(() => (kinds.length ? [] : suggestKinds(recipe)), [kinds.length, recipe]);
   const n = recipeNutrition(recipe);
   const rules = rulesOf(store.profile);
@@ -165,7 +180,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
     store.upsertRecipe(recipe);
     ui.close();
     ui.showToast(existing ? 'Rezept gespeichert' : recipe.isIdea ? 'Als Rezeptidee gespeichert' : 'Rezept angelegt');
-    ui.selectRecipe(recipe.id);
+    ui.openRecipe(recipe.id);
   };
 
   const pickPhoto = async () => {
@@ -233,26 +248,6 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
           </Pressable>
         )}
       </View>
-      <View style={{ gap: 6 }}>
-        <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Eigene Merkmale (optional)</Text>
-        <Row gap={6}>
-          {[...new Set([...store.tags, ...tags])].map((t) => (
-            <Chip key={t} testID={`editor-tag-${t}`} label={t} selected={tags.includes(t)} onPress={() => setTags(toggle(tags, t))} />
-          ))}
-        </Row>
-        <Row>
-          <TextInput
-            value={newTag}
-            onChangeText={setNewTag}
-            placeholder="Neues Merkmal"
-            placeholderTextColor={C.placeholder}
-            accessibilityLabel="Neues Merkmal"
-            style={{ flex: 1, minHeight: 44, borderRadius: R.md, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 12, fontSize: 16, color: C.navy }}
-          />
-          <Button label="Hinzufügen" kind="soft" small disabled={!newTag.trim()} onPress={() => { store.addTag(newTag.trim()); setTags([...tags, newTag.trim()]); setNewTag(''); }} />
-        </Row>
-      </View>
-
       <View style={{ gap: S.sm }}>
         <Row style={{ justifyContent: 'space-between' }}>
           <Text style={F.h2}>Zutaten</Text>
@@ -399,24 +394,6 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
         <Button icon="add" label="Schritt hinzufügen" kind="soft" onPress={() => setSteps([...steps, ''])} />
       </View>
 
-      {recipe.ingredients.length > 0 && (
-        <View testID="editor-check" style={{ gap: S.xs, backgroundColor: C.card, borderRadius: R.md, padding: S.md, borderLeftWidth: 4, borderLeftColor: check.status === 'ok' ? C.navy : C.pink }}>
-          <Row style={{ justifyContent: 'space-between' }}>
-            <Text style={F.h3}>Prüfung nach deinen Regeln</Text>
-            <View testID="editor-check-status"><Tag label={STATUS_LABEL[check.status]} tone={check.status === 'ok' ? 'coast' : 'warn'} /></View>
-          </Row>
-          <Text style={[F.small, { color: C.muted }]}>
-            {check.status === 'ok'
-              ? 'Alle Zutaten erfüllen deine Ernährungsregeln – das Rezept kann automatisch eingeplant werden.'
-              : check.status === 'review'
-                ? `${check.issues.filter((x) => x.level === 'review').length} Punkt(e) offen – wird erst nach Prüfung automatisch eingeplant. Austauschzutaten werden sofort neu geprüft.`
-                : 'Enthält ausgeschlossene Zutaten – wird nicht eingeplant. Ersetze die markierten Zutaten, die Prüfung läuft sofort erneut.'}
-          </Text>
-          <Text style={[F.tiny, { color: C.muted }]}>Allergene: {allergenText(check.allergens)}</Text>
-          {rules.strictGluten && <Text style={[F.tiny, { color: C.muted }]}>{GLUTEN_NOTE}</Text>}
-        </View>
-      )}
-
       <View style={{ gap: S.sm, backgroundColor: C.card, borderRadius: R.md, padding: S.md }}>
         <Text style={F.h3}>{cake ? 'Nährwerte pro Stück' : 'Nährwerte pro Portion'}</Text>
         <Text style={[F.small, F.num]} testID="editor-calc">
@@ -431,6 +408,83 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
         </Row>
       </View>
       <Field label="Quellenlink (optional)" value={sourceUrl} onChangeText={setSourceUrl} autoCapitalize="none" keyboardType="url" placeholder="https://www.instagram.com/…" />
+      <View testID="editor-diet" style={{ gap: S.md, borderTopWidth: 1, borderTopColor: C.line, paddingTop: S.lg }}>
+        <Text style={F.h2} accessibilityRole="header">Ernährung & Verträglichkeit</Text>
+        {recipe.ingredients.length > 0 ? (
+          <CategoryEditor
+            cats={cats}
+            testID="editor-cats"
+            onOverride={(id, v) => {
+              const next = { ...(overrides ?? {}) };
+              if (v === undefined) delete next[id];
+              else next[id] = v;
+              setOverrides(Object.keys(next).length ? next : undefined);
+              setOverridesKey(ingredientsKey(recipe));
+            }}
+          />
+        ) : (
+          <Text style={[F.small, { color: C.muted }]}>Merkmale werden geprüft, sobald Zutaten eingetragen sind.</Text>
+        )}
+      {recipe.ingredients.length > 0 && (
+          <View testID="editor-check" style={{ gap: S.xs, backgroundColor: C.card, borderRadius: R.md, padding: S.md, borderLeftWidth: 4, borderLeftColor: check.status === 'ok' ? C.navy : C.pink }}>
+            <Row style={{ justifyContent: 'space-between' }}>
+              <Text style={F.h3}>Prüfung nach deinen Regeln</Text>
+              <View testID="editor-check-status"><Tag label={STATUS_LABEL[check.status]} tone={check.status === 'ok' ? 'coast' : 'warn'} /></View>
+            </Row>
+            <Text style={[F.small, { color: C.muted }]}>
+              {check.status === 'ok'
+                ? 'Alle Zutaten erfüllen deine Ernährungsregeln – das Rezept kann automatisch eingeplant werden.'
+                : check.status === 'review'
+                  ? `${check.issues.filter((x) => x.level === 'review').length} Punkt(e) offen – wird erst nach Prüfung automatisch eingeplant. Austauschzutaten werden sofort neu geprüft.`
+                  : 'Enthält ausgeschlossene Zutaten – wird nicht eingeplant. Ersetze die markierten Zutaten, die Prüfung läuft sofort erneut.'}
+            </Text>
+            {check.issues.map((iss) => {
+              const ei = ings.find((x) => x.name.trim() === iss.ingredient);
+              const gfBtn = iss.rule === 'gluten' && iss.level === 'review' && ei && glutenOf({ name: ei.name, foodId: ei.foodId, unit: ei.unit } as Ingredient) === 'check';
+              const histBtn = iss.rule === 'histamine' && iss.key && iss.level !== 'block';
+              return (
+                <View key={iss.text} style={{ gap: 4 }} testID="editor-issue">
+                  <Text style={[F.tiny, { color: C.ink }]}>• {iss.text}</Text>
+                  {(gfBtn || histBtn) && (
+                    <Row gap={6} style={{ paddingLeft: 12 }}>
+                      {gfBtn && <Button testID={`confirm-gf-${ei!.id}`} label="Glutenfrei-Kennzeichnung bestätigen" small kind="soft" onPress={() => setIngs(ings.map((x) => (x.id === ei!.id ? { ...x, gfConfirmed: true } : x)))} />}
+                      {histBtn && (
+                        <>
+                          <Button label="Ist für mich verträglich" small kind="soft" onPress={() => store.setTolerance(iss.key!, 'ok')} />
+                          <Button label="Unverträglich" small kind="ghost" onPress={() => store.setTolerance(iss.key!, 'no')} />
+                        </>
+                      )}
+                    </Row>
+                  )}
+                </View>
+              );
+            })}
+            <Text style={[F.tiny, { color: C.muted }]}>Allergene: {allergenText(check.allergens)}</Text>
+            {rules.strictGluten && <Text style={[F.tiny, { color: C.muted }]}>{GLUTEN_NOTE}</Text>}
+          </View>
+        )}
+  
+      <View style={{ gap: 6 }}>
+          <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Eigene Merkmale (optional)</Text>
+          <Row gap={6}>
+            {[...new Set([...store.tags, ...tags])].map((t) => (
+              <Chip key={t} testID={`editor-tag-${t}`} label={t} selected={tags.includes(t)} onPress={() => setTags(toggle(tags, t))} />
+            ))}
+          </Row>
+          <Row>
+            <TextInput
+              value={newTag}
+              onChangeText={setNewTag}
+              placeholder="Neues Merkmal"
+              placeholderTextColor={C.placeholder}
+              accessibilityLabel="Neues Merkmal"
+              style={{ flex: 1, minHeight: 44, borderRadius: R.md, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 12, fontSize: 16, color: C.navy }}
+            />
+            <Button label="Hinzufügen" kind="soft" small disabled={!newTag.trim()} onPress={() => { store.addTag(newTag.trim()); setTags([...tags, newTag.trim()]); setNewTag(''); }} />
+          </Row>
+        </View>
+  
+      </View>
     </Sheet>
   );
 }

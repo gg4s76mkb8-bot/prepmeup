@@ -390,10 +390,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('import-photo-1').click();
   check((await id('import-photo-1').getAttribute('aria-checked')) === 'true', 'Alternatives Bild gewählt');
   const cats = await id('import-cats').innerText();
-  check(cats.includes('Vegetarisch') && !cats.includes('Glutenfrei'), 'Kategorien aus Zutaten: vegetarisch, nicht glutenfrei');
-  await id('import-cats-toggle').click();
-  check((await id('import-cats').innerText()).includes('nicht aus dem Rezeptnamen'), 'Kategorien mit nachvollziehbaren Kriterien prüfbar');
-  await id('import-cats-toggle').click();
+  check(cats.includes('Vegetarisch') && !cats.includes('Glutenfrei') && !cats.includes('?'), 'Import: nur bestätigte Merkmale (vegetarisch), keine Fragezeichen-Chips');
+  check(cats.includes('keine Zertifizierung'), 'Import: Hinweis „Anhand der Zutaten eingestuft – keine Zertifizierung“');
   check((await id('profile-status').getAttribute('data-status')) === 'adapt' && (await id('import-status').innerText()).includes('An dein Profil anpassen') && (await id('import-status').innerText()).includes('Zutatenalternative verfügbar'), 'Profilkarte: „An dein Profil anpassen“ · Alternative verfügbar (Spinat bei Histamin)');
   check((await id('import-status').innerText()).includes('keine garantierte Verträglichkeit'), 'Histamin-Hinweis bleibt sichtbar, keine Garantie');
   const altRow = page.locator('[data-testid^="import-alts-"]:not([data-testid*="wheel"])').first();
@@ -412,10 +410,16 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('import-save').click();
   await id('toast').waitFor();
   check((await id('toast').innerText()) === 'Rezept und Variante gespeichert', 'Original gespeichert, angepasste Version als persönliche Variante');
+  await id('recipe-detail').waitFor();
+  check((await id('back').innerText()).includes('Zurück zu Rezepten'), 'Nach dem Speichern: eigene Detailseite mit „Zurück zu Rezepten“');
+  await id('back').click();
   await id('recipe-search').fill('Spinat');
   await page.waitForTimeout(200);
   check((await page.locator('[data-testid^="recipe-r_"]').count()) === 2, 'Original und Variante in der Rezeptesammlung');
-  check((await page.locator('[data-testid^="recipe-r_"]').first().innerText()).match(/Vegetarisch|Anpassung|Passt/) !== null, 'Rezeptkarte mit dezenten Kategorie-Tags und Status');
+  {
+    const card = await page.locator('[data-testid^="recipe-r_"]').first().innerText();
+    check(/\d+ kcal · [\d,]+ g Protein pro Portion/.test(card) && !card.includes('?') && !card.includes('Verträglichkeit prüfen'), 'Rezeptkarte: kcal und Protein pro Portion, keine offenen Merkmale');
+  }
   await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Variante' }).first().click();
   await id('recipe-detail').waitFor();
   check((await id('recipe-detail').innerText()).includes('Deine Variante von „Spinat-Pfannkuchen“'), 'Variante mit Original verknüpft');
@@ -536,6 +540,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('import-kind-cake').click();
     await id('import-save').click();
     await id('toast').waitFor();
+    await id('back').click();
     await id('recipe-search').fill('Saftiger Apfelkuchen');
     await page.waitForTimeout(200);
     await page.locator('[data-testid^="recipe-r_"]').first().click();
@@ -597,16 +602,135 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await shot('13c-kuchen-bestand');
   }
 
-  // iPad-Layout
-  await page.setViewportSize({ width: 1180, height: 820 });
-  await id('tab-woche').click();
-  await page.waitForTimeout(400);
-  await shot('11-ipad-quer');
-  await id('tab-rezepte').click();
-  await page.locator('[data-testid^="recipe-r_"]').first().click();
-  await page.waitForTimeout(300);
-  check(await id('recipe-detail').isVisible(), 'iPad: Liste und Detailansicht nebeneinander');
-  await shot('12-ipad-rezepte');
+  // ── Rezeptbuch & Kennzeichnungen: Bohnenbrownies (Smartphone) ──
+  const sel = async (t) => ['true'].includes((await id(t).getAttribute('aria-selected')) ?? (await id(t).getAttribute('aria-checked')) ?? '');
+  {
+    await id('tab-rezepte').click();
+    check((await id('recipe-detail').count()) === 0 && (await id('recipe-grid').count()) === 1, 'Rezeptbuch öffnet als Übersicht – kein Rezept vorausgewählt');
+    await id('import-recipe').click();
+    await id('import-text-mode').click();
+    await id('import-caption').fill('Bohnenbrownies\nFür 12 Stück\n\nZutaten:\n- 400 g Kidneybohnen\n- 2 Eier\n- 40 g Kakao\n- 80 g Ahornsirup\n- 60 g Schokoladenstückchen\n- 1 TL Backpulver\n\nZubereitung:\n1. Bohnen mit Eiern, Kakao und Ahornsirup fein pürieren.\n2. Schokostückchen unterheben und 25 Minuten backen.');
+    await id('import-draft').click();
+    await id('import-review').waitFor();
+    check(await sel('import-kind-cake'), 'Bohnenbrownies: automatisch als Kuchen erkannt');
+    const icats = await id('import-cats').innerText();
+    check(!icats.includes('Vegan') && !icats.includes('?') && icats.includes('Vegetarisch'), 'Import: kein Vegan wegen der Eier, keine Fragezeichen-Chips');
+    check((await id('import-cats-open').innerText()).includes('nach dem Speichern unter „Bearbeiten“ prüfen'), 'Import: offene Merkmale nur als Hinweis auf „Bearbeiten“');
+    await id('import-save').click();
+    await id('recipe-detail').waitFor();
+    const det = await id('recipe-detail').innerText();
+    check((await id('back').innerText()).includes('Zurück zu Rezepten'), 'Eigene Detailseite mit „Zurück zu Rezepten“');
+    check((await id('label-vegan').count()) === 0 && !/\bVegan\b/.test(await id('detail-cats').innerText()), 'Detail: kein Vegan-Label (Eier)');
+    check(!det.includes('?') && !det.includes('Verträglichkeit prüfen') && !/Glutenfrei\?|Proteinreich\?|Histaminarm\?/.test(det), 'Detail: keine Fragezeichen-Chips, kein „Verträglichkeit prüfen“');
+    check((await id('detail-cats').innerText()).includes('keine Zertifizierung'), 'Detail: Einstufung ausdrücklich keine Zertifizierung');
+    check((await id('nutrition-card-unit').innerText()) === 'Nährwerte pro Stück' && (await id('detail-portions').innerText()) === '1 Kuchen · 12 Stücke' && (await id('detail-servings-plus').count()) === 0, 'Detail: Nährwerte pro Stück, „1 Kuchen · 12 Stücke“ ohne Plus/Minus');
+    for (const t of ['recipe-edit', 'recipe-share', 'recipe-duplicate']) check(await id(t).isVisible(), `Aktion vorhanden: ${t.replace('recipe-', '')}`);
+    check(det.includes('Als Meal Prep planen') && det.includes('Zutaten') && det.includes('Zubereitung'), 'Detail: Meal Prep, Zutaten und Zubereitung');
+    const kcalPiece = (await id('nut-kcal').innerText()).split('\n').pop();
+    await shot('14b-brownies-detail');
+    // Bearbeiten: offene Merkmale ganz unten in „Ernährung & Verträglichkeit“
+    await id('recipe-edit').click();
+    await id('editor-diet').waitFor();
+    const yDiet = (await id('editor-diet').boundingBox()).y;
+    const yLast = Math.max((await id('step-1').boundingBox()).y, (await page.locator('text=Quellenlink (optional)').boundingBox()).y);
+    check(yDiet > yLast, 'Bearbeiten: „Ernährung & Verträglichkeit“ ganz unten');
+    check((await id('editor-cats-vegan').getAttribute('data-state')) === 'no' && (await id('cat-set-vegan-yes').count()) === 0, 'Bearbeiten: Vegan eindeutig ausgeschlossen (Eier), nicht bestätigbar');
+    check((await id('editor-cats-glutenFree').getAttribute('data-state')) === 'unclear' && (await id('editor-cats').innerText()).includes('Schokoladenstückchen'), 'Bearbeiten: Glutenfrei offen – Schokoladenstückchen prüfen');
+    await id('editor-diet').scrollIntoViewIfNeeded();
+    await shot('14c-brownies-bearbeiten');
+    // offenes Merkmal bestätigen → erscheint danach als bestätigt
+    await id('cat-set-glutenFree-yes').click();
+    check((await id('editor-cats-glutenFree').getAttribute('data-state')) === 'yes', 'Offenes Merkmal nach Prüfung bestätigt');
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    check((await id('label-glutenFree').count()) === 1 && (await id('label-vegan').count()) === 0, 'Detail: bestätigtes „Glutenfrei“ als Textlabel, weiterhin kein Vegan');
+    check((await id('label-glutenFree').getAttribute('aria-label')).includes('keine Zertifizierung'), 'Label mit zugänglichem Textnamen');
+    // Zutaten geändert → Bestätigung wird neu geprüft
+    await id('recipe-edit').click();
+    await id('editor-diet').waitFor();
+    await id('ing-amount-4').fill('80');
+    await page.waitForTimeout(150);
+    check((await id('editor-cats-glutenFree').getAttribute('data-state')) === 'unclear', 'Nach Zutatenänderung: Glutenfrei wieder offen (neu prüfen)');
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    check((await id('label-glutenFree').count()) === 0, 'Nach Zutatenänderung: kein Glutenfrei-Label ohne erneute Prüfung');
+    await id('back').click();
+    await id('recipe-grid').waitFor();
+    // Karte
+    await id('recipe-search').fill('Bohnen');
+    await page.waitForTimeout(200);
+    const card = page.locator('[data-testid^="recipe-r_"]', { hasText: 'Bohnenbrownies' }).first();
+    const cid = (await card.getAttribute('data-testid')).replace('recipe-', '');
+    const ctext = await card.innerText();
+    check((await id(`card-nutri-${cid}`).innerText()).includes('pro Stück') && ctext.includes('kcal') && ctext.includes('g Protein'), 'Karte: kcal und Protein pro Stück');
+    check(!ctext.includes('Vegan') && !ctext.includes('?') && !ctext.includes('Verträglichkeit prüfen'), 'Karte: kein Vegan, keine offenen Merkmale');
+    check((await card.getAttribute('aria-label')).includes('pro Stück'), 'Karte: zugänglicher Name mit Bezugsgröße');
+    await id(`fav-${cid}`).click();
+    check((await id(`fav-${cid}`).getAttribute('aria-pressed')) === 'true', 'Favoritenherz auf der Karte');
+    await shot('14a-brownies-karte');
+    // Suche, Filter, Scrollposition bleiben beim Zurückgehen erhalten
+    await id('recipe-search').fill('');
+    await id('filter-fav').click();
+    await id('filter-fav').click();
+    await page.waitForTimeout(200);
+    await id('recipe-list').evaluate((el) => el.scrollTo(0, 420));
+    await page.waitForTimeout(300);
+    const before = await id('recipe-list').evaluate((el) => el.scrollTop);
+    await id('filter-kind-cake').click();
+    await page.waitForTimeout(200);
+    await id('recipe-list').evaluate((el) => el.scrollTo(0, 0));
+    await id('recipe-search').fill('kuchen');
+    await page.waitForTimeout(200);
+    const nBefore = await page.locator('[data-testid^="recipe-r_"]').count();
+    await page.locator('[data-testid^="recipe-r_"]').first().click();
+    await id('recipe-detail').waitFor();
+    await id('back').click();
+    await id('recipe-grid').waitFor();
+    check((await id('recipe-search').inputValue()) === 'kuchen' && (await sel('filter-kind-cake')) && (await page.locator('[data-testid^="recipe-r_"]').count()) === nBefore, 'Zurück zu Rezepten: Suche und Filter erhalten');
+    await id('filter-kind-cake').click();
+    await id('recipe-search').fill('');
+    await page.waitForTimeout(250);
+    await page.mouse.move(195, 600);
+    await page.mouse.wheel(0, 900);
+    await page.waitForTimeout(500);
+    const y0 = await id('recipe-list').evaluate((el) => el.scrollTop);
+    const visible = page.locator('[data-testid^="recipe-r_"]').nth(3);
+    await visible.click();
+    await id('recipe-detail').waitFor();
+    await id('back').click();
+    await id('recipe-grid').waitFor();
+    await page.waitForTimeout(400);
+    const y1 = await id('recipe-list').evaluate((el) => el.scrollTop);
+    check(y0 > 0 && Math.abs(y1 - y0) < 30, `Zurück zu Rezepten: Scrollposition erhalten (${Math.round(y0)} → ${Math.round(y1)}) [${await id('recipe-list').evaluate((el) => el.scrollHeight + '/' + el.clientHeight + ' ' + getComputedStyle(el).overflowY)}]`);
+    check((await id('recipe-grid').getAttribute('data-cols')) === '1', 'Smartphone: Karten untereinander');
+  }
+
+  // ── iPad: Kartenraster neben der Hauptnavigation, eigene Detailseite ──
+  for (const [w, h, name, cols] of [[1180, 820, 'quer', '3'], [820, 1180, 'hoch', '2']]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(300);
+    await id('tab-woche').click();
+    await page.waitForTimeout(300);
+    if (name === 'quer') await shot('11-ipad-quer');
+    await id('tab-rezepte').click();
+    await id('recipe-grid').waitFor();
+    await id('recipe-search').fill('');
+    await page.waitForTimeout(300);
+    check((await id('recipe-detail').count()) === 0 && (await id('recipe-list').evaluate((el) => el.scrollTop)) === 0, `iPad ${name}: kein Rezept vorausgewählt, Übersicht beginnt oben`);
+    check((await id('recipe-grid').getAttribute('data-cols')) === cols, `iPad ${name}: ${cols} Karten pro Reihe`);
+    const nav = await id('tab-heute').boundingBox();
+    const grid = await id('recipe-grid').boundingBox();
+    check(nav && grid && grid.x > nav.x + nav.width - 5 && grid.width > w - 300 - 80, `iPad ${name}: Hauptnavigation links, Raster nutzt den übrigen Platz`);
+    await shot(`12-ipad-rezepte-${name}`);
+    await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Bohnenbrownies' }).first().click();
+    await id('recipe-detail').waitFor();
+    check((await id('recipe-grid').count()) === 0 && (await id('tab-rezepte').isVisible()), `iPad ${name}: eigene Detailseite im Inhaltsbereich, Navigation bleibt`);
+    check((await id('nutrition-card-unit').innerText()) === 'Nährwerte pro Stück' && (await id('label-vegan').count()) === 0, `iPad ${name}: Bohnenbrownies pro Stück, kein Vegan-Label`);
+    if (name === 'quer') await shot('12b-ipad-rezept-detail');
+    await id('back').click();
+    await id('recipe-grid').waitFor();
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
 
   check(errors.length === 0, `Keine Laufzeitfehler${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();

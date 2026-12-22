@@ -39,6 +39,8 @@ export interface RecipeDraft {
   photoUri?: string;
   /** Rezeptarten (vom Import vorgeschlagen bzw. bestätigt) */
   kinds?: import('./classify').RecipeKind[];
+  /** im Import geprüfte Merkmale */
+  catOverrides?: Partial<Record<import('./classify').CatId, boolean>>;
   /** Herkunft für die Importinfo */
   from?: 'instagram' | 'web' | 'pinterest' | 'text';
   site?: string;

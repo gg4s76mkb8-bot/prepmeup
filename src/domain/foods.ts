@@ -106,6 +106,8 @@ export interface Food {
   fructose?: 'high';
   /** tierischen Ursprungs (für vegan) */
   animal?: boolean;
+  /** zusammengesetztes Produkt (z. B. Schokolade): Zusammensetzung je nach Marke – Merkmale nur nach Prüfung */
+  composite?: boolean;
   /** muss gekühlt transportiert werden (Brotdose, Picknick) */
   perishable?: boolean;
   /** Hinweis zur Lebensmittelsicherheit bei Kleinkindern */
@@ -248,7 +250,10 @@ export const FOODS: Food[] = [
   f('hefeflocken', 'Hefeflocken', NS, 'other', [50, 370, 5, 30, 20], '#F0D56B', { density: 0.25, aliases: ['nutritional yeast'], gluten: 'check', histamine: 'check', histamineNote: 'Hefeprodukt – individuell prüfen' }),
   f('proteinpulver', 'Proteinpulver (Erbse)', NS, 'protein', [78, 380, 6, 3, 2], '#E7DCC8', { density: 0.4, aliases: ['proteinpulver', 'eiweißpulver', 'protein powder', 'erbsenprotein'], gluten: 'check', histamine: 'check', histamineNote: 'nur nach individueller Verträglichkeit und Zutatenprüfung', state: 'verzehrfertig' }),
   f('reisprotein', 'Reisprotein', NS, 'protein', [80, 390, 4, 6, 3], '#EDE6D6', { density: 0.4, aliases: ['reisproteinpulver', 'rice protein'], gluten: 'check', histamine: 'check', histamineNote: 'nur nach individueller Verträglichkeit und Zutatenprüfung', state: 'verzehrfertig' }),
-  f('kakao', 'Kakaopulver (ungesüßt)', NS, 'other', [20, 350, 21, 11, 33], '#5C3A2A', { density: 0.4, aliases: ['kakao', 'backkakao', 'schokolade', 'zartbitterschokolade'], histamine: 'check', histamineNote: CANDIDATE, micro: ['magnesium', 'iron'] }),
+  f('kakao', 'Kakaopulver (ungesüßt)', NS, 'other', [20, 350, 21, 11, 33], '#5C3A2A', { density: 0.4, aliases: ['kakao', 'backkakao', 'kakaopulver'], histamine: 'check', histamineNote: CANDIDATE, micro: ['magnesium', 'iron'] }),
+  // Zusammengesetzte Produkte: Zusammensetzung je nach Marke (Milchpulver, Butterreinfett, Spuren) – nicht eindeutig vegan/laktosefrei/glutenfrei
+  f('schokolade', 'Zartbitterschokolade / Schokostückchen', NS, 'other', [6.5, 560, 36, 46, 9], '#4A2C21', { aliases: ['schokolade', 'zartbitterschokolade', 'bitterschokolade', 'zartbitter', 'schokoladenstückchen', 'schokostückchen', 'schokodrops', 'schokotropfen', 'schokoraspel', 'chocolate chips', 'chocolate', 'kuvertüre', 'zartbitterkuvertüre', 'dunkle schokolade'], composite: true, addedSugar: true, gluten: 'check', histamine: 'check', histamineNote: CANDIDATE, micro: ['iron', 'magnesium'], pack: { amount: 100, unit: 'g' } }),
+  f('vollmilchschokolade', 'Vollmilchschokolade', NS, 'other', [7.5, 535, 30, 57, 3], '#7B4A2E', { aliases: ['vollmilchschokolade', 'milchschokolade', 'vollmilchkuvertüre', 'weiße schokolade', 'vollmilch schokodrops'], dairy: 'animal', lactose: 'high', composite: true, addedSugar: true, gluten: 'check', histamine: 'check', histamineNote: CANDIDATE, pack: { amount: 100, unit: 'g' } }),
   f('backpulver', 'Backpulver', NS, 'spice', [0, 100, 0, 25, 0], '#F4F4F0', { aliases: ['weinsteinbackpulver', 'natron'], gluten: 'check' }),
   f('vanillezucker', 'Vanillezucker', NS, 'other', [0, 400, 0, 100, 0], '#F7F1E1', { aliases: ['vanillinzucker', 'bourbon vanillezucker', 'bourbon-vanillezucker'], addedSugar: true }),
   f('vanilleextrakt', 'Vanilleextrakt', NS, 'spice', [0, 290, 0, 13, 0], '#6B4A2B', { density: 0.88, aliases: ['vanilleextrakt', 'vanille extrakt', 'vanillepaste', 'vanilleschote', 'vanille'], histamine: 'check', histamineNote: 'Extrakt enthält meist Alkohol – individuell prüfen' }),

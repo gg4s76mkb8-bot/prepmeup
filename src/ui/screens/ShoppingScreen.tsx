@@ -264,7 +264,7 @@ export function ShoppingScreen() {
                   <Text style={F.body}>{h.text}</Text>
                   <Row gap={6}>
                     {h.recipes.map((r) => (
-                      <Chip key={r.id} label={`${r.title} (${r.uses})`} icon="restaurant-outline" onPress={() => { ui.setTab('rezepte'); ui.selectRecipe(r.id); if (!tablet) ui.push({ name: 'recipe', id: r.id }); }} />
+                      <Chip key={r.id} label={`${r.title} (${r.uses})`} icon="restaurant-outline" onPress={() => ui.openRecipe(r.id, { force: true })} />
                     ))}
                   </Row>
                 </View>

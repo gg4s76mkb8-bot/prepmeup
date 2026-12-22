@@ -47,6 +47,21 @@ Die Markenfarben sind zentral in `src/ui/theme.ts` (`BRAND`, `T`, `C`) hinterleg
 - **Typografie:** Plus Jakarta Sans (`@expo-google-fonts/plus-jakarta-sans`).
 - **Vorschaubilder:** Rezeptkarten zeigen kleine Bilder (`src/ui/FoodThumb.tsx`). Ist ein eigenes Foto vorhanden, wird es angezeigt. Sonst entsteht automatisch eine Teller-Illustration aus den Farben der Zutaten.
 
+### Rezeptbuch und Kennzeichnungen
+
+- **Übersicht als Kartenraster:** Smartphone 1 Spalte, iPad 2–3 Spalten neben der Hauptnavigation; beim Öffnen ist kein Rezept vorausgewählt. Jede Karte zeigt Foto, Name, Kalorien und Protein mit Bezugsgröße („pro Portion“ bzw. bei Kuchen „pro Stück“), das Favoritenherz und bestätigte Kennzeichnungen „Glutenfrei“ / „Vegan“.
+- **Eigene Detailseite** im Inhaltsbereich mit „Zurück zu Rezepten“ – Suche, Filter und Scrollposition bleiben erhalten.
+- **Kennzeichnungen:** schlichte Textlabels mit zugänglichem Namen. Die geschützten Siegel (durchgestrichene Ähre, V-Label) liegen nicht als lizenzierte Originaldateien vor und werden deshalb nicht verwendet; eine Einstufung anhand der Zutaten ist keine Zertifizierung.
+- **Nur Bestätigtes sichtbar:** Übersicht, Detailseite und Import zeigen ausschließlich zutreffende Merkmale. Offene Merkmale (z. B. Schokoladenstückchen ⇒ glutenfrei/vegan offen) werden beim Bearbeiten im Abschnitt „Ernährung & Verträglichkeit“ (ganz unten) geprüft. Eindeutige Einstufungen lassen sich nicht überstimmen (Eier ⇒ nicht vegan); nach Änderungen an den Zutaten werden Bestätigungen erneut geprüft.
+- **„Passt zu meinem Profil“** nutzt dieselbe Einstufung (`src/domain/fit.ts`): Ein offenes Merkmal zählt bei einer entsprechenden Unverträglichkeit nicht als Übereinstimmung.
+
+| Smartphone: Karte | Detailseite | Bearbeiten |
+| --- | --- | --- |
+| ![Karte](docs/screenshots/14a-brownies-karte.png) | ![Detail](docs/screenshots/14b-brownies-detail.png) | ![Bearbeiten](docs/screenshots/14c-brownies-bearbeiten.png) |
+
+![iPad Rezeptbuch](docs/screenshots/12-ipad-rezepte-quer.png)
+
+
 ### Kuchen: 1 Kuchen = 12 Stücke
 
 Ist die Rezeptart „Kuchen“ automatisch erkannt oder manuell gewählt, gilt fest 1 Kuchen = 12 Stücke (`src/domain/cake.ts`). Rezeptansicht, Import und Bearbeiten zeigen „1 Kuchen · 12 Stücke“ ohne Plus/Minus. Die Zutatenmengen gelten für den ganzen Kuchen und bleiben beim Umstellen erhalten. Alle Nährwerte pro Stück sind die Gesamtwerte ÷ 12 (gerundet erst in der Anzeige, beschriftet „pro Stück“), z. B. 2.400 kcal / 60 g Protein → 200 kcal / 5 g pro Stück. Bereits gespeicherte Kuchen (auch mit anderer Portionszahl, lokal, in der Familie oder per Synchronisierung) werden automatisch auf 12 Stücke umgestellt; manuelle Nährwerte werden dabei so umgerechnet, dass die Gesamtwerte gleich bleiben. Wird „Kuchen“ abgewählt, sind die üblichen Portionsregler wieder da.

@@ -114,6 +114,8 @@ const T: Record<string, Row> = {
   leinsamen: [5.7, 392, 0.6, 22.8, 255, 4.3, 1.5],
   hefeflocken: [5, 60, 0, 0, 30, 8, 0],
   kakao: [13.9, 499, 0, 0, 128, 6.8, 1.8],
+  schokolade: [6.3, 176, 0, 0, 62, 2.6, 36],
+  vollmilchschokolade: [2.3, 63, 0, 0, 189, 2.3, 52],
   backpulver: [0, 0, 0, 0, 0, 0, 0],
   vanillezucker: [0, 0, 0, 0, 0, 0, 99],
   vanilleextrakt: [0.1, 12, 0, 0, 11, 0.1, 13],
