@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { applyAlternatives, profileVerdict } from '../../domain/alternatives';
 import { KINDS, KIND_LABEL, RecipeKind, classifyRecipe, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { uid } from '../../domain/dates';
@@ -16,7 +16,7 @@ import { useStore } from '../../store/store';
 import { Button, Chip, Field, Notice, Row, Sheet, Stepper, Tag } from '../components';
 import { FoodThumb } from '../FoodThumb';
 import { useFamilyCtx, useRules } from '../people';
-import { AlternativesPanel, CategoryPanel, NutritionFocus, Picks, StatusBlock } from '../recipeParts';
+import { CategoryPanel, NutritionFocus, Picks, ProfileCard } from '../recipeParts';
 import { C, F, FONT, R, S } from '../theme';
 import { SheetState, useUi } from '../uiStore';
 
@@ -73,6 +73,23 @@ function Steps({ phase }: { phase: Phase }) {
         </Row>
       ))}
     </Row>
+  );
+}
+
+/** Auswahl-Pille wie in der Vorlage: gewählt = Navy mit Häkchen, sonst weiß. */
+function PillChoice({ label, on, onPress, testID }: { label: string; on: boolean; onPress: () => void; testID?: string }) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="checkbox"
+      aria-checked={on}
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 46, paddingHorizontal: 18, borderRadius: R.pill, backgroundColor: on ? C.navy : C.white, opacity: pressed ? 0.8 : 1 })}
+    >
+      {on && <Ionicons name="checkmark" size={17} color={C.white} />}
+      <Text style={{ fontFamily: FONT[500], fontSize: 16, color: on ? C.white : C.navy }}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -225,11 +242,11 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
       testID="import-sheet"
       footer={
         phase === 'review' ? (
-          <Button testID="import-save" icon="checkmark-circle-outline" label="Rezept speichern" kind="accent" disabled={!canSave} onPress={save} />
+          <Button testID="import-save" big label="Rezept speichern" kind="accent" disabled={!canSave} onPress={save} />
         ) : undefined
       }
     >
-      <Steps phase={phase} />
+      {phase !== 'review' && <Steps phase={phase} />}
 
       {phase !== 'review' && (
         <View style={{ gap: S.md }}>
@@ -294,47 +311,73 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
 
       {phase === 'review' && draft && base && adapted && verdict && (
         <View style={{ gap: S.lg }} testID="import-review">
-          {/* Foto + alternative Bildauswahl */}
+          {/* Foto (mit Quelle) + alternative Bildauswahl */}
           <View style={{ gap: S.sm }}>
-            {photo ? (
-              <Image testID="import-photo" source={{ uri: photo }} accessibilityLabel={`Foto: ${title}`} style={{ width: '100%', aspectRatio: 16 / 10, borderRadius: R.lg, backgroundColor: C.sandDeep }} />
-            ) : (
-              <View style={{ alignItems: 'center', backgroundColor: C.sandDeep, borderRadius: R.lg, paddingVertical: S.md }}>
-                <FoodThumb recipe={base} size={140} radius={70} />
-              </View>
+            <View>
+              {photo ? (
+                <Image testID="import-photo" source={{ uri: photo }} accessibilityLabel={`Foto: ${title}`} style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 20, backgroundColor: C.sandDeep }} />
+              ) : (
+                <View style={{ alignItems: 'center', backgroundColor: C.sandDeep, borderRadius: 20, paddingVertical: S.md }}>
+                  <FoodThumb recipe={base} size={140} radius={70} />
+                </View>
+              )}
+              {draft.site && (
+                <View testID="import-source-badge" style={{ position: 'absolute', left: 12, bottom: 12, backgroundColor: 'rgba(19,38,58,0.55)', borderRadius: R.pill, paddingHorizontal: 12, paddingVertical: 5 }}>
+                  <Text style={{ fontFamily: FONT[600], fontSize: 14, color: C.white }}>{draft.site}</Text>
+                </View>
+              )}
+            </View>
+            {(draft.photoCandidates.length > 1 || !photo) && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                {draft.photoCandidates.length > 1 &&
+                  draft.photoCandidates.map((u, i) => (
+                    <Pressable key={u} testID={`import-photo-${i}`} accessibilityRole="radio" aria-checked={u === photo} accessibilityLabel={`Bild ${i + 1}`} onPress={() => setPhoto(u)}>
+                      <Image source={{ uri: u }} style={{ width: 56, height: 56, borderRadius: 12, borderWidth: 3, borderColor: u === photo ? C.navy : 'transparent' }} />
+                    </Pressable>
+                  ))}
+                <Pressable testID="import-own-photo" accessibilityRole="button" accessibilityLabel="Eigenes Foto wählen" onPress={pickPhoto} style={{ width: 56, height: 56, borderRadius: 12, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name="camera-outline" size={22} color={C.navy} />
+                </Pressable>
+              </ScrollView>
             )}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              {draft.photoCandidates.length > 1 &&
-                draft.photoCandidates.map((u, i) => (
-                  <Pressable key={u} testID={`import-photo-${i}`} accessibilityRole="radio" aria-checked={u === photo} accessibilityLabel={`Bild ${i + 1}`} onPress={() => setPhoto(u)}>
-                    <Image source={{ uri: u }} style={{ width: 64, height: 64, borderRadius: 12, borderWidth: 3, borderColor: u === photo ? C.pink : 'transparent' }} />
-                  </Pressable>
-                ))}
-              <Pressable testID="import-own-photo" accessibilityRole="button" accessibilityLabel="Eigenes Foto wählen" onPress={pickPhoto} style={{ width: 64, height: 64, borderRadius: 12, backgroundColor: C.sand, alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name="camera-outline" size={22} color={C.navy} />
-              </Pressable>
-            </ScrollView>
           </View>
 
-          <Field testID="import-title" label="Rezeptname" value={title} onChangeText={setTitle} />
-          <Row gap={6} testID="import-meta">
-            {draft.minutes ? <Tag label={`${draft.minutes} Min.`} tone="sand" /> : null}
-            {draft.site && <Tag label={draft.site} tone="sand" />}
-            {draft.missing.length > 0 && <Tag label={`Fehlt: ${draft.missing.join(', ')}`} tone="warn" />}
-          </Row>
-          <View style={{ gap: 6 }}>
-            <Stepper
-              testID="import-servings"
-              label="Portionen"
-              value={servings}
-              onChange={(v) => {
-                setServings(v);
-                setServingsSet(true);
-              }}
-              step={1}
-              min={1}
-              format={(v) => `${v} Portionen`}
+          <View style={{ gap: S.md }}>
+            <TextInput
+              testID="import-title"
+              accessibilityLabel="Rezeptname"
+              value={title}
+              onChangeText={setTitle}
+              placeholder="Rezeptname"
+              placeholderTextColor={C.placeholder}
+              style={{ fontFamily: FONT[700], fontSize: 30, lineHeight: 36, color: C.navy, padding: 0, letterSpacing: -0.4 }}
             />
+            <CategoryPanel cats={cats} onOverride={(id, v) => setOverrides({ ...(overrides ?? {}), [id]: v })} testID="import-cats" />
+            <Row gap={18} testID="import-meta" style={{ alignItems: 'center' }}>
+              {draft.minutes ? (
+                <Row gap={6} style={{ alignItems: 'center' }}>
+                  <Ionicons name="time-outline" size={19} color={C.navy} />
+                  <Text style={[F.body, F.num]}>{draft.minutes} Min.</Text>
+                </Row>
+              ) : null}
+              <Row gap={4} style={{ alignItems: 'center' }}>
+                <Ionicons name="people-outline" size={19} color={C.navy} />
+                <Stepper
+                  testID="import-servings"
+                  label="Portionen"
+                  value={servings}
+                  onChange={(v) => {
+                    setServings(v);
+                    setServingsSet(true);
+                  }}
+                  step={1}
+                  min={1}
+                  format={(v) => `${v} ${v === 1 ? 'Portion' : 'Portionen'}`}
+                />
+              </Row>
+              {draft.site && !photo && <Text style={[F.small, { color: C.muted }]}>{draft.site}</Text>}
+            </Row>
+            {draft.missing.length > 0 && <Text style={[F.tiny, { color: C.ink }]}>Nicht in der Quelle: {draft.missing.join(', ')} – bitte prüfen.</Text>}
             {!servingsSet && (
               <Row gap={8}>
                 <Text style={[F.tiny, { color: C.ink, flex: 1 }]}>Portionszahl steht nicht in der Quelle – bitte festlegen.</Text>
@@ -343,17 +386,28 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
             )}
           </View>
 
-          <CategoryPanel cats={cats} onOverride={(id, v) => setOverrides({ ...(overrides ?? {}), [id]: v })} testID="import-cats" />
-          <StatusBlock verdict={verdict} testID="import-status" />
-          <AlternativesPanel suggestions={verdict.suggestions} picks={picks} onPick={(id, o) => setPicks((p) => { const n = { ...p }; if (o) n[id] = o; else delete n[id]; return n; })} testID="import-alts" />
+          <NutritionFocus recipe={{ ...adapted, servings }} need={{ protein: need.protein, kcal: need.kcal }} testID="import-nutrition" />
+
+          <ProfileCard
+            verdict={verdict}
+            testID="import-status"
+            altTestID="import-alts"
+            picks={picks}
+            onPick={(id, o) =>
+              setPicks((p) => {
+                const n = { ...p };
+                if (o) n[id] = o;
+                else delete n[id];
+                return n;
+              })
+            }
+          />
           {pickList.length > 0 && (
             <Pressable testID="import-as-variant" accessibilityRole="checkbox" aria-checked={asVariant} onPress={() => setAsVariant(!asVariant)} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
               <Ionicons name={asVariant ? 'checkbox' : 'square-outline'} size={22} color={C.navy} />
               <Text style={[F.small, { flex: 1, color: C.navy }]}>Original speichern und angepasste Version als meine Variante</Text>
             </Pressable>
           )}
-
-          <NutritionFocus recipe={{ ...adapted, servings }} need={{ protein: need.protein, kcal: need.kcal }} testID="import-nutrition" />
 
           <View style={{ gap: 6 }} testID="import-ingredients">
             <Text style={F.h3}>Zutaten</Text>
@@ -390,18 +444,18 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
             <Text style={[F.small, { color: C.navy, textDecorationLine: 'underline' }]}>Zutaten oder Schritte korrigieren</Text>
           </Pressable>
 
-          <View style={{ gap: S.sm }} testID="import-kinds">
-            <Text style={F.h3}>Rezeptart</Text>
-            <Row gap={6}>
+          <View style={{ gap: S.md }} testID="import-kinds">
+            <Text style={[F.h2, { fontFamily: FONT[600] }]}>Rezeptart auswählen</Text>
+            <Row gap={8}>
               {KINDS.map((k) => (
-                <Chip key={k} testID={`import-kind-${k}`} label={KIND_LABEL[k]} selected={kinds.includes(k)} onPress={() => setKinds(kinds.includes(k) ? kinds.filter((x) => x !== k) : [...kinds, k])} />
+                <PillChoice key={k} testID={`import-kind-${k}`} label={KIND_LABEL[k]} on={kinds.includes(k)} onPress={() => setKinds(kinds.includes(k) ? kinds.filter((x) => x !== k) : [...kinds, k])} />
               ))}
             </Row>
           </View>
           {famOk && (
             <Row>
-              <Chip testID="import-to-me" label="Meine Rezepte" icon="person-outline" selected={!toFamily} onPress={() => setToFamily(false)} />
-              <Chip testID="import-to-family" label="Familie" icon="people-outline" selected={toFamily} onPress={() => setToFamily(true)} />
+              <PillChoice testID="import-to-me" label="Meine Rezepte" on={!toFamily} onPress={() => setToFamily(false)} />
+              <PillChoice testID="import-to-family" label="Familie" on={toFamily} onPress={() => setToFamily(true)} />
             </Row>
           )}
           <Pressable testID="import-restart" accessibilityRole="button" onPress={() => { setPhase('link'); setDraft(undefined); }}>

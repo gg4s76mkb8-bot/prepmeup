@@ -16,6 +16,8 @@ export interface WheelItem<T> {
 }
 
 const ITEM_H = 40;
+/** große Rädchen in Karten (Onboarding, Profil): mehr Luft, größere Zahlen */
+export const ITEM_H_LG = 54;
 const VISIBLE = 5;
 const web = Platform.OS === 'web';
 
@@ -31,7 +33,8 @@ export function Wheel<T extends string | number>({
   testID,
   label,
   align = 'center',
-  fontSize = 20,
+  fontSize,
+  size = 'md',
 }: {
   items: WheelItem<T>[];
   value: T;
@@ -43,20 +46,25 @@ export function Wheel<T extends string | number>({
   /** Name für Screenreader, z. B. „Größe in Zentimetern“ */
   label: string;
   align?: 'center' | 'right' | 'left';
+  /** `lg`: große Darstellung wie in der Designvorlage (gewählter Wert groß) */
+  size?: 'md' | 'lg';
 }) {
+  const lg = size === 'lg';
+  const H = lg ? ITEM_H_LG : ITEM_H;
+  const fs = fontSize ?? (lg ? 30 : 20);
   const index = Math.max(0, items.findIndex((i) => i.value === value));
   const ref = useRef<{ scrollTo: (o: { y: number; animated?: boolean }) => void } | null>(null);
-  const y = useRef(new Animated.Value(index * ITEM_H)).current;
+  const y = useRef(new Animated.Value(index * H)).current;
   const current = useRef(index);
   const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dragging = useRef(false);
-  const pad = (ITEM_H * (VISIBLE - 1)) / 2;
+  const pad = (H * (VISIBLE - 1)) / 2;
 
   // externer Wert (z. B. Tag wird bei Monatswechsel gekürzt) → Rad nachführen
   useEffect(() => {
     if (current.current !== index || !dragging.current) {
       current.current = index;
-      const t = setTimeout(() => ref.current?.scrollTo({ y: index * ITEM_H, animated: false }), 0);
+      const t = setTimeout(() => ref.current?.scrollTo({ y: index * H, animated: false }), 0);
       return () => clearTimeout(t);
     }
     return undefined;
@@ -69,18 +77,18 @@ export function Wheel<T extends string | number>({
       tick();
       onChange(items[k].value);
     }
-    if (snap) ref.current?.scrollTo({ y: k * ITEM_H, animated: true });
+    if (snap) ref.current?.scrollTo({ y: k * H, animated: true });
   };
 
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const pos = e.nativeEvent.contentOffset.y;
-    select(Math.round(pos / ITEM_H), false);
+    select(Math.round(pos / H), false);
     if (web) {
       // Browser: nach dem Scrollen auf den nächsten Wert einrasten
       if (settle.current) clearTimeout(settle.current);
       settle.current = setTimeout(() => {
         dragging.current = false;
-        if (Math.abs(pos - Math.round(pos / ITEM_H) * ITEM_H) > 0.5) ref.current?.scrollTo({ y: Math.round(pos / ITEM_H) * ITEM_H, animated: true });
+        if (Math.abs(pos - Math.round(pos / H) * H) > 0.5) ref.current?.scrollTo({ y: Math.round(pos / H) * H, animated: true });
       }, 140);
     }
   };
@@ -107,31 +115,31 @@ export function Wheel<T extends string | number>({
             },
           } as object)
         : {})}
-      style={{ width, height: ITEM_H * VISIBLE }}
+      style={{ width, height: H * VISIBLE }}
       // aktueller Wert für Tests und Screenreader im Browser
       {...{ dataSet: { value: String(value) } }}
     >
       <Animated.ScrollView
         ref={ref as never}
         showsVerticalScrollIndicator={false}
-        snapToInterval={ITEM_H}
+        snapToInterval={H}
         decelerationRate="fast"
         scrollEventThrottle={16}
         nestedScrollEnabled
-        contentOffset={{ x: 0, y: index * ITEM_H }}
+        contentOffset={{ x: 0, y: index * H }}
         contentContainerStyle={{ paddingVertical: pad }}
         onScrollBeginDrag={() => (dragging.current = true)}
         onMomentumScrollEnd={(e: NativeSyntheticEvent<NativeScrollEvent>) => {
           dragging.current = false;
-          select(Math.round(e.nativeEvent.contentOffset.y / ITEM_H), false);
+          select(Math.round(e.nativeEvent.contentOffset.y / H), false);
         }}
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y } } }], { useNativeDriver: !web, listener: onScroll })}
         {...{ dataSet: { wheel: '1' } }}
       >
         {items.map((it, i) => {
-          const range = [(i - 2) * ITEM_H, (i - 1) * ITEM_H, i * ITEM_H, (i + 1) * ITEM_H, (i + 2) * ITEM_H];
-          const opacity = y.interpolate({ inputRange: range, outputRange: [0.18, 0.45, 1, 0.45, 0.18], extrapolate: 'clamp' });
-          const scale = y.interpolate({ inputRange: range, outputRange: [0.86, 0.93, 1.08, 0.93, 0.86], extrapolate: 'clamp' });
+          const range = [(i - 2) * H, (i - 1) * H, i * H, (i + 1) * H, (i + 2) * H];
+          const opacity = y.interpolate({ inputRange: range, outputRange: lg ? [0.22, 0.5, 1, 0.5, 0.22] : [0.18, 0.45, 1, 0.45, 0.18], extrapolate: 'clamp' });
+          const scale = y.interpolate({ inputRange: range, outputRange: lg ? [0.68, 0.78, 1.15, 0.78, 0.68] : [0.86, 0.93, 1.08, 0.93, 0.86], extrapolate: 'clamp' });
           return (
             <Pressable
               key={String(it.value)}
@@ -139,9 +147,9 @@ export function Wheel<T extends string | number>({
               importantForAccessibility="no"
               accessibilityElementsHidden
               onPress={() => select(i, true)}
-              style={{ height: ITEM_H, justifyContent: 'center', paddingHorizontal: 8 }}
+              style={{ height: H, justifyContent: 'center', paddingHorizontal: 8 }}
             >
-              <Animated.Text numberOfLines={1} style={[{ fontFamily: FONT[700], fontSize, color: C.navy, textAlign: align, opacity, transform: [{ scale }] }, F.num]}>
+              <Animated.Text numberOfLines={1} style={[{ fontFamily: FONT[lg ? 600 : 700], fontSize: fs, color: C.navy, textAlign: align, opacity, transform: [{ scale }] }, F.num]}>
                 {it.label}
               </Animated.Text>
             </Pressable>
@@ -152,15 +160,34 @@ export function Wheel<T extends string | number>({
   );
 }
 
-/** Rahmen mit Titel, Rädchen nebeneinander und Einheit neben dem gewählten Wert. */
-export function WheelGroup({ title, children, unit, aside, testID, stretch }: { title: string; children: React.ReactNode; unit?: string; aside?: React.ReactNode; testID?: string; stretch?: boolean }) {
+/**
+ * Rahmen mit Titel, Rädchen nebeneinander und Einheit neben dem gewählten Wert.
+ * `card`: weiße Karte mit zentrierter Frage („Wie groß bist du?“), Leinen-Band hinter dem Wert,
+ * große Zahlen – wie in der Designvorlage.
+ */
+export function WheelGroup({ title, children, unit, aside, testID, stretch, card }: { title: string; children: React.ReactNode; unit?: string; aside?: React.ReactNode; testID?: string; stretch?: boolean; card?: boolean }) {
+  if (card) {
+    return (
+      <View testID={testID} style={{ backgroundColor: C.white, borderRadius: 24, paddingVertical: S.lg, paddingHorizontal: S.md, gap: S.sm, alignSelf: 'stretch' }}>
+        <Text style={[F.h3, { fontSize: 18, textAlign: 'center' }]} accessibilityRole="header">
+          {title}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+          <View pointerEvents="none" style={{ position: 'absolute', left: S.sm, right: S.sm, top: (ITEM_H_LG * (VISIBLE - 1)) / 2, height: ITEM_H_LG, borderRadius: 12, backgroundColor: C.sand }} />
+          {children}
+          {unit && <Text style={{ fontFamily: FONT[600], fontSize: 24, color: C.navy, marginLeft: 2 }}>{unit}</Text>}
+        </View>
+        {aside ? <View style={{ alignItems: 'center' }}>{aside}</View> : null}
+      </View>
+    );
+  }
   return (
     <View style={{ gap: 6 }} testID={testID}>
       <Text style={[F.small, { fontFamily: FONT[600], color: C.navy }]}>{title}</Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: S.md, flexWrap: 'wrap' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.white, borderRadius: R.lg, borderWidth: 1.5, borderColor: C.line, paddingHorizontal: 6, ...(stretch ? { flex: 1, minWidth: 240 } : null) }}>
           {/* durchgehendes Band hinter dem gewählten Wert */}
-          <View pointerEvents="none" style={{ position: 'absolute', left: 6, right: 6, top: (ITEM_H * (VISIBLE - 1)) / 2, height: ITEM_H, borderRadius: R.sm, backgroundColor: C.pinkSoft }} />
+          <View pointerEvents="none" style={{ position: 'absolute', left: 6, right: 6, top: (ITEM_H * (VISIBLE - 1)) / 2, height: ITEM_H, borderRadius: R.sm, backgroundColor: C.sand }} />
           {children}
           {unit && <Text style={{ fontFamily: FONT[700], fontSize: 16, color: C.navy, marginLeft: 2, marginRight: 8 }}>{unit}</Text>}
         </View>
@@ -173,12 +200,12 @@ export function WheelGroup({ title, children, unit, aside, testID, stretch }: { 
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 
 /** Körpergröße in cm (1-cm-Schritte). */
-export function HeightWheel({ value, onChange, child, testID = 'height' }: { value: number; onChange: (v: number) => void; child?: boolean; testID?: string }) {
+export function HeightWheel({ value, onChange, child, testID = 'height', title = 'Größe' }: { value: number; onChange: (v: number) => void; child?: boolean; testID?: string; title?: string }) {
   const items = useMemo(() => range(child ? 45 : 100, child ? 200 : 230).map((v) => ({ value: v, label: String(v) })), [child]);
   const v = Math.min(items[items.length - 1].value, Math.max(items[0].value, Math.round(value)));
   return (
-    <WheelGroup title="Größe" unit="cm" testID={`${testID}-group`}>
-      <Wheel testID={testID} label="Größe in Zentimetern" items={items} value={v} onChange={onChange} width={76} />
+    <WheelGroup card title={title} unit="cm" testID={`${testID}-group`}>
+      <Wheel size="lg" testID={testID} label="Größe in Zentimetern" items={items} value={v} onChange={onChange} width={104} />
     </WheelGroup>
   );
 }
@@ -208,10 +235,10 @@ export function WeightWheel({
   const dec = Math.round((clamped - kg) * 10) % 10;
   const set = (k: number, d: number) => onChange(Math.round((k + d / 10) * 10) / 10);
   return (
-    <WheelGroup title={title} unit="kg" testID={`${testID}-group`} aside={aside}>
-      <Wheel testID={`${testID}-kg`} label={`${title}, ganze Kilogramm`} items={kgItems} value={kg} onChange={(k) => set(k, dec)} width={72} align="right" />
-      <Text style={{ fontFamily: FONT[800], fontSize: 20, color: C.navy }}>,</Text>
-      <Wheel testID={`${testID}-dec`} label={`${title}, Nachkommastelle`} items={decItems} value={dec} onChange={(d) => set(kg, d)} width={44} align="left" />
+    <WheelGroup card title={title} unit="kg" testID={`${testID}-group`} aside={aside}>
+      <Wheel size="lg" testID={`${testID}-kg`} label={`${title}, ganze Kilogramm`} items={kgItems} value={kg} onChange={(k) => set(k, dec)} width={96} />
+      <Text style={{ fontFamily: FONT[700], fontSize: 30, color: C.navy, marginHorizontal: 4 }}>,</Text>
+      <Wheel size="lg" testID={`${testID}-dec`} label={`${title}, Nachkommastelle`} items={decItems} value={dec} onChange={(d) => set(kg, d)} width={64} />
     </WheelGroup>
   );
 }
@@ -251,10 +278,10 @@ export function DateWheel({
     onChange(`${yy}-${String(mm).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
   };
   return (
-    <WheelGroup title={title} testID={`${testID}-group`} aside={aside}>
-      <Wheel testID={`${testID}-day`} label="Tag" items={days} value={Math.min(d, days.length)} onChange={(v) => emit(y, m, v)} width={52} />
-      <Wheel testID={`${testID}-month`} label="Monat" items={months} value={m} onChange={(v) => emit(y, v, d)} width={78} />
-      <Wheel testID={`${testID}-year`} label="Jahr" items={years} value={y} onChange={(v) => emit(v, m, d)} width={80} />
+    <WheelGroup card title={title} testID={`${testID}-group`} aside={aside}>
+      <Wheel size="lg" fontSize={26} testID={`${testID}-day`} label="Tag" items={days} value={Math.min(d, days.length)} onChange={(v) => emit(y, m, v)} width={66} />
+      <Wheel size="lg" fontSize={26} testID={`${testID}-month`} label="Monat" items={months} value={m} onChange={(v) => emit(y, v, d)} width={112} />
+      <Wheel size="lg" fontSize={26} testID={`${testID}-year`} label="Jahr" items={years} value={y} onChange={(v) => emit(v, m, d)} width={104} />
     </WheelGroup>
   );
 }

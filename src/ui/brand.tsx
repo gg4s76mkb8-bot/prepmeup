@@ -5,7 +5,7 @@
  */
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "./components";
 import { Logo } from "./Logo";
@@ -13,15 +13,14 @@ import { BRAND, C, F, FONT, R, S, THEMES, themeId } from "./theme";
 import type { ThemeMode } from "../domain/types";
 import { chooseStartTheme } from "../sync/session";
 
-const LINEN = "#ECE1DB";
 const SHORT: Record<ThemeMode, string> = {
   candy: "Candy Pink",
   harbor: "Harbor Blue",
 };
 
 /**
- * Dezente Farbauswahl oben rechts auf Willkommens-, Login- und Bestätigungsbildschirm:
- * zwei runde Farbfelder (Candy Pink · Ocean Blue), die aktive Auswahl trägt einen kleinen Haken.
+ * Farbauswahl „Dein Look“ oben rechts auf Willkommens-, Login- und Bestätigungsbildschirm:
+ * zwei runde Farbfelder (Candy Pink · Ocean Blue), das aktive mit Navy-Ring und Haken.
  * Die Wahl gilt sofort, wird auf dem Gerät gespeichert und nach Login/Registrierung ins Profil übernommen.
  */
 export function ThemeSwitch({
@@ -35,67 +34,60 @@ export function ThemeSwitch({
   const insets = useSafeAreaInsets();
   return (
     <View
-      testID={testID}
-      accessibilityRole="radiogroup"
-      accessibilityLabel="Farbschema wählen"
       style={[
-        {
-          flexDirection: "row",
-          gap: 10,
-          padding: 6,
-          borderRadius: R.pill,
-          backgroundColor: "rgba(255,255,255,0.08)",
-        },
-        floating && {
-          position: "absolute",
-          top: insets.top + S.md,
-          right: S.lg,
-          zIndex: 10,
-        },
+        { flexDirection: "row", alignItems: "center", gap: 12 },
+        floating && { position: "absolute", top: insets.top + S.md, right: S.lg, zIndex: 10 },
       ]}
     >
-      {(Object.keys(THEMES) as ThemeMode[]).map((id) => {
-        const on = active === id;
-        return (
-          <Pressable
-            key={id}
-            testID={`${testID}-${id}`}
-            accessibilityRole="radio"
-            aria-checked={on}
-            accessibilityLabel={`${THEMES[id].name} (${SHORT[id]})`}
-            hitSlop={6}
-            onPress={() => !on && chooseStartTheme(id)}
-            style={({ pressed }) => ({
-              width: 36,
-              height: 36,
-              borderRadius: 18,
-              padding: 2,
-              borderWidth: 2,
-              borderColor: on ? LINEN : "transparent",
-              opacity: pressed ? 0.75 : 1,
-            })}
-          >
-            <View
-              style={{
-                flex: 1,
-                borderRadius: 16,
-                backgroundColor: THEMES[id].accent,
-                alignItems: "center",
-                justifyContent: "center",
-                borderWidth: 1.5,
-                borderColor: "rgba(236,225,219,0.6)",
-              }}
+      <Text style={[F.small, { color: C.navy }]}>Dein Look</Text>
+      <View testID={testID} accessibilityRole="radiogroup" accessibilityLabel="Farbschema wählen" style={{ flexDirection: "row", gap: 10 }}>
+        {(Object.keys(THEMES) as ThemeMode[]).map((id) => {
+          const on = active === id;
+          return (
+            <Pressable
+              key={id}
+              testID={`${testID}-${id}`}
+              accessibilityRole="radio"
+              aria-checked={on}
+              accessibilityLabel={`${THEMES[id].name} (${SHORT[id]})`}
+              hitSlop={4}
+              onPress={() => !on && chooseStartTheme(id)}
+              style={({ pressed }) => ({
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                padding: 3,
+                borderWidth: 2,
+                borderColor: on ? C.navy : "transparent",
+                opacity: pressed ? 0.75 : 1,
+              })}
             >
-              {on && (
-                <Ionicons name="checkmark" size={16} color={BRAND.harborNavy} />
-              )}
-            </View>
-          </Pressable>
-        );
-      })}
+              <View style={{ flex: 1, borderRadius: 18, backgroundColor: THEMES[id].accent, alignItems: "center", justifyContent: "center" }}>
+                {on && <Ionicons name="checkmark" size={18} color={BRAND.harborNavy} />}
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }
+
+/** Stimmungsbild für Start und Login (eigene Illustration: Meal-Prep-Boxen von oben). */
+export function HeroImage({ maxHeight }: { maxHeight?: number }) {
+  return (
+    <View testID="hero-image" style={{ width: "100%", aspectRatio: 1200 / 680, maxHeight, borderRadius: 18, overflow: "hidden", backgroundColor: C.card, borderWidth: 1, borderColor: "#F1E8E3" }}>
+      <Image
+        source={require("../../assets/hero-mealprep.jpg")}
+        style={{ width: "100%", height: "100%" }}
+        resizeMode="cover"
+        accessibilityLabel="Meal-Prep-Boxen mit Salat, Bowl, Bratlingen, Beeren und Pancakes"
+      />
+    </View>
+  );
+}
+
+export const BRAND_FOOTER = "Made for your everyday life.";
 
 export const BRAND_CLAIM = "Less planning. More living.";
 export const BRAND_SUBCLAIM = "Deine Ernährung. Deine Familie. Dein Leben.";
@@ -116,7 +108,8 @@ export function Claim({
 }) {
   const main = onDark ? C.white : C.navy;
   const muted = onDark ? "#C9D4E0" : C.muted;
-  const size = variant === "hero" ? 34 : variant === "inline" ? 20 : 13;
+  const size = variant === "hero" ? 30 : variant === "inline" ? 24 : 13;
+  const dot = variant === "subtle" ? C.pink : main;
   return (
     <View
       style={{
@@ -129,7 +122,7 @@ export function Claim({
     >
       <Text
         style={{
-          fontFamily: FONT[800],
+          fontFamily: FONT[variant === "subtle" ? 800 : 700],
           fontSize: size,
           lineHeight: size * 1.18,
           letterSpacing: variant === "subtle" ? 0.2 : -0.6,
@@ -137,15 +130,15 @@ export function Claim({
           textAlign: align,
         }}
       >
-        Less planning<Text style={{ color: C.pink }}>.</Text> More living
-        <Text style={{ color: C.pink }}>.</Text>
+        Less planning<Text style={{ color: dot }}>.</Text> More living
+        <Text style={{ color: dot }}>.</Text>
       </Text>
       {sub && (
         <Text
           style={{
-            fontFamily: FONT[variant === "hero" ? 600 : 500],
-            fontSize: variant === "hero" ? 17 : variant === "inline" ? 14 : 12,
-            color: muted,
+            fontFamily: FONT[variant === "subtle" ? 500 : 400],
+            fontSize: variant === "subtle" ? 12 : 17,
+            color: variant === "subtle" ? muted : main,
             textAlign: align,
           }}
         >
@@ -156,106 +149,38 @@ export function Claim({
   );
 }
 
-const BENEFITS: {
-  icon: React.ComponentProps<typeof Ionicons>["name"];
-  title: string;
-  text: string;
-}[] = [
-  {
-    icon: "calendar-outline",
-    title: "Weniger planen",
-    text: "Wochenplan, Einkaufsliste und Meal Prep entstehen automatisch.",
-  },
-  {
-    icon: "heart-outline",
-    title: "Passend für dich",
-    text: "Ziele, Bedarf und Unverträglichkeiten werden immer berücksichtigt.",
-  },
-  {
-    icon: "people-outline",
-    title: "Für die ganze Familie",
-    text: "Gemeinsame Gerichte mit Portionen für jede Person.",
-  },
-  {
-    icon: "sunny-outline",
-    title: "Mehr Leben",
-    text: "Mehr Zeit für Familie, Sport, Freunde und Lebensfreude.",
-  },
-];
-
-/** Willkommensbildschirm vor dem Onboarding */
+/** Willkommensbildschirm vor dem Onboarding (ohne Konto) – im selben Stil wie der Login. */
 export function WelcomeScreen({ onStart }: { onStart: () => void }) {
+  return (
+    <StartFrame testID="welcome">
+      <HeroImage />
+      <Button testID="welcome-start" kind="accent" big label="Los geht’s" onPress={onStart} />
+    </StartFrame>
+  );
+}
+
+/** Gemeinsamer Rahmen der Startbildschirme: Soft Linen, „Dein Look“, gestapeltes Logo, Claim, Fußzeile. */
+export function StartFrame({ children, testID, hideClaim }: { children: React.ReactNode; testID?: string; hideClaim?: boolean }) {
   const insets = useSafeAreaInsets();
   return (
-    <View style={{ flex: 1, backgroundColor: C.navy }}>
-      <ThemeSwitch />
+    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: C.sand }}>
       <ScrollView
+        testID={testID}
         style={{ flex: 1 }}
-        contentContainerStyle={{
-          flexGrow: 1,
-          justifyContent: "center",
-          padding: S.lg,
-          paddingTop: insets.top + S.xl + 40,
-          paddingBottom: insets.bottom + S.xl,
-        }}
-        testID="welcome"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: S.lg, paddingTop: insets.top + 84, paddingBottom: insets.bottom + S.xl }}
       >
-        <View
-          style={{
-            width: "100%",
-            maxWidth: 560,
-            alignSelf: "center",
-            gap: S.xl,
-          }}
-        >
-          <View style={{ alignItems: "center" }}>
-            <Logo size={34} />
+        <View style={{ width: "100%", maxWidth: 480, alignSelf: "center", gap: S.lg }}>
+          <View style={{ alignItems: "center", gap: S.md, marginBottom: S.xs }}>
+            <Logo variant="stacked" size={46} onDark={false} />
+            {!hideClaim && <Claim variant="inline" />}
           </View>
-          <Claim variant="hero" onDark />
-          <View style={{ gap: S.sm }}>
-            {BENEFITS.map((b) => (
-              <View
-                key={b.title}
-                style={{
-                  flexDirection: "row",
-                  gap: S.md,
-                  alignItems: "center",
-                  padding: S.md,
-                  borderRadius: R.md,
-                  backgroundColor: "rgba(255,255,255,0.07)",
-                }}
-              >
-                <View
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 20,
-                    backgroundColor: C.pink,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Ionicons name={b.icon} size={20} color={C.ink} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[F.h3, { color: C.white, fontSize: 16 }]}>
-                    {b.title}
-                  </Text>
-                  <Text style={[F.small, { color: "#C9D4E0" }]}>{b.text}</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-          <Button
-            testID="welcome-start"
-            kind="accent"
-            icon="arrow-forward"
-            label="Los geht’s"
-            onPress={onStart}
-          />
+          {children}
+          <Text style={[F.small, { color: C.navy, textAlign: "center", marginTop: S.xs }]}>{BRAND_FOOTER}</Text>
         </View>
       </ScrollView>
-    </View>
+      <ThemeSwitch />
+    </KeyboardAvoidingView>
   );
 }
 

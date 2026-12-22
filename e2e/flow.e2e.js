@@ -71,7 +71,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
 
   // ── Onboarding in Schritten (lokaler Modus ohne Server) ──
   await id('onboarding').waitFor();
-  check(await id('claim-subtle').isVisible(), 'Onboarding: Claim dezent im Kopf');
+  check(await id('logo').isVisible() && (await id('onboarding').innerText()).includes('Less planning. More living.') && (await id('ob-title').innerText()) === 'Erzähl uns von dir.', 'Onboarding: Logo, Claim und freundliche Überschrift „Erzähl uns von dir.“');
   check((await id('ob-age').count()) === 0, 'Alter muss nicht manuell eingegeben werden');
   await id('ob-name').fill('Alex');
   // ── Auswahlrädchen: Geburtsdatum, Größe, Gewicht ──
@@ -100,12 +100,12 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await pickItem('ob-height', 175);
   const hb = await id('ob-height').boundingBox();
   await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
-  await page.mouse.wheel(0, 80);
+  await page.mouse.wheel(0, 108);
   await page.waitForTimeout(700);
   check((await wv('ob-height')) === '177', `Größe: Rädchen scrollt in 1-cm-Schritten und rastet ein (175 → ${await wv('ob-height')} cm)`);
   const snapped = await id('ob-height').evaluate((el) => {
     const sc = el.querySelector('[data-wheel]') || el.querySelector('div');
-    return Math.abs(sc.scrollTop % 40) < 1 || Math.abs((sc.scrollTop % 40) - 40) < 1;
+    return Math.abs(sc.scrollTop % 54) < 1 || Math.abs((sc.scrollTop % 54) - 54) < 1;
   });
   check(snapped, 'Wert in der Mitte eingerastet');
   await pickItem('ob-height', 175);
@@ -332,7 +332,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('import-review').waitFor();
   check((await id('import-title').inputValue()) === 'Spinat-Pfannkuchen', 'Link-Import: Rezeptname automatisch erkannt');
   const meta = await id('import-meta').innerText();
-  check(meta.includes('30 Min.') && meta.includes('rezepte.example'), 'Link-Import: Zubereitungszeit und Originalquelle');
+  check(meta.includes('30 Min.') && (await id('import-source-badge').innerText()).includes('rezepte.example'), 'Link-Import: Zubereitungszeit und Originalquelle (auf dem Foto)');
   check((await id('import-servings-value').innerText()).includes('4 Portionen'), 'Link-Import: Portionsanzahl übernommen');
   const ingText = await id('import-ingredients').innerText();
   check(ingText.includes('200 g') && ingText.includes('Weizenmehl') && ingText.includes('2 Stück'), 'Link-Import: Zutaten mit Mengen und Einheiten');
@@ -347,7 +347,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('import-cats-toggle').click();
   check((await id('import-cats').innerText()).includes('nicht aus dem Rezeptnamen'), 'Kategorien mit nachvollziehbaren Kriterien prüfbar');
   await id('import-cats-toggle').click();
-  check((await id('profile-status').innerText()).includes('Anpassung verfügbar'), 'Status kurz: „Anpassung verfügbar“ (Spinat bei Histamin)');
+  check((await id('profile-status').getAttribute('data-status')) === 'adapt' && (await id('import-status').innerText()).includes('An dein Profil anpassen') && (await id('import-status').innerText()).includes('Zutatenalternative verfügbar'), 'Profilkarte: „An dein Profil anpassen“ · Alternative verfügbar (Spinat bei Histamin)');
   check((await id('import-status').innerText()).includes('keine garantierte Verträglichkeit'), 'Histamin-Hinweis bleibt sichtbar, keine Garantie');
   const altRow = page.locator('[data-testid^="import-alts-"]:not([data-testid*="wheel"])').first();
   await altRow.click();
@@ -378,14 +378,16 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('recipe-detail').waitFor();
   const proteinBig = await id('protein-per-serving').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   check(proteinBig >= 40, 'Protein besonders prominent');
-  for (const t of ['nut-kcal', 'nut-iron', 'nut-magnesium', 'nut-vitc', 'nut-omega3', 'nut-veg']) check(await id(t).isVisible(), `Fokuswert sichtbar: ${t.replace('nut-', '')}`);
+  check(await id('protein-ring').isVisible() && (await id('protein-ring').innerText()).includes('Tagesziel'), 'Ring zeigt Anteil am Protein-Tagesziel');
+  for (const t of ['nut-kcal', 'nut-iron', 'nut-magnesium', 'nut-vitc', 'nut-omega3', 'nut-fiber']) check(await id(t).isVisible(), `Fokuswert sichtbar: ${t.replace('nut-', '')}`);
   check((await id('macros-per-serving').count()) === 0, 'Weitere Nährwerte standardmäßig eingeklappt');
   await id('more-nutrients').click();
   check((await id('macros-per-serving').innerText()).includes('Kohlenhydrate'), '„Weitere Nährwerte“ ausklappbar');
   const p1x = await id('protein-per-serving').innerText();
   await id('pct-toggle').click();
-  check((await id('nutrition-card').innerText()).includes('% deines Tagesbedarfs'), 'Optional: Anteil am persönlichen Tagesbedarf');
-  check(/[≈≥]/.test(await id('nut-iron').innerText()) && (await id('nutrition-note').innerText()).includes('geschätzt'), 'Geschätzte bzw. unvollständige Werte gekennzeichnet');
+  check(/\d+ %/.test(await id('nut-iron').innerText()), 'Optional: Anteil am Tagesbedarf je Nährwert');
+  check((await id('nut-veg').innerText()).includes('Gemüse'), 'Gemüseanteil unter „Weitere Nährwerte“');
+  check((await id('nutrition-note').innerText()).includes('Geschätzte Werte'), 'Werte als geschätzt gekennzeichnet');
   await id('detail-servings-plus').click();
   check((await id('protein-per-serving').innerText()) === p1x, 'Werte pro Portion bleiben bei mehr Portionen gleich');
   await shot('08c-rezept-naehrwerte');

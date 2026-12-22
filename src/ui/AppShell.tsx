@@ -301,10 +301,10 @@ export function AppShell() {
   if (mode === 'unverified') return <VerifyScreen />;
   if (!hydrated || mode === 'checking' || mode === 'loading') {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: C.navy, gap: 10 }}>
-        <Logo size={30} />
-        <Claim variant="subtle" onDark sub={false} />
-        <Text style={[F.small, { color: NAV_MUTED }]}>{mode === 'loading' ? 'Synchronisiere dein Konto …' : 'Lade deine Daten …'}</Text>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: C.sand, gap: 14 }}>
+        <Logo variant="stacked" size={46} onDark={false} />
+        <Claim variant="inline" sub={false} />
+        <Text style={F.small}>{mode === 'loading' ? 'Synchronisiere dein Konto …' : 'Lade deine Daten …'}</Text>
       </View>
     );
   }

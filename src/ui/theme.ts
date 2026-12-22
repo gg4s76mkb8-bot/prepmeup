@@ -32,7 +32,7 @@ export const T: { background: string; primary: string; accent: string; onPrimary
 
 export const C: Record<
   | 'sand' | 'sandDeep' | 'card' | 'line' | 'sea' | 'navy' | 'navySoft' | 'coast' | 'coastStrong' | 'muted' | 'ink'
-  | 'pink' | 'pinkSoft' | 'pinkDeep' | 'white' | 'warnBg' | 'warnInk' | 'placeholder',
+  | 'pink' | 'pinkSoft' | 'pinkDeep' | 'mark' | 'white' | 'warnBg' | 'warnInk' | 'placeholder',
   string
 > = {
   // Flächen (Soft Linen)
@@ -52,6 +52,8 @@ export const C: Record<
   pink: BRAND.candyPink, // Akzente, aktive Zustände – Schrift darauf: C.ink
   pinkSoft: '#FCE3ED', // zarte Pink-Tönung: Highlights, Hinweise
   pinkDeep: '#E35A92',
+  // dunkler Akzent für die Wortmarke („me“) – auf Soft Linen gut lesbar
+  mark: '#B23A6E',
   white: '#FFFFFF',
   // Hinweise: Pink-Tönung + dunkle Schrift + Symbol (nicht nur Farbe)
   warnBg: '#FCE3ED',
@@ -67,9 +69,9 @@ export const C: Record<
  * nie Weiß (3,3 : 1) und nie Navy (2,9 : 1).
  */
 export type ThemeId = 'candy' | 'harbor';
-export const THEMES: Record<ThemeId, { name: string; text: string; accent: string; accentSoft: string; accentDeep: string }> = {
-  candy: { name: 'Candy Pink Edition', text: 'Soft Linen, Harbor Navy und Candy Pink', accent: BRAND.candyPink, accentSoft: '#FCE3ED', accentDeep: '#E35A92' },
-  harbor: { name: 'Harbor Blue Edition', text: 'Soft Linen, Harbor Navy und Ocean Blue', accent: '#5B91BF', accentSoft: '#DCE9F4', accentDeep: '#3F78A8' },
+export const THEMES: Record<ThemeId, { name: string; text: string; accent: string; accentSoft: string; accentDeep: string; mark: string }> = {
+  candy: { name: 'Candy Pink Edition', text: 'Soft Linen, Harbor Navy und Candy Pink', accent: BRAND.candyPink, accentSoft: '#FCE3ED', accentDeep: '#E35A92', mark: '#B23A6E' },
+  harbor: { name: 'Harbor Blue Edition', text: 'Soft Linen, Harbor Navy und Ocean Blue', accent: '#5B91BF', accentSoft: '#DCE9F4', accentDeep: '#3F78A8', mark: '#2F6A9E' },
 };
 export const OCEAN_BLUE = THEMES.harbor.accent;
 
@@ -84,6 +86,7 @@ export function applyTheme(id: ThemeId | undefined) {
   C.pink = t.accent;
   C.pinkSoft = t.accentSoft;
   C.pinkDeep = t.accentDeep;
+  C.mark = t.mark;
   C.warnBg = t.accentSoft;
 }
 

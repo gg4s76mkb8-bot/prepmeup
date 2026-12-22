@@ -19,7 +19,7 @@ type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
 // ---------- Kategorie-Tags ----------
 
-/** Kleine, dezente Tags; unklare Eigenschaften mit „?“ */
+/** Kategorie-Tag: erfüllt = Pille mit Häkchen, unklar = gestrichelt mit „?“, nein = durchgestrichen. */
 export function CatTag({ c, small }: { c: CatResult; small?: boolean }) {
   const yes = c.state === 'yes';
   return (
@@ -27,16 +27,20 @@ export function CatTag({ c, small }: { c: CatResult; small?: boolean }) {
       testID={`cat-${c.id}`}
       accessibilityLabel={`${c.label}: ${yes ? 'ja' : c.state === 'no' ? 'nein' : 'nicht eindeutig überprüfbar'}`}
       style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: small ? 3 : 5,
         borderRadius: R.pill,
-        paddingHorizontal: small ? 7 : 9,
-        paddingVertical: small ? 2 : 3,
-        backgroundColor: yes ? C.coast : 'transparent',
+        paddingHorizontal: small ? 8 : 12,
+        paddingVertical: small ? 2 : 6,
+        backgroundColor: yes ? (small ? C.sand : C.white) : 'transparent',
         borderWidth: yes ? 0 : 1,
         borderColor: C.line,
         borderStyle: c.state === 'unclear' ? 'dashed' : 'solid',
       }}
     >
-      <Text style={{ fontFamily: FONT[700], fontSize: small ? 11 : 12, color: yes ? C.navy : C.muted, textDecorationLine: c.state === 'no' ? 'line-through' : 'none' }}>
+      {yes && <Ionicons name="checkmark" size={small ? 11 : 15} color={C.navy} />}
+      <Text style={{ fontFamily: FONT[small ? 600 : 500], fontSize: small ? 11 : 15, color: yes ? C.navy : C.muted, textDecorationLine: c.state === 'no' ? 'line-through' : 'none' }}>
         {c.label.replace('*', '')}
         {c.state === 'unclear' ? ' ?' : ''}
         {c.manual ? ' ✎' : ''}
@@ -64,9 +68,10 @@ export function CategoryPanel({ cats, onOverride, testID = 'cat-panel' }: { cats
   return (
     <View style={{ gap: S.xs }} testID={testID}>
       <Row style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
-        <Row gap={4} style={{ flex: 1 }}>
-          {cats
+        <Row gap={6} style={{ flex: 1 }}>
+          {[...cats]
             .filter((c) => c.state !== 'no')
+            .sort((x, y) => (x.state === y.state ? 0 : x.state === 'yes' ? -1 : 1))
             .map((c) => (
               <CatTag key={c.id} c={c} />
             ))}
@@ -159,6 +164,85 @@ export function StatusBlock({ verdict, details, testID = 'status-block' }: { ver
   );
 }
 
+/** Überschrift + Unterzeile je Status für die Profilkarte („An dein Profil anpassen“). */
+function profileHead(v: ProfileVerdict, picked: number): { icon: IconName; title: string; sub: string; line?: string } {
+  const n = v.suggestions.length;
+  const names = v.suggestions.map((x) => x.from);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}` : names[0];
+  switch (v.status) {
+    case 'fits':
+      return { icon: 'checkmark-circle-outline', title: 'Passt zu deinem Profil', sub: picked ? `${picked} Zutat${picked > 1 ? 'en' : ''} angepasst` : 'Keine Anpassung nötig' };
+    case 'adapt':
+      return {
+        icon: 'sparkles-outline',
+        title: 'An dein Profil anpassen',
+        sub: `${n} Zutatenalternative${n > 1 ? 'n' : ''} verfügbar`,
+        line: `${list} durch ${n > 1 ? 'geeignete Alternativen' : 'eine geeignete Alternative'} ersetzen.`,
+      };
+    case 'check':
+      return { icon: 'help-circle-outline', title: 'Verträglichkeit prüfen', sub: 'Nicht alle Zutaten sind eindeutig überprüfbar' };
+    default:
+      return { icon: 'close-circle-outline', title: 'Nicht geeignet', sub: n ? `${n} Zutatenalternative${n > 1 ? 'n' : ''} verfügbar` : 'Für einzelne Zutaten gibt es keine passende Alternative' };
+  }
+}
+
+/**
+ * Profilkarte im Stil der Designvorlage: Status als Überschrift, kurze Unterzeile,
+ * Alternativen direkt darunter (Rädchen), Sicherheitshinweise immer sichtbar, Details hinter „i“.
+ */
+export function ProfileCard({
+  verdict,
+  picks,
+  onPick,
+  details,
+  testID = 'profile-card',
+  altTestID = 'alts',
+}: {
+  verdict: ProfileVerdict;
+  picks?: Picks;
+  onPick?: (ingredientId: string, o: AltOption | undefined) => void;
+  details?: React.ReactNode;
+  testID?: string;
+  altTestID?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const h = profileHead(verdict, Object.keys(picks ?? {}).length);
+  return (
+    <View testID={testID} style={{ backgroundColor: C.white, borderRadius: 22, padding: S.lg, gap: S.sm }}>
+      <Row style={{ flexWrap: 'nowrap', alignItems: 'center' }} gap={10}>
+        <Ionicons name={h.icon} size={24} color={C.navy} />
+        <Text testID="profile-status" {...{ dataSet: { status: verdict.status } }} accessibilityLabel={`${PROFILE_STATUS_LABEL[verdict.status]}. ${h.title}`} style={[F.h2, { flex: 1, fontFamily: FONT[600] }]}>
+          {h.title}
+        </Text>
+        {(details || verdict.open.length > 0) && (
+          <Pressable testID={`${testID}-info`} accessibilityRole="button" accessibilityLabel={open ? 'Details ausblenden' : 'Details zur Verträglichkeit'} onPress={() => setOpen(!open)} hitSlop={10}>
+            <Ionicons name={open ? 'chevron-up-circle-outline' : 'information-circle-outline'} size={22} color={C.navy} />
+          </Pressable>
+        )}
+      </Row>
+      <Text style={[F.small, { color: C.muted }]}>{h.sub}</Text>
+      {h.line && <Text style={[F.body, { color: C.navy }]}>{h.line}</Text>}
+      {verdict.safety.map((x) => (
+        <Row key={x} gap={6} style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+          <Ionicons name="alert-circle" size={16} color={C.ink} style={{ marginTop: 1 }} />
+          <Text style={[F.tiny, { flex: 1, color: C.ink, fontFamily: FONT[600] }]}>{x}</Text>
+        </Row>
+      ))}
+      {open && (
+        <View style={{ gap: 4 }} testID={`${testID}-details`}>
+          {verdict.open.map((x) => (
+            <Text key={x.text} style={F.tiny}>
+              • {x.text}
+            </Text>
+          ))}
+          {details}
+        </View>
+      )}
+      {onPick && picks && <AlternativesPanel bare suggestions={verdict.suggestions} picks={picks} onPick={onPick} testID={altTestID} />}
+    </View>
+  );
+}
+
 // ---------- Zutatenalternativen ----------
 
 const optLabel = (o: AltOption) => `${o.name}${o.original ? ' (Original)' : ''}`;
@@ -195,12 +279,12 @@ export function AltWheel({ s, initial, onConfirm, testID }: { s: AltSuggestion; 
 export type Picks = Record<string, AltOption>;
 
 /** Liste der Zutaten mit Alternativen – je Zeile ein ausklappbares Rädchen. */
-export function AlternativesPanel({ suggestions, picks, onPick, testID = 'alts' }: { suggestions: AltSuggestion[]; picks: Picks; onPick: (ingredientId: string, o: AltOption | undefined) => void; testID?: string }) {
+export function AlternativesPanel({ suggestions, picks, onPick, testID = 'alts', bare }: { suggestions: AltSuggestion[]; picks: Picks; onPick: (ingredientId: string, o: AltOption | undefined) => void; testID?: string; bare?: boolean }) {
   const [open, setOpen] = useState<string | undefined>();
   if (!suggestions.length) return null;
   return (
     <View style={{ gap: S.sm }} testID={testID}>
-      <Text style={F.h3}>Alternativen</Text>
+      {!bare && <Text style={F.h3}>Alternativen</Text>}
       {suggestions.map((s) => {
         const p = picks[s.ingredientId];
         return (
@@ -241,26 +325,44 @@ export function AlternativesPanel({ suggestions, picks, onPick, testID = 'alts' 
 
 const n1 = (v: number) => (v >= 10 ? fmtNum(v) : fmtNum(v, 1));
 
-function Tile({ label, value, unit, pct, approx, testID }: { label: string; value: number | undefined; unit: string; pct?: number; approx?: 'est' | 'min'; testID: string }) {
+/** Fortschrittsring (ohne SVG): 72 Segmente im Kreis, gefüllt im Uhrzeigersinn ab 12 Uhr. */
+export function Ring({ pct, size = 104, stroke = 9, label, sub, testID }: { pct: number; size?: number; stroke?: number; label: string; sub: string; testID?: string }) {
+  const N = 72;
+  const filled = Math.round((Math.max(0, Math.min(100, pct)) / 100) * N);
   return (
-    <View testID={testID} style={{ flexGrow: 1, flexBasis: '30%', minWidth: 96, backgroundColor: C.sand, borderRadius: R.md, paddingVertical: 10, paddingHorizontal: 12, gap: 2 }}>
-      <Text style={[F.tiny, { color: C.muted }]}>{label}</Text>
-      <Text style={[F.num, { fontFamily: FONT[800], fontSize: 18, color: C.navy }]}>
-        {value === undefined ? '–' : `${approx === 'min' ? '≥ ' : approx === 'est' ? '≈ ' : ''}${n1(value)}`}
-        <Text style={{ fontFamily: FONT[600], fontSize: 12 }}> {unit}</Text>
+    <View testID={testID} accessible accessibilityRole="progressbar" accessibilityLabel={`${label} ${sub}`} style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      {Array.from({ length: N }, (_, i) => (
+        <View key={i} pointerEvents="none" style={{ position: 'absolute', width: size, height: size, alignItems: 'center', transform: [{ rotate: `${(i * 360) / N}deg` }] }}>
+          <View style={{ width: (Math.PI * size) / N + 0.8, height: stroke, borderRadius: i === 0 || i === filled - 1 ? stroke / 2 : 0, backgroundColor: i < filled ? C.pink : C.sand }} />
+        </View>
+      ))}
+      <Text style={[F.num, { fontFamily: FONT[700], fontSize: 22, color: C.navy }]}>{label}</Text>
+      <Text style={{ fontFamily: FONT[500], fontSize: 11, color: C.navy }}>{sub}</Text>
+    </View>
+  );
+}
+
+function Stat({ label, value, unit, pct, approx, testID }: { label: string; value: number | undefined; unit: string; pct?: number; approx?: 'est' | 'min'; testID: string }) {
+  return (
+    <View testID={testID} style={{ width: '50%', paddingVertical: 8, paddingRight: 8, gap: 4 }}>
+      <Text style={[F.small, { color: C.muted }]}>{label}</Text>
+      <Text style={[F.num, { fontFamily: FONT[600], fontSize: 20, color: C.navy }]}>
+        {value === undefined ? '–' : `${approx === 'min' ? '≥ ' : ''}${n1(value)} ${unit}`}
+        {pct !== undefined && value !== undefined && (
+          <Text style={{ fontFamily: FONT[500], fontSize: 13, color: C.muted }} accessibilityLabel={`${Math.round(pct)} Prozent des Tagesbedarfs`}>
+            {'  '}
+            {Math.round(pct)} %
+          </Text>
+        )}
       </Text>
-      {pct !== undefined && value !== undefined && (
-        <Text style={[F.tiny, F.num]} accessibilityLabel={`${Math.round(pct)} Prozent des Tagesbedarfs`}>
-          {Math.round(pct)} %
-        </Text>
-      )}
     </View>
   );
 }
 
 /**
- * Nährwerte pro Portion: Protein groß, darunter Kalorien, Eisen, Magnesium, Vitamin C, Omega-3 und
- * Gemüse. Weitere Werte ausklappbar. Geschätzte Werte „≈“, unvollständige „≥“, fehlende „–“ (nie 0).
+ * Nährwerte pro Portion (Designvorlage): Protein groß mit Ring „% Tagesziel“, darunter Eisen,
+ * Magnesium, Vitamin C, Omega-3, Energie und Ballaststoffe; Gemüse, Kohlenhydrate, Fett & Co.
+ * unter „Weitere Nährwerte“. Unvollständige Werte „≥“, fehlende „–“ (nie 0); alle Werte geschätzt.
  */
 export function NutritionFocus({ recipe, servings, onServings, need, testID = 'nutrition-card' }: { recipe: Recipe; servings?: number; onServings?: (n: number) => void; need?: { protein: number; kcal: number }; testID?: string }) {
   const [more, setMore] = useState(false);
@@ -269,58 +371,65 @@ export function NutritionFocus({ recipe, servings, onServings, need, testID = 'n
   const m = useMemo(() => recipeMicros(recipe), [recipe]);
   const ps = n.perServing;
   const empty = recipe.ingredients.length === 0;
-  const macroApprox = (k: 'kcal' | 'protein'): 'est' | 'min' => (n.provisional || n.unknown.includes(k) ? 'min' : 'est');
+  const macroApprox: 'est' | 'min' = n.provisional ? 'min' : 'est';
   const microVal = (k: MicroKey) => (empty || (m.gaps.length === recipe.ingredients.length && recipe.ingredients.length > 0) ? undefined : m.perServing[k]);
   const microApprox: 'est' | 'min' = m.gaps.length ? 'min' : 'est';
   const pct = (k: MicroKey) => (pctOn && MICRO_REF[k] ? ((m.perServing[k] ?? 0) / MICRO_REF[k]!) * 100 : undefined);
   const k = servings ?? recipe.servings;
+  const proteinPct = need?.protein && !empty ? (ps.protein / need.protein) * 100 : undefined;
   return (
-    <Card testID={testID} style={{ gap: S.md }}>
-      <Row style={{ justifyContent: 'space-between' }}>
-        <Text style={F.h3}>Pro Portion</Text>
+    <View testID={testID} style={{ backgroundColor: C.white, borderRadius: 22, padding: S.lg, gap: S.md }}>
+      <Row style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={[F.small, { color: C.muted }]}>Nährwerte pro Portion</Text>
         {onServings && <Stepper testID="detail-servings" label="Portionen" value={k} onChange={onServings} step={1} min={1} format={(v) => `${fmtNum(v, 1)} Port.`} />}
       </Row>
-      <Row style={{ alignItems: 'flex-end', justifyContent: 'space-between' }}>
-        <View>
-          <Text style={[F.num, { fontFamily: FONT[800], fontSize: 44, lineHeight: 48, color: C.navy }]} testID="protein-per-serving">
+      <Row style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'nowrap' }}>
+        <View style={{ flex: 1 }}>
+          <Text style={[F.num, { fontFamily: FONT[700], fontSize: 46, lineHeight: 52, color: C.navy }]} testID="protein-per-serving">
             {empty ? '–' : `${n.provisional ? '≥ ' : ''}${fmtNum(ps.protein)} g`}
           </Text>
-          <Text style={[F.small, { fontFamily: FONT[700], color: C.navy }]}>Protein{pctOn && need?.protein && !empty ? ` · ${Math.round((ps.protein / need.protein) * 100)} % deines Tagesbedarfs` : ''}</Text>
+          <Text style={[F.h2, { fontFamily: FONT[500], fontSize: 22 }]}>Protein</Text>
         </View>
-        {need && (
-          <Pressable testID="pct-toggle" accessibilityRole="switch" aria-checked={pctOn} onPress={() => setPctOn(!pctOn)} style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: R.pill, backgroundColor: pctOn ? C.navy : C.sandDeep }}>
-            <Text style={{ fontFamily: FONT[700], fontSize: 12, color: pctOn ? C.white : C.navy }}>% Tagesbedarf</Text>
-          </Pressable>
-        )}
+        {proteinPct !== undefined && <Ring testID="protein-ring" pct={proteinPct} label={`${Math.round(proteinPct)} %`} sub="Tagesziel" />}
       </Row>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        <Tile testID="nut-kcal" label="Kalorien" value={empty ? undefined : ps.kcal} unit="kcal" approx={macroApprox('kcal')} pct={pctOn && need?.kcal ? (ps.kcal / need.kcal) * 100 : undefined} />
-        <Tile testID="nut-iron" label="Eisen" value={microVal('iron')} unit="mg" approx={microApprox} pct={pct('iron')} />
-        <Tile testID="nut-magnesium" label="Magnesium" value={microVal('magnesium')} unit="mg" approx={microApprox} pct={pct('magnesium')} />
-        <Tile testID="nut-vitc" label="Vitamin C" value={microVal('vitC')} unit="mg" approx={microApprox} pct={pct('vitC')} />
-        <Tile testID="nut-omega3" label="Omega-3" value={microVal('omega3')} unit="g" approx={microApprox} pct={pct('omega3')} />
-        <Tile testID="nut-veg" label="Gemüse" value={empty ? undefined : ps.veg} unit="g" approx={n.provisional ? 'min' : 'est'} />
+      <View style={{ height: 1, backgroundColor: C.line }} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+        <Stat testID="nut-iron" label="Eisen" value={microVal('iron')} unit="mg" approx={microApprox} pct={pct('iron')} />
+        <Stat testID="nut-magnesium" label="Magnesium" value={microVal('magnesium')} unit="mg" approx={microApprox} pct={pct('magnesium')} />
+        <Stat testID="nut-vitc" label="Vitamin C" value={microVal('vitC')} unit="mg" approx={microApprox} pct={pct('vitC')} />
+        <Stat testID="nut-omega3" label="Omega-3" value={microVal('omega3')} unit="g" approx={microApprox} pct={pct('omega3')} />
+        <Stat testID="nut-kcal" label="Energie" value={empty ? undefined : ps.kcal} unit="kcal" approx={macroApprox} pct={pctOn && need?.kcal ? (ps.kcal / need.kcal) * 100 : undefined} />
+        <Stat testID="nut-fiber" label="Ballaststoffe" value={empty ? undefined : ps.fiber} unit="g" approx={macroApprox} />
       </View>
-      <Pressable testID="more-nutrients" accessibilityRole="button" accessibilityState={{ expanded: more }} onPress={() => setMore(!more)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <Pressable testID="more-nutrients" accessibilityRole="button" accessibilityState={{ expanded: more }} onPress={() => setMore(!more)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 }}>
         <Ionicons name={more ? 'chevron-up' : 'chevron-down'} size={16} color={C.navy} />
         <Text style={[F.small, { fontFamily: FONT[700], color: C.navy }]}>Weitere Nährwerte</Text>
       </Pressable>
       {more && (
-        <View style={{ gap: 4 }} testID="more-nutrients-list">
-          <Text style={[F.small, F.num]} testID="macros-per-serving">
-            Kohlenhydrate {fmtNum(ps.carbs)} g · Fett {fmtNum(ps.fat)} g · Ballaststoffe {fmtNum(ps.fiber, 1)} g · Zucker {microVal('sugar') === undefined ? '–' : `${n1(m.perServing.sugar)} g`}
+        <View style={{ gap: 6 }} testID="more-nutrients-list">
+          <Text style={[F.small, F.num, { color: C.navy }]} testID="nut-veg">
+            Gemüse {empty ? '–' : `${macroApprox === 'min' ? '≥ ' : ''}${fmtNum(ps.veg)} g`} · Obst {empty ? '–' : `${fmtNum(ps.fruit)} g`}
           </Text>
-          <Text style={[F.small, F.num]}>
-            Calcium {microVal('calcium') === undefined ? '–' : `${fmtNum(m.perServing.calcium)} mg`} · Zink {microVal('zinc') === undefined ? '–' : `${n1(m.perServing.zinc)} mg`} · Obst {fmtNum(ps.fruit)} g
+          <Text style={[F.small, F.num, { color: C.navy }]} testID="macros-per-serving">
+            Kohlenhydrate {fmtNum(ps.carbs)} g · Fett {fmtNum(ps.fat)} g · Zucker {microVal('sugar') === undefined ? '–' : `${n1(m.perServing.sugar)} g`}
           </Text>
-          <Text style={[F.small, F.num]} testID="protein-total">
+          <Text style={[F.small, F.num, { color: C.navy }]}>
+            Calcium {microVal('calcium') === undefined ? '–' : `${fmtNum(m.perServing.calcium)} mg`} · Zink {microVal('zinc') === undefined ? '–' : `${n1(m.perServing.zinc)} mg`}
+          </Text>
+          <Text style={[F.small, F.num, { color: C.navy }]} testID="protein-total">
             Für {fmtNum(k, 1)} Portionen: {fmtNum(ps.protein * k)} g Protein · {fmtNum(ps.kcal * k)} kcal
           </Text>
+          {need && (
+            <Pressable testID="pct-toggle" accessibilityRole="switch" aria-checked={pctOn} onPress={() => setPctOn(!pctOn)} style={{ alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 6, borderRadius: R.pill, backgroundColor: pctOn ? C.navy : C.sand }}>
+              <Text style={{ fontFamily: FONT[600], fontSize: 13, color: pctOn ? C.white : C.navy }}>% Tagesbedarf anzeigen</Text>
+            </Pressable>
+          )}
         </View>
       )}
-      <Text style={F.tiny} testID="nutrition-note">
-        {n.manualProtein ? 'Protein manuell festgelegt. ' : ''}≈ geschätzt (Richtwerte BLS/USDA){m.gaps.length || n.provisional ? ` · ≥ unvollständig, Daten fehlen für: ${[...new Set([...n.missing.map((x) => x.name), ...m.gaps])].join(', ')}` : ''} · – keine Daten
+      <Text style={[F.small, { color: C.muted }]} testID="nutrition-note">
+        {n.manualProtein ? 'Protein manuell festgelegt. ' : ''}Geschätzte Werte (BLS/USDA)
+        {m.gaps.length || n.provisional ? ` · ≥ unvollständig, keine Daten für: ${[...new Set([...n.missing.map((x) => x.name), ...m.gaps])].join(', ')}` : ''}
       </Text>
-    </Card>
+    </View>
   );
 }

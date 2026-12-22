@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Modal,
   Platform,
@@ -18,7 +18,7 @@ import { C, F, R, S, shadow, FONT } from './theme';
 
 export type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
-type BtnKind = 'primary' | 'accent' | 'soft' | 'ghost' | 'danger';
+type BtnKind = 'primary' | 'accent' | 'soft' | 'ghost' | 'danger' | 'outline';
 
 export function Button({
   label,
@@ -30,6 +30,7 @@ export function Button({
   style,
   testID,
   a11y,
+  big,
 }: {
   label: string;
   onPress: () => void;
@@ -37,12 +38,14 @@ export function Button({
   kind?: BtnKind;
   disabled?: boolean;
   small?: boolean;
+  /** große Hauptaktion: volle Breite, 56 pt hoch, abgerundetes Rechteck (Login, Onboarding, Speichern) */
+  big?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
   a11y?: string;
 }) {
-  const bg = { primary: C.sea, accent: C.pink, soft: C.coast, ghost: 'transparent', danger: C.pinkSoft }[kind];
-  const fg = { primary: C.white, accent: C.ink, soft: C.navy, ghost: C.navy, danger: C.ink }[kind];
+  const bg = { primary: C.sea, accent: C.pink, soft: C.coast, ghost: 'transparent', danger: C.pinkSoft, outline: 'transparent' }[kind];
+  const fg = { primary: C.white, accent: C.ink, soft: C.navy, ghost: C.navy, danger: C.ink, outline: C.navy }[kind];
   return (
     <Pressable
       testID={testID}
@@ -57,11 +60,13 @@ export function Button({
         { backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.8 : 1 },
         kind === 'ghost' && { borderWidth: 1.5, borderColor: C.coastStrong },
         kind === 'danger' && { borderWidth: 1.5, borderColor: C.pink },
+        kind === 'outline' && { borderWidth: 1.5, borderColor: C.navy },
+        big && st.btnBig,
         style,
       ]}
     >
       {icon && <Ionicons name={icon} size={small ? 17 : 20} color={fg} />}
-      <Text style={[st.btnText, small && { fontSize: 15 }, { color: fg }]} numberOfLines={1}>
+      <Text style={[st.btnText, small && { fontSize: 15 }, big && { fontSize: 18 }, { color: fg }]} numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
@@ -218,17 +223,49 @@ export function Field({
   label,
   hint,
   style,
+  plain,
+  revealable,
   ...props
-}: TextInputProps & { label: string; hint?: string; style?: StyleProp<ViewStyle> }) {
+}: TextInputProps & {
+  label: string;
+  hint?: string;
+  style?: StyleProp<ViewStyle>;
+  /** weißes Feld ohne Rahmen, 56 pt hoch (Login) */
+  plain?: boolean;
+  /** Passwortfeld mit Auge zum Ein-/Ausblenden */
+  revealable?: boolean;
+}) {
+  const [shown, setShown] = useState(false);
+  const secure = revealable ? !shown : props.secureTextEntry;
   return (
     <View style={[{ gap: 6 }, style]}>
-      <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        placeholderTextColor={C.placeholder}
-        {...props}
-        style={[st.input, props.multiline && { minHeight: 110, textAlignVertical: 'top', paddingTop: 12 }]}
-      />
+      <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }, plain && { fontSize: 16 }]}>{label}</Text>
+      <View style={{ justifyContent: 'center' }}>
+        <TextInput
+          accessibilityLabel={label}
+          placeholderTextColor={C.placeholder}
+          {...props}
+          secureTextEntry={secure}
+          style={[
+            st.input,
+            plain && { minHeight: 56, borderRadius: 12, borderColor: C.white, fontSize: 17, paddingHorizontal: 18 },
+            revealable && { paddingRight: 52 },
+            props.multiline && { minHeight: 110, textAlignVertical: 'top', paddingTop: 12 },
+          ]}
+        />
+        {revealable && (
+          <Pressable
+            testID={props.testID ? `${props.testID}-reveal` : undefined}
+            accessibilityRole="button"
+            accessibilityLabel={shown ? 'Passwort ausblenden' : 'Passwort anzeigen'}
+            onPress={() => setShown(!shown)}
+            hitSlop={8}
+            style={{ position: 'absolute', right: 6, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Ionicons name={shown ? 'eye-off-outline' : 'eye-outline'} size={22} color={C.navy} />
+          </Pressable>
+        )}
+      </View>
       {hint ? <Text style={F.tiny}>{hint}</Text> : null}
     </View>
   );
@@ -393,6 +430,7 @@ export const st = StyleSheet.create({
     gap: 8,
   },
   btnSmall: { minHeight: 44, paddingHorizontal: 14 },
+  btnBig: { minHeight: 56, borderRadius: 16, alignSelf: 'stretch' },
   btnText: { fontSize: 16, fontFamily: FONT[700] },
   iconBtn: { width: 44, height: 44, borderRadius: R.pill, alignItems: 'center', justifyContent: 'center' },
   chip: {

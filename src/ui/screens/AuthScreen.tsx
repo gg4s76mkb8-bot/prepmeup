@@ -1,16 +1,14 @@
 /** Anmeldung, Registrierung, Passwort vergessen und E-Mail-Bestätigung. */
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { authErrorText, checkPassword, login, register, resendVerification, resetPassword, validateRegistration } from '../../sync/auth';
 import { getBackend } from '../../sync/firebase';
 import { checkVerified, signOutEverywhere, useSession } from '../../sync/session';
 import { CONSENT_VERSION, useStore } from '../../store/store';
 import { Button, Card, Field, Notice } from '../components';
 import { C, F, FONT, R, S } from '../theme';
-import { Logo } from '../Logo';
-import { Claim, ThemeSwitch } from '../brand';
+import { HeroImage, StartFrame } from '../brand';
 import { PrivacyText } from './PrivacyScreen';
 
 type Mode = 'login' | 'register' | 'reset';
@@ -24,22 +22,8 @@ function Check({ on, onPress, children, testID }: { on: boolean; onPress: () => 
   );
 }
 
-function Frame({ children }: { children: React.ReactNode }) {
-  const insets = useSafeAreaInsets();
-  return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: C.navy }}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: S.lg, paddingTop: insets.top + S.xl + 40, paddingBottom: insets.bottom + S.xl }} keyboardShouldPersistTaps="handled">
-        <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: S.lg }}>
-          <View style={{ alignItems: 'center', gap: S.md }}>
-            <Logo size={30} />
-            <Claim variant="inline" onDark />
-          </View>
-          {children}
-        </View>
-      </ScrollView>
-      <ThemeSwitch />
-    </KeyboardAvoidingView>
-  );
+function Frame({ children, hideClaim }: { children: React.ReactNode; hideClaim?: boolean }) {
+  return <StartFrame hideClaim={hideClaim}>{children}</StartFrame>;
 }
 
 export function AuthScreen() {
@@ -72,25 +56,38 @@ export function AuthScreen() {
   if (!b) return null;
   const pw = checkPassword(password, email);
 
+  const login_ = () => run(async () => void (await login(b.auth, email, password)));
+
   return (
-    <Frame>
-      <Card style={{ gap: S.md }} testID="auth-card">
-        <Text style={F.h2} accessibilityRole="header">
-          {mode === 'login' ? 'Anmelden' : mode === 'register' ? 'Konto erstellen' : 'Passwort zurücksetzen'}
-        </Text>
-        {mode === 'register' && <Field testID="auth-name" label="Vorname" value={name} onChangeText={setName} autoComplete="given-name" textContentType="givenName" />}
-        <Field testID="auth-email" label="E-Mail-Adresse" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="emailAddress" />
+    <Frame hideClaim={mode !== 'login'}>
+      {mode === 'login' && <HeroImage />}
+      <View style={{ gap: S.md }} testID="auth-card">
+        {mode !== 'login' && (
+          <Text style={[F.title, { textAlign: 'center' }]} accessibilityRole="header">
+            {mode === 'register' ? 'Konto erstellen' : 'Passwort zurücksetzen'}
+          </Text>
+        )}
+        {mode === 'register' && <Field plain testID="auth-name" label="Vorname" placeholder="Dein Vorname" value={name} onChangeText={setName} autoComplete="given-name" textContentType="givenName" />}
+        <Field plain testID="auth-email" label="E-Mail-Adresse" placeholder="Deine E-Mail-Adresse" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="emailAddress" />
         {mode !== 'reset' && (
           <Field
+            plain
+            revealable
             testID="auth-password"
             label="Passwort"
+            placeholder="Dein Passwort"
             value={password}
             onChangeText={setPassword}
-            secureTextEntry
+            onSubmitEditing={mode === 'login' && email && password && !busy ? login_ : undefined}
             autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
             textContentType={mode === 'register' ? 'newPassword' : 'password'}
             hint={mode === 'register' ? (pw.ok ? 'Passwort erfüllt die Anforderungen.' : `Noch nötig: ${pw.problems.join(', ')}`) : undefined}
           />
+        )}
+        {mode === 'login' && (
+          <Pressable testID="auth-to-reset" accessibilityRole="link" onPress={() => setMode('reset')} hitSlop={8} style={{ alignSelf: 'flex-end', minHeight: 32, justifyContent: 'center' }}>
+            <Text style={[F.small, { color: C.navy }]}>Passwort vergessen?</Text>
+          </Pressable>
         )}
         {mode === 'register' && (
           <View style={{ gap: S.sm }}>
@@ -108,7 +105,7 @@ export function AuthScreen() {
               </Text>
             </Check>
             {showPrivacy && (
-              <View style={{ maxHeight: 260, borderRadius: R.md, borderWidth: 1, borderColor: C.line, padding: S.sm }}>
+              <View style={{ maxHeight: 260, borderRadius: R.md, borderWidth: 1, borderColor: C.line, padding: S.sm, backgroundColor: C.card }}>
                 <ScrollView>
                   <PrivacyText />
                 </ScrollView>
@@ -118,20 +115,13 @@ export function AuthScreen() {
         )}
         {error && <Notice tone="warn" icon="alert-circle-outline" text={error} />}
         {info && <Notice icon="mail-outline" text={info} />}
-        {mode === 'login' && (
-          <Button
-            testID="auth-login"
-            label={busy ? 'Anmelden …' : 'Anmelden'}
-            icon="log-in-outline"
-            disabled={busy || !email || !password}
-            onPress={() => run(async () => void (await login(b.auth, email, password)))}
-          />
-        )}
+        {mode === 'login' && <Button testID="auth-login" kind="accent" big label={busy ? 'Einloggen …' : 'Einloggen'} disabled={busy || !email || !password} onPress={login_} />}
         {mode === 'register' && (
           <Button
             testID="auth-register"
+            kind="accent"
+            big
             label={busy ? 'Konto wird erstellt …' : 'Konto erstellen'}
-            icon="person-add-outline"
             disabled={busy || validateRegistration({ firstName: name, email, password, acceptPrivacy: privacy, acceptHealth: health }).length > 0}
             onPress={() =>
               run(async () => {
@@ -146,8 +136,9 @@ export function AuthScreen() {
         {mode === 'reset' && (
           <Button
             testID="auth-reset"
+            kind="accent"
+            big
             label="Link zum Zurücksetzen senden"
-            icon="mail-outline"
             disabled={busy || !email}
             onPress={() =>
               run(async () => {
@@ -157,13 +148,10 @@ export function AuthScreen() {
             }
           />
         )}
-        <View style={{ gap: 4 }}>
-          {mode !== 'login' && <Button kind="ghost" small label="Ich habe schon ein Konto – anmelden" onPress={() => setMode('login')} testID="auth-to-login" />}
-          {mode !== 'register' && <Button kind="ghost" small label="Neu hier? Konto erstellen" onPress={() => setMode('register')} testID="auth-to-register" />}
-          {mode === 'login' && <Button kind="ghost" small label="Passwort vergessen?" onPress={() => setMode('reset')} testID="auth-to-reset" />}
-        </View>
-      </Card>
-      <Text style={[F.tiny, { color: '#C9D4E0', textAlign: 'center' }]}>Deine Daten werden verschlüsselt übertragen (TLS) und in der EU gespeichert. Passwörter speichert Prepmeup nie im Klartext.</Text>
+        {mode === 'login' && <Button testID="auth-to-register" kind="outline" big label="Konto erstellen" onPress={() => setMode('register')} />}
+        {mode !== 'login' && <Button testID="auth-to-login" kind="outline" big label="Zurück zum Login" onPress={() => setMode('login')} />}
+        {mode === 'register' && <Text style={[F.tiny, { textAlign: 'center' }]}>Deine Daten werden verschlüsselt übertragen (TLS) und in der EU gespeichert. Passwörter speichert Prepmeup nie im Klartext.</Text>}
+      </View>
     </Frame>
   );
 }

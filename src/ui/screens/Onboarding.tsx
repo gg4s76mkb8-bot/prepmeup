@@ -4,7 +4,8 @@
  * 6 Lebensmittel (optional) · 7 Bedarf (transparent, anpassbar) · 8 Design
  */
 import { parseGermanDate } from '../../domain/person';
-import { Claim } from '../brand';
+import { BRAND_CLAIM } from '../brand';
+import { Logo } from '../Logo';
 import { BODY_GOAL_LABEL, BODY_GOALS, LIFE_GOALS, bodyGoalsOf, goalConflict, lifeGoalsOf, needsPrimary, withGoals } from '../../domain/goals';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
@@ -130,6 +131,17 @@ export function GoalPicker({ p, child, onChange }: { p: Profile; child: boolean;
 }
 
 const STEPS = ['Persönliche Daten', 'Ziele', 'Aktivität', 'Präferenzen', 'Unverträglichkeiten', 'Lebensmittel', 'Dein Bedarf', 'Design'];
+/** Freundliche Überschriften je Schritt (Designvorlage „Erzähl uns von dir.“) */
+const HEADS: { title: string; sub: string }[] = [
+  { title: 'Erzähl uns von dir.', sub: 'Damit wir deine Ernährung optimal auf dich abstimmen können.' },
+  { title: 'Was möchtest du erreichen?', sub: 'Mehrere Ziele sind möglich.' },
+  { title: 'Wie aktiv bist du?', sub: 'Dein Alltag bestimmt deinen Energiebedarf.' },
+  { title: 'Wie isst du am liebsten?', sub: 'Wir planen nur, was zu dir passt.' },
+  { title: 'Was verträgst du nicht?', sub: 'Diese Regeln gelten für jedes Rezept und jeden Plan.' },
+  { title: 'Was magst du nicht?', sub: 'Optional – einzelne Lebensmittel ausschließen.' },
+  { title: 'Dein Tagesbedarf.', sub: 'Transparent berechnet – und jederzeit anpassbar.' },
+  { title: 'Dein Look.', sub: 'Wähle das Farbschema, das dir gefällt.' },
+];
 
 function BigOption({ label, text, icon, selected, onPress, testID, multi }: { label: string; text?: string; icon?: string; selected: boolean; onPress: () => void; testID?: string; multi?: boolean }) {
   return (
@@ -290,10 +302,8 @@ export function ProfileWizard({ mode, onDone, startStep = 0 }: { mode: 'onboardi
       case 0:
         return (
           <View style={{ gap: S.md }}>
-            <Text style={F.small}>Diese Angaben brauchen wir, um deinen Bedarf nachvollziehbar zu berechnen. Sie bleiben in deinem Konto und sind für niemanden sonst sichtbar.</Text>
-            <Field testID="ob-name" label="Vorname" value={name} onChangeText={setName} autoComplete="given-name" />
+            <Field plain testID="ob-name" label="Wie heißt du?" placeholder="Dein Vorname" value={name} onChangeText={setName} autoComplete="given-name" />
             <BirthDateField testID="ob-birth" value={birth} onChange={setBirth} />
-            <Text style={F.tiny}>Dein Alter wird automatisch berechnet und nach jedem Geburtstag aktualisiert – auch für den Bedarf.</Text>
             <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Geschlecht (für die Grundumsatz-Formel)</Text>
             <Segmented<Sex>
               label="Geschlecht"
@@ -305,17 +315,21 @@ export function ProfileWizard({ mode, onDone, startStep = 0 }: { mode: 'onboardi
                 { value: 'unspecified', label: 'keine Angabe' },
               ]}
             />
-            <Row style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: S.lg }}>
-              <HeightWheel testID="ob-height" value={num(height) ?? 170} onChange={(v) => setHeight(String(v))} />
-              <WeightWheel testID="ob-weight" value={num(weight) ?? 70} onChange={(v) => setWeight(String(v).replace('.', ','))} />
-            </Row>
+            <View style={{ flexDirection: tablet ? 'row' : 'column', gap: S.md }}>
+              <View style={{ flex: tablet ? 1 : undefined }}>
+                <HeightWheel testID="ob-height" title="Wie groß bist du?" value={num(height) ?? 170} onChange={(v) => setHeight(String(v))} />
+              </View>
+              <View style={{ flex: tablet ? 1 : undefined }}>
+                <WeightWheel testID="ob-weight" title="Wie viel wiegst du?" value={num(weight) ?? 70} onChange={(v) => setWeight(String(v).replace('.', ','))} />
+              </View>
+            </View>
             {!stepChild && (
               <View style={{ gap: S.sm }}>
                 <Pressable testID="ob-target-toggle" accessibilityRole="checkbox" aria-checked={!!target} onPress={() => setTarget(target ? '' : (weight || '70'))} style={{ flexDirection: 'row', gap: 10, alignItems: 'center', minHeight: 44 }}>
                   <Ionicons name={target ? 'checkbox' : 'square-outline'} size={24} color={C.navy} />
                   <Text style={[F.small, { flex: 1, color: C.navy }]}>Wunschgewicht festlegen (optional)</Text>
                 </Pressable>
-                {!!target && <WeightWheel testID="ob-target" title="Wunschgewicht" value={num(target) ?? 70} onChange={(v) => setTarget(String(v).replace('.', ','))} />}
+                 {!!target && <WeightWheel testID="ob-target" title="Dein Wunschgewicht" value={num(target) ?? 70} onChange={(v) => setTarget(String(v).replace('.', ','))} />}
               </View>
             )}
             {step1Errors.length > 0 && <Text style={[F.tiny, { color: C.ink }]}>Noch offen: {step1Errors.join(', ')}</Text>}
@@ -509,38 +523,56 @@ export function ProfileWizard({ mode, onDone, startStep = 0 }: { mode: 'onboardi
     }
   };
 
+  const head = HEADS[step];
+  const canNext = !((step === 0 && step1Errors.length > 0) || (step === 1 && !goalsComplete(p)) || (step === 2 && !p.activityLevel));
   return (
     <View style={{ flex: 1, backgroundColor: C.sand, paddingTop: mode === 'onboarding' ? insets.top : 0 }} testID="onboarding">
-      <View style={{ paddingHorizontal: S.lg, paddingTop: S.lg, gap: S.sm, maxWidth: 760, width: '100%', alignSelf: 'center' }}>
-        {mode === 'onboarding' && <Claim variant="subtle" align="left" sub={step === 0} />}
-        <Text style={F.eyebrow}>
-          Schritt {step + 1} von {STEPS.length}
-          {step === 5 ? ' · optional' : ''}
-        </Text>
-        <Text style={F.title} accessibilityRole="header">
-          {STEPS[step]}
-        </Text>
-        <View style={{ flexDirection: 'row', gap: 4 }} accessibilityElementsHidden>
+      <View style={{ paddingHorizontal: S.lg, paddingTop: S.lg, gap: S.md, maxWidth: 760, width: '100%', alignSelf: 'center' }}>
+        {mode === 'onboarding' && <Logo variant="stacked" size={30} onDark={false} align="left" />}
+        <View
+          style={{ flexDirection: 'row', gap: 6 }}
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel={`Schritt ${step + 1} von ${STEPS.length}: ${STEPS[step]}${step === 5 ? ' (optional)' : ''}`}
+          accessibilityValue={{ min: 1, max: STEPS.length, now: step + 1 }}
+          testID="ob-progress"
+        >
           {STEPS.map((_, i) => (
             <View key={i} style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: i <= step ? C.navy : C.sandDeep }} />
           ))}
         </View>
+        <Text style={[F.title, { fontSize: 32, lineHeight: 38, marginTop: S.sm }]} accessibilityRole="header" testID="ob-title">
+          {head.title}
+        </Text>
+        <Text style={[F.body, { marginTop: -S.xs }]}>{head.sub}</Text>
       </View>
-      <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.md, maxWidth: 760, width: '100%', alignSelf: 'center', paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.md, maxWidth: 760, width: '100%', alignSelf: 'center', paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
         {body()}
       </ScrollView>
-      <View style={{ flexDirection: 'row', gap: S.sm, padding: S.lg, paddingBottom: S.lg + insets.bottom, borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.card, justifyContent: tablet ? 'flex-end' : 'space-between' }}>
-        {step > 0 ? <Button kind="ghost" label="Zurück" icon="chevron-back" onPress={() => setStep(step - 1)} testID="ob-back" /> : mode === 'edit' ? <Button kind="ghost" label="Abbrechen" onPress={onDone} /> : <View />}
-        {step === 5 && <Button kind="soft" label="Überspringen" onPress={() => setStep(6)} testID="ob-skip" />}
-        {mode === 'edit' && step < STEPS.length - 1 && step !== 0 && <Button kind="soft" label="Speichern" onPress={finish} testID="ob-save" />}
-        <Button
-          testID="ob-next"
-          kind="primary"
-          label={step === STEPS.length - 1 ? (mode === 'edit' ? 'Speichern' : 'Los geht’s') : 'Weiter'}
-          icon={step === STEPS.length - 1 ? 'checkmark' : 'chevron-forward'}
-          disabled={(step === 0 && step1Errors.length > 0) || (step === 1 && !goalsComplete(p)) || (step === 2 && !p.activityLevel)}
-          onPress={next}
-        />
+      <View style={{ gap: S.sm, paddingHorizontal: S.lg, paddingTop: S.sm, paddingBottom: S.md + insets.bottom, maxWidth: 760, width: '100%', alignSelf: 'center' }}>
+        {(step === 5 || (mode === 'edit' && step < STEPS.length - 1 && step !== 0)) && (
+          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: S.sm }}>
+            {step === 5 && <Button kind="ghost" small label="Überspringen" onPress={() => setStep(6)} testID="ob-skip" />}
+            {mode === 'edit' && step < STEPS.length - 1 && step !== 0 && <Button kind="ghost" small label="Speichern und schließen" onPress={finish} testID="ob-save" />}
+          </View>
+        )}
+        <View style={{ flexDirection: 'row', gap: S.sm }}>
+          {step > 0 ? (
+            <Button kind="outline" big label="" a11y="Zurück" icon="chevron-back" onPress={() => setStep(step - 1)} testID="ob-back" style={{ alignSelf: 'auto', width: 56, paddingHorizontal: 0 }} />
+          ) : mode === 'edit' ? (
+            <Button kind="outline" big label="" a11y="Abbrechen" icon="close" onPress={onDone} style={{ alignSelf: 'auto', width: 56, paddingHorizontal: 0 }} />
+          ) : null}
+          <Button
+            testID="ob-next"
+            kind="accent"
+            big
+            style={{ flex: 1 }}
+            label={step === STEPS.length - 1 ? (mode === 'edit' ? 'Speichern' : 'Los geht’s') : 'Weiter'}
+            disabled={!canNext}
+            onPress={next}
+          />
+        </View>
+        {mode === 'onboarding' && <Text style={[F.small, { color: C.navy, textAlign: 'center' }]}>{BRAND_CLAIM}</Text>}
       </View>
     </View>
   );

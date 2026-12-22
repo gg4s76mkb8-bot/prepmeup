@@ -3,7 +3,7 @@ import { applyAlternatives, PROFILE_STATUS_LABEL, profileVerdict } from '../../d
 import { KINDS, KIND_LABEL, RecipeKind, classifyRecipe, kindsOf } from '../../domain/classify';
 import { uid, weekStartOf } from '../../domain/dates';
 import { computeNeeds } from '../../domain/needs';
-import { AlternativesPanel, CatTags, CategoryPanel, NutritionFocus, Picks, StatusBlock, StatusPill } from '../recipeParts';
+import { CatTags, CategoryPanel, NutritionFocus, Picks, ProfileCard, StatusPill } from '../recipeParts';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Image, Linking, Pressable, ScrollView, Text, View } from 'react-native';
@@ -198,7 +198,14 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
   return (
     <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.lg, paddingBottom: 48, maxWidth: 860 }} testID="recipe-detail">
       {r.photoUri ? (
-        <Image source={{ uri: r.photoUri }} style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: R.lg, backgroundColor: C.sandDeep }} accessibilityLabel={`Foto von ${r.title}`} />
+        <View>
+          <Image source={{ uri: r.photoUri }} style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 20, backgroundColor: C.sandDeep }} accessibilityLabel={`Foto von ${r.title}`} />
+          {r.importInfo?.site && (
+            <View style={{ position: 'absolute', left: 12, bottom: 12, backgroundColor: 'rgba(19,38,58,0.55)', borderRadius: R.pill, paddingHorizontal: 12, paddingVertical: 5 }}>
+              <Text style={{ fontFamily: FONT[600], fontSize: 14, color: C.white }}>{r.importInfo.site}</Text>
+            </View>
+          )}
+        </View>
       ) : (
         <View style={{ borderRadius: R.lg, backgroundColor: C.sandDeep, alignItems: 'center', justifyContent: 'center', paddingVertical: S.lg }}>
           <FoodThumb recipe={r} size={210} radius={105} />
@@ -208,25 +215,38 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} testID="detail-photos">
           {r.photoCandidates!.map((u, i) => (
             <Pressable key={u} testID={`detail-photo-${i}`} accessibilityRole="radio" aria-checked={u === r.photoUri} accessibilityLabel={`Bild ${i + 1} verwenden`} onPress={() => save({ ...r, photoUri: u })}>
-              <Image source={{ uri: u }} style={{ width: 56, height: 56, borderRadius: 10, borderWidth: 3, borderColor: u === r.photoUri ? C.pink : 'transparent' }} />
+              <Image source={{ uri: u }} style={{ width: 56, height: 56, borderRadius: 10, borderWidth: 3, borderColor: u === r.photoUri ? C.navy : 'transparent' }} />
             </Pressable>
           ))}
         </ScrollView>
       )}
-      <View style={{ gap: S.sm }}>
-        <Text style={F.title} accessibilityRole="header">
+      <View style={{ gap: S.md }}>
+        <Text style={[F.title, { fontFamily: FONT[700], letterSpacing: -0.4 }]} accessibilityRole="header">
           {r.title}
         </Text>
+        {!r.isIdea && <CategoryPanel cats={cats} onOverride={pickList.length ? undefined : (cid, v) => save({ ...r, catOverrides: { ...(r.catOverrides ?? {}), [cid]: v } })} testID="detail-cats" />}
+        <Row gap={18} style={{ alignItems: 'center' }}>
+          {r.minutes ? (
+            <Row gap={6} style={{ alignItems: 'center' }}>
+              <Ionicons name="time-outline" size={19} color={C.navy} />
+              <Text style={[F.body, F.num]}>{r.minutes} Min.</Text>
+            </Row>
+          ) : null}
+          <Row gap={6} style={{ alignItems: 'center' }}>
+            <Ionicons name="people-outline" size={19} color={C.navy} />
+            <Text style={[F.body, F.num]}>
+              {fmtNum(servings, 1)} {servings === 1 ? 'Portion' : 'Portionen'}
+            </Text>
+          </Row>
+        </Row>
         <Row gap={6} testID="detail-kinds">
           {kindsOf(r).map((k) => (
             <Tag key={k} label={KIND_LABEL[k]} tone="sand" />
           ))}
-          {r.minutes ? <Tag label={`${r.minutes} Min.`} tone="sand" /> : null}
           {r.tags.map((t) => (
             <Tag key={t} label={t} />
           ))}
         </Row>
-        {!r.isIdea && <CategoryPanel cats={cats} onOverride={pickList.length ? undefined : (cid, v) => save({ ...r, catOverrides: { ...(r.catOverrides ?? {}), [cid]: v } })} testID="detail-cats" />}
       </View>
       {base && (
         <Pressable testID="variant-base" accessibilityRole="link" onPress={() => (ui.selectedRecipe === r.id ? ui.selectRecipe(base.id) : ui.push({ name: 'recipe', id: base.id }))}>
@@ -255,11 +275,22 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
       )}
       {isFamilyRecipe && <Notice icon="people-outline" text="Gemeinsames Familienrezept – Änderungen sehen alle Familienmitglieder." />}
 
+      <NutritionFocus recipe={shown} servings={servings} onServings={setServings} need={{ protein: need.protein, kcal: need.kcal }} />
       {!r.isIdea && r.ingredients.length > 0 && (
-        <Card testID="recipe-check" style={{ gap: S.md }}>
-          <StatusBlock
+        <View testID="recipe-check" style={{ gap: S.md }}>
+          <ProfileCard
             verdict={verdict}
             testID="detail-status"
+            altTestID="detail-alts"
+            picks={picks}
+            onPick={(iid, o) =>
+              setPicks((p) => {
+                const n = { ...p };
+                if (o) n[iid] = o;
+                else delete n[iid];
+                return n;
+              })
+            }
             details={
               <View style={{ gap: 6 }}>
                 {chk.issues.map((iss) => {
@@ -300,7 +331,6 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
               </View>
             }
           />
-          <AlternativesPanel suggestions={verdict.suggestions} picks={picks} onPick={(iid, o) => setPicks((p) => { const n = { ...p }; if (o) n[iid] = o; else delete n[iid]; return n; })} testID="detail-alts" />
           {pickList.length > 0 && (
             <View style={{ gap: S.sm }} testID="variant-preview">
               <Text style={F.tiny}>Vorschau mit {pickList.length} Austausch{pickList.length > 1 ? 'en' : ''}: Zutaten, Mengen, Schritte, Nährwerte und Kategorien sind angepasst. Das Original bleibt erhalten.</Text>
@@ -310,11 +340,10 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
               </Row>
             </View>
           )}
-        </Card>
+        </View>
       )}
       {fam.active && <SuitabilityCard recipe={r} />}
 
-      <NutritionFocus recipe={shown} servings={servings} onServings={setServings} need={{ protein: need.protein, kcal: need.kcal }} />
 
       <Card>
         <SectionTitle title="Zutaten" sub={`für ${fmtNum(servings, 1)} Portionen`} />
