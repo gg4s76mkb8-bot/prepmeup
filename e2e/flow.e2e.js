@@ -423,10 +423,53 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Variante' }).first().click();
   await id('recipe-detail').waitFor();
   check((await id('recipe-detail').innerText()).includes('Deine Variante von „Spinat-Pfannkuchen“'), 'Variante mit Original verknüpft');
-  check((await id('profile-status').innerText()).includes('Passt zu deinem Profil'), 'Variante passt zum Profil');
+  check((await id('profile-status').count()) === 0 && (await id('suitability-card').count()) === 0, 'Detail: keine große Verträglichkeitsabfrage mehr');
+  {
+    const names = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="ing-"]:not([data-testid^="ing-hint"])')].map((e) => e.innerText).join(' | '));
+    check(!names.includes('Spinat') && names.includes('Zucchini'), 'Variante: Zucchini statt Spinat');
+  }
   await id('back').click().catch(() => {});
   await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Spinat-Pfannkuchen' }).filter({ hasNotText: 'Variante' }).first().click();
   await id('recipe-detail').waitFor();
+  {
+    // Aktionen als vier Icons oben rechts über dem Foto
+    const acts = await page.evaluate(() => ['recipe-fav', 'recipe-edit', 'recipe-share', 'recipe-mealprep'].map((t) => { const el = document.querySelector(`[data-testid="${t}"]`); const r = el.getBoundingClientRect(); return { t, x: r.x, y: r.y, w: r.width, h: r.height, text: el.innerText.trim(), label: el.getAttribute('aria-label') }; }));
+    const photo = await page.evaluate(() => { const el = document.querySelector('[data-testid="recipe-detail"] [data-testid="detail-photo"]') || document.querySelector('[data-testid="recipe-detail"] img'); return el ? el.getBoundingClientRect().y : 9999; });
+    const vw = page.viewportSize().width;
+    check(acts.every((a, i) => i === 0 || (a.x > acts[i - 1].x && Math.abs(a.y - acts[0].y) < 1)) && acts[3].x + acts[3].w > vw - 60 && acts.every((a) => a.y < photo), 'Vier Aktions-Icons nebeneinander oben rechts über dem Foto');
+    check(acts.every((a) => !/[A-Za-zÄÖÜäöü]/.test(a.text) && a.label && a.w >= 44 && a.h >= 44), 'Icons ohne Schriftzug, zugänglicher Name, Berührungsfläche ≥ 44 px');
+    check(/33, 70, 105/.test(await page.evaluate(() => [...document.querySelectorAll('[data-testid="recipe-share"] *')].map((e) => getComputedStyle(e).color).join(' '))), 'Icons in Harbor Navy (#214669)');
+    const det = await id('recipe-detail').innerText();
+    check(!/\b(Merken|Bearbeiten|Teilen|Als Meal Prep planen)\b/.test(det.replace(/Mit Familie teilen/g, '')), 'Keine großen Aktionsbuttons mit Schriftzug mehr');
+    const before = await id('recipe-fav').getAttribute('aria-pressed');
+    await id('recipe-fav').click();
+    await page.waitForTimeout(150);
+    check(before !== (await id('recipe-fav').getAttribute('aria-pressed')) && /Gemerkt|merken/.test(await id('recipe-fav').getAttribute('aria-label')), 'Lesezeichen ändert sich sichtbar beim Merken');
+    await id('recipe-fav').click();
+    // Hinweise direkt bei den Zutaten
+    const ings = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="ing-hint-"]')].map((e) => e.closest('[data-testid^="ing-"]:not([data-testid^="ing-hint"])').innerText.replace(/\s+/g, ' ')));
+    check(ings.some((t) => /Weizenmehl \(glutenhaltig\)/.test(t)), 'Zutat mit Hinweis: „Weizenmehl (glutenhaltig)“');
+    check(ings.some((t) => /Milch.*\(mit Laktose\)/.test(t)), 'Zutat mit Hinweis: „Milch (mit Laktose)“');
+    check(ings.some((t) => /Spinat.*\(potenziell histaminreich\)/.test(t)), 'Histamin unklar ⇒ „potenziell histaminreich“ (Profil mit Histamin)');
+    const hintSize = await page.evaluate(() => { const h = document.querySelector('[data-testid^="ing-hint-"]'); return [parseFloat(getComputedStyle(h).fontSize), parseFloat(getComputedStyle(h.parentElement).fontSize)]; });
+    check(hintSize[0] < hintSize[1], 'Hinweise in kleinerer, dezenter Schrift');
+    await page.locator('[data-testid^="ing-hint-"]').first().scrollIntoViewIfNeeded();
+    await page.evaluate(() => { const d = document.querySelector('[data-testid="recipe-detail"]'); const h = document.querySelector('[data-testid^="ing-hint-"]'); d.scrollBy(0, h.getBoundingClientRect().top - 200); });
+    await page.waitForTimeout(150);
+    await shot('17d-zutaten-hinweise');
+    // Austausch direkt an der Zutat aktualisiert den Hinweis
+    const altBtn = page.locator('[data-testid^="alt-ing_"], [data-testid^="alt-"]:not([data-testid^="alt-wheel"])').first();
+    const altId = (await altBtn.getAttribute('data-testid')).replace('alt-', '');
+    await altBtn.click();
+    const w2 = `alt-wheel-${altId}`;
+    await id(w2).waitFor();
+    await pickItem(w2, 'zucchini');
+    await id(`${w2}-confirm`).click();
+    await page.waitForTimeout(200);
+    const row = await id(`ing-${altId}`).innerText();
+    check(/Zucchini/.test(row) && !/histamin/.test(row), 'Austausch: Zutat und Hinweis automatisch aktualisiert');
+    await id('reset-alts').click();
+  }
   const proteinBig = await id('protein-per-serving').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   check(proteinBig >= 22, 'Protein prominent');
   {
@@ -646,7 +689,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check((await id('detail-cats').innerText()).includes('keine Zertifizierung'), 'Detail: Einstufung ausdrücklich keine Zertifizierung');
     check((await id('nutrition-card-unit').innerText()) === 'Nährwerte pro Stück' && (await id('detail-portions').innerText()) === '1 Kuchen · 12 Stücke' && (await id('detail-servings-plus').count()) === 0, 'Detail: Nährwerte pro Stück, „1 Kuchen · 12 Stücke“ ohne Plus/Minus');
     for (const t of ['recipe-edit', 'recipe-share', 'recipe-duplicate']) check(await id(t).isVisible(), `Aktion vorhanden: ${t.replace('recipe-', '')}`);
-    check(det.includes('Als Meal Prep planen') && det.includes('Zutaten') && det.includes('Zubereitung'), 'Detail: Meal Prep, Zutaten und Zubereitung');
+    check((await id('recipe-mealprep').getAttribute('aria-label')) === 'Als Meal Prep planen' && det.includes('Zutaten') && det.includes('Zubereitung'), 'Detail: Meal Prep, Zutaten und Zubereitung');
     const kcalPiece = (await id('nut-kcal').innerText()).split('\n').pop();
     await shot('14b-brownies-detail');
     // Bearbeiten: offene Merkmale ganz unten in „Ernährung & Verträglichkeit“
@@ -795,6 +838,78 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('recipe-search').fill('');
   }
 
+  // ── Rezeptfotos dauerhaft speichern ──
+  {
+    const fs = require('fs');
+    const os = require('os');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pmu-photo-'));
+    // gültiges Foto (PNG, 1600×1200) und eine defekte Datei
+    const png = Buffer.from(await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 1600; c.height = 1200; const g = c.getContext('2d'); const gr = g.createLinearGradient(0, 0, 1600, 1200); gr.addColorStop(0, '#7a4a2a'); gr.addColorStop(1, '#e9c49a'); g.fillStyle = gr; g.fillRect(0, 0, 1600, 1200); g.fillStyle = '#3b2314'; for (let i = 0; i < 40; i++) g.fillRect((i * 97) % 1500, (i * 61) % 1100, 90, 90); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
+    const good = path.join(dir, 'brownies.png');
+    const bad = path.join(dir, 'kaputt.jpg');
+    fs.writeFileSync(good, png);
+    fs.writeFileSync(bad, 'kein Bild');
+    const choose = async (file) => {
+      const [fc] = await Promise.all([page.waitForEvent('filechooser'), id('editor-photo-pick').click()]);
+      await fc.setFiles(file);
+    };
+    const photoOk = (tid) => page.evaluate((tid) => { const el = document.querySelector(`[data-testid="${tid}"]`); const img = el && (el.tagName === 'IMG' ? el : el.querySelector('img')); return !!img && img.complete && img.naturalWidth > 0 && el.getAttribute('data-photo') === 'media'; }, tid);
+    await id('tab-rezepte').click();
+    await id('recipe-search').fill('Bohnenbrownies');
+    await page.waitForTimeout(200);
+    const card = page.locator('[data-testid^="recipe-r_"]', { hasText: 'Bohnenbrownies' }).first();
+    const rid = (await card.getAttribute('data-testid')).replace('recipe-', '');
+    await card.click();
+    await id('recipe-detail').waitFor();
+    await id('recipe-edit').click();
+    await choose(bad);
+    await id('photo-error').waitFor({ timeout: 8000 });
+    check((await id('photo-error').innerText()).includes('konnte nicht gespeichert werden'), 'Fehlgeschlagener Upload: verständliche Fehlermeldung');
+    await choose(good);
+    await id('editor-photo').waitFor({ timeout: 10000 });
+    check((await id('photo-error').count()) === 0, 'Neues Foto: Fehlermeldung verschwindet');
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    await page.waitForTimeout(300);
+    check(await photoOk('detail-photo'), 'Foto in der Rezeptdetailansicht (aus dem Medienspeicher)');
+    const stored = await page.evaluate((rid) => { const raw = Object.keys(localStorage).map((k) => localStorage.getItem(k)).join(''); const m = raw.match(new RegExp(`"${rid}":\\{[^]*?"photoUri":"([^"]+)"`)); return { ref: m && m[1], blob: /"photoUri":"blob:/.test(raw), data: raw.includes('data:image') }; }, rid);
+    check(!!stored.ref && stored.ref.startsWith('media:') && !stored.blob && !stored.data, `Rezept speichert nur die dauerhafte Referenz (${stored.ref?.slice(0, 12)}…), keine temporäre Bildadresse`);
+    // Zutaten ändern und erneut speichern: Foto bleibt
+    await id('recipe-edit').click();
+    await id('ing-amount-0').fill('450');
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    await page.waitForTimeout(300);
+    check(await photoOk('detail-photo'), 'Nach Zutatenänderung und erneutem Speichern: Foto bleibt erhalten');
+    // Meal Prep über das Kalender-Icon ⇒ Wochenplan zeigt das Foto
+    await id('recipe-mealprep').click();
+    await id('batch-sheet').waitFor();
+    check(true, 'Kalender-Icon öffnet die Meal-Prep-Planung');
+    await id('batch-day-2').click();
+    await id('batch-save').click();
+    await page.waitForTimeout(300);
+    // Neuladen (wie App schließen/öffnen): Foto aus dem lokalen Medienspeicher
+    await page.reload();
+    await id('tab-rezepte').waitFor();
+    await id('tab-rezepte').click();
+    await id('recipe-search').fill('Bohnenbrownies');
+    await page.waitForTimeout(800);
+    check(await photoOk(`card-photo-${rid}`), 'Nach dem Neuladen: Foto in der Kachel');
+    await shot('17a-foto-kachel');
+    await page.locator(`[data-testid="recipe-${rid}"]`).click();
+    await id('recipe-detail').waitFor();
+    await page.waitForTimeout(500);
+    check(await photoOk('detail-photo'), 'Nach dem Neuladen: Foto in der Detailansicht');
+    await shot('17b-foto-detail');
+    await id('back').click();
+    await id('recipe-search').fill('');
+    await id('tab-woche').click();
+    await page.waitForTimeout(800);
+    const weekPhoto = await page.evaluate(() => [...document.querySelectorAll('[data-photo="media"]')].some((el) => { const img = el.tagName === 'IMG' ? el : el.querySelector('img'); return img && img.naturalWidth > 0; }));
+    check(weekPhoto, 'Wochenplan zeigt das gespeicherte Foto');
+    await id('tab-rezepte').click();
+  }
+
   // ── iPad: Kartenraster neben der Hauptnavigation, eigene Detailseite ──
   for (const [w, h, name, cols] of [[1180, 820, 'quer', '3'], [820, 1180, 'hoch', '2']]) {
     await page.setViewportSize({ width: w, height: h });
@@ -835,6 +950,13 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
         return { p: q('nut-protein'), v: q('nut-veg'), f: q('nut-fruit'), ring: q('protein-ring'), more: q('nutrition-more'), z };
       });
       check(o.p.x < o.v.x && o.v.x < o.f.x && Math.abs(o.p.y - o.f.y) < 2 && o.ring && o.z && o.more.y > o.z.y, `iPad ${name}: oben Protein · Gemüse · Obst mit Ring, weitere Nährwerte unten`);
+    }
+    {
+      const g = await page.evaluate(() => {
+        const r = (t) => document.querySelector(`[data-testid="${t}"]`)?.getBoundingClientRect();
+        return { acts: ['recipe-fav', 'recipe-edit', 'recipe-share', 'recipe-mealprep'].map(r), photo: r('detail-photo') || document.querySelector('[data-testid="recipe-detail"] img')?.getBoundingClientRect(), detail: document.querySelector('[data-testid="recipe-detail"] > div')?.getBoundingClientRect() };
+      });
+      check(g.acts.every((x) => x && x.width >= 44) && g.acts.every((x, i) => i === 0 || (x.x > g.acts[i - 1].x && Math.abs(x.y - g.acts[0].y) < 1)) && g.acts[3].right > g.detail.right - 40 && (!g.photo || g.acts[0].bottom <= g.photo.top + 1), `iPad ${name}: vier Icons oben rechts über dem Foto`);
     }
     if (name === 'quer') await shot('12b-ipad-rezept-detail');
     await id('back').click();

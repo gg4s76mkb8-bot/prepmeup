@@ -2,9 +2,11 @@ import { KINDS, KIND_LABEL, RecipeKind, classifyRecipe, ingredientsKey, kindsFro
 import { CategoryEditor } from '../recipeParts';
 import { CAKE_LABEL, CAKE_PIECES } from '../../domain/cake';
 import { Ionicons } from '@expo/vector-icons';
+import { keepImportedPhoto, savePhoto } from '../../media/photos';
+import { RecipePhoto } from '../RecipePhoto';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useMemo, useRef, useState } from 'react';
-import { Image, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { uid } from '../../domain/dates';
 import { FOODS, FOOD_BY_ID, matchFood, normalizeName } from '../../domain/foods';
 import { RecipeDraft } from '../../domain/instagram';
@@ -38,19 +40,6 @@ const toNum = (s: string): number | undefined => parseAmount(s);
 const numStr = (n?: number) => (n === undefined ? '' : String(Math.round(n * 100) / 100).replace('.', ','));
 /** Mengen in Küchenmaßen als Bruch vorbelegen (0,5 Päckchen → ½) */
 const amountStr = (n: number | undefined, unit: Unit) => (n === undefined ? '' : fractionUnit(unit) ? fmtFraction(n) : numStr(n));
-
-async function persistPhoto(uri: string): Promise<string> {
-  if (Platform.OS === 'web') return uri;
-  try {
-    const FS = await import('expo-file-system/legacy');
-    if (!FS.documentDirectory) return uri;
-    const dest = `${FS.documentDirectory}photo_${Date.now()}.jpg`;
-    await FS.copyAsync({ from: uri, to: dest });
-    return dest;
-  } catch {
-    return uri;
-  }
-}
 
 export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }> }) {
   const ui = useUi();
@@ -174,18 +163,38 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   if (!recipe.isIdea && kinds.length === 0) problems.push('Mindestens eine Rezeptart wählen');
   const openIssues = ings.filter((i) => i.name.trim() && (toNum(i.amount) === undefined || i.issues.length > 0)).length;
 
-  const save = () => {
+  const save = async () => {
     setTried(true);
-    if (problems.length) return;
-    store.upsertRecipe(recipe);
+    if (problems.length || photoBusy) return;
+    // importierte Webfotos möglichst in den eigenen Medienspeicher übernehmen (sonst bleibt die https-Adresse)
+    const kept = recipe.photoUri && !recipe.photoUri.startsWith('media:') ? await keepImportedPhoto(recipe.photoUri).catch(() => recipe.photoUri) : recipe.photoUri;
+    store.upsertRecipe(kept === recipe.photoUri ? recipe : { ...recipe, photoUri: kept });
     ui.close();
     ui.showToast(existing ? 'Rezept gespeichert' : recipe.isIdea ? 'Als Rezeptidee gespeichert' : 'Rezept angelegt');
     ui.openRecipe(recipe.id);
   };
 
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState<string | undefined>();
+  /** Foto sofort dauerhaft im Medienspeicher ablegen – nie die temporäre Adresse der Bildauswahl */
   const pickPhoto = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, allowsEditing: true, aspect: [4, 3] });
-    if (!res.canceled && res.assets[0]) setPhotoUri(await persistPhoto(res.assets[0].uri));
+    setPhotoError(undefined);
+    let res: ImagePicker.ImagePickerResult;
+    try {
+      res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8, allowsEditing: true, aspect: [4, 3] });
+    } catch {
+      setPhotoError('Die Fotoauswahl konnte nicht geöffnet werden. Bitte erlaube den Zugriff auf deine Fotos und versuche es erneut.');
+      return;
+    }
+    if (res.canceled || !res.assets[0]) return;
+    setPhotoBusy(true);
+    try {
+      setPhotoUri(await savePhoto(res.assets[0].uri, { width: res.assets[0].width }));
+    } catch (e) {
+      setPhotoError(e instanceof Error ? e.message : 'Das Foto konnte nicht gespeichert werden.');
+    } finally {
+      setPhotoBusy(false);
+    }
   };
 
   const toggle = <T,>(arr: T[], v: T) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
@@ -211,10 +220,11 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       {tried && problems.length > 0 && <Notice tone="pink" icon="alert-circle-outline" text={problems.join(' · ')} />}
       <Field label="Titel" value={title} onChangeText={setTitle} placeholder="z. B. Linsen-Dal" testID="editor-title" />
       <Row>
-        {photoUri ? <Image source={{ uri: photoUri }} style={{ width: 88, height: 66, borderRadius: 12 }} /> : null}
-        <Button icon="image-outline" label={photoUri ? 'Foto ändern' : 'Foto hinzufügen (optional)'} kind="soft" small onPress={pickPhoto} />
-        {photoUri && <Button label="Foto entfernen" kind="ghost" small onPress={() => setPhotoUri(undefined)} />}
+        {photoUri ? <RecipePhoto uri={photoUri} testID="editor-photo" style={{ width: 88, height: 66, borderRadius: 12 }} fallback={null} /> : null}
+        <Button testID="editor-photo-pick" icon="image-outline" label={photoBusy ? 'Foto wird gespeichert …' : photoUri ? 'Foto ändern' : 'Foto hinzufügen (optional)'} kind="soft" small disabled={photoBusy} onPress={pickPhoto} />
+        {photoUri && !photoBusy && <Button testID="editor-photo-remove" label="Foto entfernen" kind="ghost" small onPress={() => setPhotoUri(undefined)} />}
       </Row>
+      {photoError && <Notice tone="pink" icon="alert-circle-outline" text={photoError} testID="photo-error" />}
       <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }} gap={S.lg}>
         <View style={{ gap: 6 }}>
           <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>{cake ? 'Rezeptmenge' : 'Portionen (Rezeptmenge)'}</Text>

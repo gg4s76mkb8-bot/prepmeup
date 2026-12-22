@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { CAKE_LABEL, CAKE_PIECES } from '../../domain/cake';
 import * as Clipboard from 'expo-clipboard';
+import { keepImportedPhoto, savePhoto } from '../../media/photos';
+import { RecipePhoto } from '../RecipePhoto';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { applyAlternatives, profileVerdict } from '../../domain/alternatives';
 import { KINDS, KIND_LABEL, RecipeKind, classifyRecipe, confirmedCategories, openCategories, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { uid } from '../../domain/dates';
@@ -191,7 +193,14 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     try {
       const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
       if (!res.canceled && res.assets[0]) {
-        const uri = res.assets[0].uri;
+        // sofort dauerhaft speichern – die Adresse der Bildauswahl ist nur vorübergehend gültig
+        let uri: string;
+        try {
+          uri = await savePhoto(res.assets[0].uri, { width: res.assets[0].width });
+        } catch (e) {
+          ui.showToast(e instanceof Error ? e.message : 'Das Foto konnte nicht gespeichert werden.');
+          return;
+        }
         if (draft) {
           setDraft({ ...draft, photoCandidates: [uri, ...draft.photoCandidates] });
           setPhoto(uri);
@@ -212,14 +221,16 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const cats = useMemo(() => (adapted ? classifyRecipe(adapted) : []), [adapted]);
   const famOk = fam.active && fam.can('editRecipes');
 
-  const save = () => {
+  const save = async () => {
     if (!base || !draft) return;
-    const r = { ...base, title: title.trim() || base.title };
+    // gewähltes Webfoto möglichst in den eigenen Medienspeicher übernehmen (sonst bleibt die https-Adresse)
+    const kept = await keepImportedPhoto(base.photoUri).catch(() => base.photoUri);
+    const r = { ...base, photoUri: kept, title: title.trim() || base.title };
     if (toFamily && famOk) upsertFam({ ...r, familyId: fam.family?.id });
     else store.upsertRecipe(r);
     let msg = 'Rezept gespeichert';
     if (pickList.length && asVariant && adapted && !(toFamily && famOk)) {
-      const v: Recipe = { ...adapted, id: uid('r'), title: `${r.title} (meine Variante)`, variantOf: r.id, catOverrides: undefined };
+      const v: Recipe = { ...adapted, photoUri: kept, id: uid('r'), title: `${r.title} (meine Variante)`, variantOf: r.id, catOverrides: undefined };
       store.upsertRecipe(v);
       msg = 'Rezept und Variante gespeichert';
     }
@@ -228,9 +239,10 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     ui.showToast(msg);
   };
 
-  const saveIdea = () => {
+  const saveIdea = async () => {
     const r = ideaFromLink(url!, partial?.title);
-    store.upsertRecipe({ ...r, photoUri: partial?.photoCandidates[0], importInfo: { from: detectSource(url!) === 'instagram' ? 'instagram' : 'web', taken: ['Quellenlink'], missing: ['Zutaten', 'Zubereitungsschritte'], site: siteName(url!) } });
+    const kept = await keepImportedPhoto(partial?.photoCandidates[0]).catch(() => partial?.photoCandidates[0]);
+    store.upsertRecipe({ ...r, photoUri: kept, importInfo: { from: detectSource(url!) === 'instagram' ? 'instagram' : 'web', taken: ['Quellenlink'], missing: ['Zutaten', 'Zubereitungsschritte'], site: siteName(url!) } });
     ui.close();
     ui.openRecipe(r.id);
     ui.showToast('Als Rezeptidee gespeichert');
@@ -303,7 +315,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                 <Button testID="import-draft" icon="sparkles-outline" label="Text aufbereiten" kind="accent" disabled={text.trim().length < 10} onPress={() => accept(draftFromText(text, url, partial?.photoCandidates[0]))} />
                 <Button testID="import-shot" icon="image-outline" label="Screenshot / Foto" kind="soft" onPress={pickPhoto} />
               </Row>
-              {!!partial?.photoCandidates.length && <Image source={{ uri: partial.photoCandidates[0] }} accessibilityLabel="Gewähltes Bild" style={{ width: 72, height: 72, borderRadius: 12 }} />}
+              {!!partial?.photoCandidates.length && <RecipePhoto uri={partial.photoCandidates[0]} label="Gewähltes Bild" style={{ width: 72, height: 72, borderRadius: 12 }} fallback={null} />}
               <Text style={F.tiny}>Tipp: Auf iPhone und iPad lässt sich Text in Screenshots direkt markieren und kopieren (Live Text). Fehlende Mengen werden markiert, nie erfunden.</Text>
             </View>
           )}
@@ -319,7 +331,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
           <View style={{ gap: S.sm }}>
             <View>
               {photo ? (
-                <Image testID="import-photo" source={{ uri: photo }} accessibilityLabel={`Foto: ${title}`} style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 20, backgroundColor: C.sandDeep }} />
+                <RecipePhoto testID="import-photo" uri={photo} label={`Foto: ${title}`} style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 20, backgroundColor: C.sandDeep }} fallback={null} />
               ) : (
                 <View style={{ alignItems: 'center', backgroundColor: C.sandDeep, borderRadius: 20, paddingVertical: S.md }}>
                   <FoodThumb recipe={base} size={140} radius={70} />
@@ -336,7 +348,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                 {draft.photoCandidates.length > 1 &&
                   draft.photoCandidates.map((u, i) => (
                     <Pressable key={u} testID={`import-photo-${i}`} accessibilityRole="radio" aria-checked={u === photo} accessibilityLabel={`Bild ${i + 1}`} onPress={() => setPhoto(u)}>
-                      <Image source={{ uri: u }} style={{ width: 56, height: 56, borderRadius: 12, borderWidth: 3, borderColor: u === photo ? C.navy : 'transparent' }} />
+                      <RecipePhoto uri={u} style={{ width: 56, height: 56, borderRadius: 12, borderWidth: 3, borderColor: u === photo ? C.navy : 'transparent' }} fallback={null} />
                     </Pressable>
                   ))}
                 <Pressable testID="import-own-photo" accessibilityRole="button" accessibilityLabel="Eigenes Foto wählen" onPress={pickPhoto} style={{ width: 56, height: 56, borderRadius: 12, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' }}>

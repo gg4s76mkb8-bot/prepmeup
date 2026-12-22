@@ -173,6 +173,79 @@ async function waitFor(fn, ms = 10000) {
   const p3 = await waitFor(async () => ((await profileDoc(uid))?.theme === 'harbor' ? true : undefined));
   check(!!p3, 'Profileinstellungen: Schema jederzeit änderbar und synchronisiert');
 
+  // ── Rezeptfotos: im Konto gespeichert, auf anderen Geräten und nach erneuter Anmeldung vorhanden ──
+  {
+    const os = require('os');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pmu-photo-'));
+    const png = Buffer.from(await a.page.evaluate(() => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d'); g.fillStyle = '#c98b5a'; g.fillRect(0, 0, 1200, 900); g.fillStyle = '#5b3420'; for (let i = 0; i < 30; i++) g.fillRect((i * 113) % 1100, (i * 71) % 800, 80, 80); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
+    const file = path.join(dir, 'milchreis.png');
+    fs.writeFileSync(file, png);
+    const photoOk = (dev, sel) => dev.page.evaluate((sel) => { const el = document.querySelector(sel); const img = el && (el.tagName === 'IMG' ? el : el.querySelector('img')); return !!img && img.complete && img.naturalWidth > 0 && el.getAttribute('data-photo') === 'media'; }, sel);
+    const openCard = async (dev) => {
+      await dev.id('tab-rezepte').click();
+      await dev.id('recipe-search').fill('Milchreis');
+    };
+    await a.id('tab-rezepte').click();
+    await a.id('import-recipe').click();
+    await a.id('import-text-mode').click();
+    await a.id('import-caption').fill('Milchreis\nFür 4 Portionen\n\nZutaten:\n- 1 l Milch\n- 200 g Milchreis\n- 40 g Zucker\n\nZubereitung:\n1. Alles aufkochen und 30 Minuten quellen lassen.');
+    await a.id('import-draft').click();
+    await a.id('import-review').waitFor();
+    await a.id('import-save').click();
+    await a.id('recipe-detail').waitFor();
+    await a.id('recipe-edit').click();
+    const [fc] = await Promise.all([a.page.waitForEvent('filechooser'), a.id('editor-photo-pick').click()]);
+    await fc.setFiles(file);
+    await a.id('editor-photo').waitFor({ timeout: 10000 });
+    await a.id('editor-save').click();
+    await a.id('recipe-detail').waitFor();
+    const media = await waitFor(async () => {
+      const r = await fetch(`http://${HOST}:8080/v1/projects/${PROJECT}/databases/(default)/documents/users/${uid}/media`, { headers: owner });
+      const docs = (await r.json()).documents ?? [];
+      return docs.length ? docs : undefined;
+    }, 15000);
+    check(!!media && media[0].fields.v.stringValue.startsWith('data:image/jpeg;base64,') && media[0].fields.v.stringValue.length < 900000, 'Foto verkleinert im Medienspeicher des Kontos (users/{uid}/media)');
+    // Gerät 2 (gleiches Konto): Foto kommt über das Konto
+    await openCard(b);
+    const onB = await waitFor(async () => ((await photoOk(b, '[data-testid^="card-photo-"]')) ? true : undefined), 15000);
+    check(!!onB, 'Gerätewechsel: Foto erscheint auf dem zweiten Gerät');
+    await b.page.reload();
+    await b.id('tab-rezepte').waitFor({ timeout: 20000 });
+    await openCard(b);
+    const afterReload = await waitFor(async () => ((await photoOk(b, '[data-testid^="card-photo-"]')) ? true : undefined), 15000);
+    check(!!afterReload, 'Neuladen der Seite: Foto bleibt');
+    // Abmelden und erneut anmelden
+    await b.id('tab-profil').click();
+    await b.id('logout').first().click();
+    await b.id('auth-card').waitFor({ timeout: 15000 });
+    await b.id('auth-email').fill(EMAIL);
+    await b.id('auth-password').fill(PASSWORD);
+    await b.id('auth-login').click();
+    await b.id('tab-heute').waitFor({ timeout: 20000 });
+    await openCard(b);
+    const afterLogin = await waitFor(async () => ((await photoOk(b, '[data-testid^="card-photo-"]')) ? true : undefined), 15000);
+    check(!!afterLogin, 'Erneute Anmeldung: Foto weiterhin vorhanden');
+    // ganz neues Gerät
+    const n = await device();
+    await n.page.goto(base);
+    await n.id('auth-card').waitFor();
+    await n.id('auth-email').fill(EMAIL);
+    await n.id('auth-password').fill(PASSWORD);
+    await n.id('auth-login').click();
+    await n.id('tab-heute').waitFor({ timeout: 20000 });
+    await openCard(n);
+    const onNew = await waitFor(async () => ((await photoOk(n, '[data-testid^="card-photo-"]')) ? true : undefined), 15000);
+    check(!!onNew, 'Neues Gerät: Foto nach der Anmeldung vorhanden');
+    await n.page.locator('[data-testid^="recipe-r_"]').first().click();
+    await n.id('recipe-detail').waitFor();
+    const det = await waitFor(async () => ((await photoOk(n, '[data-testid="detail-photo"]')) ? true : undefined), 15000);
+    check(!!det, 'Neues Gerät: Foto auch in der Detailansicht');
+    await n.page.screenshot({ path: path.join(SHOTS, '17c-foto-neues-geraet.png') });
+    // Fremdes Konto darf das Foto nicht lesen
+    const foreign = await fetch(`http://${HOST}:8080/v1/projects/${PROJECT}/databases/(default)/documents/users/${uid}/media`);
+    check(foreign.status === 403 || foreign.status === 401, 'Medienspeicher nur für das eigene Konto lesbar');
+  }
+
   // ── Konto von der Inhaberin/dem Inhaber angelegt (ohne Registrierungsformular): Einwilligung beim ersten Login ──
   const ADMIN_EMAIL = 'eingeladen-e2e@example.com';
   const su = await (await fetch(`http://${HOST}:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: ADMIN_EMAIL, password: PASSWORD, returnSecureToken: true }) })).json();

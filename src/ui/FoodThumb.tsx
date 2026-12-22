@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
-import { Image, View } from 'react-native';
+import { View } from 'react-native';
+import { RecipePhoto } from './RecipePhoto';
 import { rng } from '../domain/dates';
 import { FOOD_BY_ID, Food } from '../domain/foods';
 import { ingredientNutrition } from '../domain/nutrition';
@@ -12,17 +13,10 @@ import { C, shadow } from './theme';
  */
 export function FoodThumb({ recipe, size = 72, radius }: { recipe: Pick<Recipe, 'id' | 'photoUri' | 'ingredients' | 'category' | 'title'>; size?: number; radius?: number }) {
   const br = radius ?? Math.round(size * 0.26);
-  if (recipe.photoUri) {
-    return (
-      <Image
-        source={{ uri: recipe.photoUri }}
-        style={{ width: size, height: size, borderRadius: br, backgroundColor: C.sandDeep }}
-        accessibilityIgnoresInvertColors
-        accessibilityLabel={`Foto: ${recipe.title}`}
-      />
-    );
-  }
-  return <Plate recipe={recipe} size={size} radius={br} />;
+  const plate = <Plate recipe={recipe} size={size} radius={br} />;
+  if (recipe.photoUri)
+    return <RecipePhoto uri={recipe.photoUri} style={{ width: size, height: size, borderRadius: br, backgroundColor: C.sandDeep }} label={`Foto: ${recipe.title}`} fallback={plate} />;
+  return plate;
 }
 
 type Piece = { x: number; y: number; w: number; h: number; r: number; rot: number; color: string; border?: string };

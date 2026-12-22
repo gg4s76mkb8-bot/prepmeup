@@ -48,13 +48,21 @@ service cloud.firestore {
       return request.resource.data.v is string && request.resource.data.v.size() < 900000;
     }
 
+    // Rezeptfotos im Medienspeicher: verkleinertes JPEG als data:-URL (unter der Dokumentgrenze)
+    function validPhoto() {
+      return request.resource.data.v is string
+        && request.resource.data.v.size() < 900000
+        && request.resource.data.v.matches('^data:image/(jpeg|png|webp);base64,.*');
+    }
+
     // ---------- Persönliche Daten ----------
     match /users/{uid} {
       allow read, write: if signedIn() && request.auth.uid == uid;
       match /{col}/{docId} {
         allow read, delete: if signedIn() && request.auth.uid == uid;
         allow create, update: if signedIn() && request.auth.uid == uid
-          && col in ['state', 'recipes', 'weeks', 'checked', 'events', 'sport', 'extras'];
+          && col in ['state', 'recipes', 'weeks', 'checked', 'events', 'sport', 'extras', 'media']
+          && (col != 'media' || validPhoto());
       }
     }
 
@@ -143,6 +151,12 @@ service cloud.firestore {
       match /recipes/{id} {
         allow read: if isMember(fid);
         allow write: if perm(fid, 'recipes') && (request.method == 'delete' || validPayload());
+      }
+      // Fotos der Familienrezepte: lesen alle Mitglieder; hinzufügen darf, wer Rezepte bearbeiten darf
+      match /media/{id} {
+        allow read: if isMember(fid);
+        allow create, update: if perm(fid, 'recipes') && validPhoto();
+        allow delete: if perm(fid, 'recipes');
       }
       match /pantry/{id} {
         allow read: if isMember(fid);

@@ -1,29 +1,31 @@
 import { useRules } from '../people';
-import { CAKE_LABEL, CAKE_PIECES, isCake, portionWord } from '../../domain/cake';
-import { applyAlternatives, PROFILE_STATUS_LABEL, profileVerdict } from '../../domain/alternatives';
+import { CAKE_LABEL, CAKE_PIECES, isCake,} from '../../domain/cake';
+import { applyAlternatives, profileVerdict } from '../../domain/alternatives';
 import { KINDS, KIND_LABEL, classifyRecipe, confirmedCategories, confirmedLabels, kindsOf } from '../../domain/classify';
 import { profileFit } from '../../domain/fit';
 import { uid, weekStartOf } from '../../domain/dates';
 import { computeNeeds } from '../../domain/needs';
-import { ConfirmedCats, DietLabels, NutritionFocus, Picks, ProfileCard } from '../recipeParts';
+import { AltWheel, ConfirmedCats, DietLabels, NutritionFocus, Picks, optKey as altKey } from '../recipeParts';
+import { hintText, ingredientHints } from '../../domain/hints';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useRef, useState } from 'react';
 import { Image, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { FOOD_BY_ID, NUTRITION_SOURCE } from '../../domain/foods';
 import { ingredientNutrition, recipeNutrition, scaleIngredients } from '../../domain/nutrition';
 import { recipeShareText } from '../../domain/shareText';
-import { CELIAC_NOTE, RecipeCheck, STATUS_LABEL, allergenText, checkRecipe, glutenOf } from '../../domain/rules';
+import { RecipeCheck, STATUS_LABEL, allergenText, checkRecipe,} from '../../domain/rules';
 import { storageText } from '../../domain/mealprep';
+import { RecipePhoto } from '../RecipePhoto';
 import { FoodThumb } from '../FoodThumb';
-import { Recipe, SLOT_LABEL } from '../../domain/types';
+import { Recipe,} from '../../domain/types';
 import { fmtAmount, fmtNum } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { useFamily } from '../../store/family';
-import { checkForRules, Suitability, SUITABILITY_ICON, SUITABILITY_LABEL, worst } from '../../domain/suitability';
+import { checkForRules, SUITABILITY_LABEL,} from '../../domain/suitability';
 import { useAllRecipes, useFamilyCtx } from '../people';
-import { Button, Card, Chip, Empty, Field, IconButton, Notice, Row, SectionTitle, Stepper, Tag } from '../components';
+import { Button, Card, Chip, Empty, Field, IconButton, Notice, Row, SectionTitle, Tag } from '../components';
 import { useLayout } from '../hooks';
-import { C, F, R, S, shadow, FONT } from '../theme';
+import { BRAND, C, F, R, S, shadow, FONT } from '../theme';
 import { shareText, useUi } from '../uiStore';
 
 const STATUS_ICON: Record<RecipeCheck['status'], React.ComponentProps<typeof Ionicons>['name']> = {
@@ -60,11 +62,7 @@ function RecipeCard({ r, onPress }: { r: Recipe; onPress: () => void }) {
       style={({ pressed }) => [{ backgroundColor: C.white, borderRadius: 22, overflow: 'hidden', flex: 1 }, shadow, pressed && { opacity: 0.9 }]}
     >
       <View style={{ width: '100%', aspectRatio: 16 / 10, backgroundColor: C.sandDeep, alignItems: 'center', justifyContent: 'center' }}>
-        {r.photoUri ? (
-          <Image source={{ uri: r.photoUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" accessibilityIgnoresInvertColors />
-        ) : (
-          <FoodThumb recipe={r} size={120} radius={60} />
-        )}
+        <RecipePhoto uri={r.photoUri} testID={`card-photo-${r.id}`} style={{ width: '100%', height: '100%' }} fallback={<FoodThumb recipe={{ ...r, photoUri: undefined }} size={120} radius={60} />} />
         {r.isIdea && (
           <View style={{ position: 'absolute', left: 10, top: 10, backgroundColor: C.pink, borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 2 }}>
             <Text style={[F.tiny, { color: C.ink, fontFamily: FONT[800], fontSize: 11 }]}>Idee</Text>
@@ -222,11 +220,10 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
   const [servings, setServings] = useState(initialServings ?? r?.servings ?? 1);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [picks, setPicks] = useState<Picks>({});
+  const [openAlt, setOpenAlt] = useState<string | undefined>();
   const rules = useRules();
   const need = useMemo(() => computeNeeds(store.profile), [store.profile]);
   const verdict = useMemo(() => (r ? profileVerdict(r, rules) : undefined), [r, rules]);
-  // Sicherheitsrelevantes (ungeeignet, Warnhinweise) bleibt vor den Zutaten; sonst steht die Profilprüfung unten
-  const urgentCheck = !!verdict && (verdict.status === 'unsuitable' || verdict.safety.length > 0);
   const pickList = Object.entries(picks).map(([ingredientId, opt]) => ({ ingredientId, opt }));
   const shown = useMemo(() => (r && pickList.length ? applyAlternatives(r, pickList) : r), [r, picks]); // eslint-disable-line react-hooks/exhaustive-deps
   const cats = useMemo(() => (shown ? classifyRecipe(shown) : []), [shown]);
@@ -237,7 +234,6 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
   const scaled = cake ? shown.ingredients : scaleIngredients(shown, servings);
   const chk = checkRecipe(r, rules);
   const save = (x: Recipe) => (isFamilyRecipe ? upsertFam(x) : store.upsertRecipe(x));
-  const confirmGluten = (ingId: string) => save({ ...r, ingredients: r.ingredients.map((i) => (i.id === ingId ? { ...i, glutenFreeConfirmed: true } : i)) });
   const base = r.variantOf ? all[r.variantOf] : undefined;
   const myVariants = Object.values(all).filter((x) => x.variantOf === r.id);
   const saveVariant = () => {
@@ -249,73 +245,36 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
     ui.push({ name: 'recipe', id: v.id });
   };
   const missing = r.importInfo?.missing.filter((x) => !/Foto|Zeit/.test(x)) ?? [];
-  const checkCard = !r.isIdea && r.ingredients.length > 0 && (
-      <View testID="recipe-check" style={{ gap: S.md }}>
-        <ProfileCard
-          verdict={verdict}
-          testID="detail-status"
-          hideOpen
-          altTestID="detail-alts"
-          picks={picks}
-          onPick={(iid, o) =>
-            setPicks((p) => {
-              const n = { ...p };
-              if (o) n[iid] = o;
-              else delete n[iid];
-              return n;
-            })
-          }
-          details={
-            <View style={{ gap: 6 }}>
-              {chk.issues.length > 0 && (
-                <Text style={F.tiny} testID="detail-check-hint">
-                  {chk.issues.length} Hinweis{chk.issues.length === 1 ? '' : 'e'} zur Prüfung – unter „Bearbeiten“ im Abschnitt „Ernährung & Verträglichkeit“.
-                </Text>
-              )}
-              <Text style={F.tiny}>
-                <Text style={{ fontFamily: FONT[700], color: C.navy }}>Allergene: </Text>
-                {allergenText(chk.allergens)}
-              </Text>
-              <Text style={F.tiny}>
-                <Text style={{ fontFamily: FONT[700], color: C.navy }}>Lagerung: </Text>
-                {storageText(r, store.profile)}
-              </Text>
-              {chk.notes.map((x) => (
-                <Text key={x} style={F.tiny}>
-                  • {x}
-                </Text>
-              ))}
-              {rules.celiac && <Text style={F.tiny}>• {CELIAC_NOTE}</Text>}
-            </View>
-          }
-        />
-        {pickList.length > 0 && (
-          <View style={{ gap: S.sm }} testID="variant-preview">
-            <Text style={F.tiny}>Vorschau mit {pickList.length} Austausch{pickList.length > 1 ? 'en' : ''}: Zutaten, Mengen, Schritte, Nährwerte und Kategorien sind angepasst. Das Original bleibt erhalten.</Text>
-            <Row>
-              <Button testID="save-variant" small kind="accent" icon="bookmark-outline" label="Als meine Variante speichern" onPress={saveVariant} />
-              <Button testID="reset-alts" small kind="ghost" label="Zurücksetzen" onPress={() => setPicks({})} />
-            </Row>
-          </View>
-        )}
-      </View>
-  );
+  const altFor = Object.fromEntries(verdict.suggestions.map((x) => [x.ingredientId, x]));
+  const safety = verdict.safety.filter((x) => !x.startsWith('Nicht eindeutig überprüfbar'));
+  const canPlan = !r.isIdea && r.ingredients.length > 0;
+  const family = fam.active && !r.isIdea && r.ingredients.length > 0 ? familyFit(fam.diners, r) : undefined;
   return (
     <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.lg, paddingBottom: 48, maxWidth: 860, width: '100%', alignSelf: 'center' }} testID="recipe-detail">
-      {r.photoUri ? (
-        <View>
-          <Image source={{ uri: r.photoUri }} style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 20, backgroundColor: C.sandDeep }} accessibilityLabel={`Foto von ${r.title}`} />
-          {r.importInfo?.site && (
+      <Row gap={10} style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }} testID="detail-actions">
+        <ActionIcon testID="recipe-fav" icon={r.favorite ? 'bookmark' : 'bookmark-outline'} label={r.favorite ? 'Gemerkt – nicht mehr merken' : 'Rezept merken'} pressed={!!r.favorite} onPress={() => (isFamilyRecipe ? upsertFam({ ...r, favorite: !r.favorite }) : store.toggleFavorite(r.id))} />
+        <ActionIcon testID="recipe-edit" icon="pencil-outline" label={isFamilyRecipe ? 'Familienrezept – Bearbeiten nicht möglich' : 'Rezept bearbeiten'} disabled={isFamilyRecipe} onPress={() => ui.open({ type: 'editor', recipeId: r.id })} />
+        <ActionIcon testID="recipe-share" icon="share-social-outline" label="Rezept teilen" onPress={() => shareText(r.title, recipeShareText(r, sv, store.profile))} />
+        <ActionIcon testID="recipe-mealprep" icon="calendar-outline" label={canPlan ? 'Als Meal Prep planen' : 'Als Meal Prep planen – erst Zutaten ergänzen'} disabled={!canPlan} onPress={() => ui.open({ type: 'batch', recipeId: r.id })} />
+      </Row>
+      <RecipePhoto
+        uri={r.photoUri}
+        testID="detail-photo"
+        label={`Foto von ${r.title}`}
+        style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 20, backgroundColor: C.sandDeep }}
+        overlay={
+          r.importInfo?.site ? (
             <View style={{ position: 'absolute', left: 12, bottom: 12, backgroundColor: 'rgba(19,38,58,0.55)', borderRadius: R.pill, paddingHorizontal: 12, paddingVertical: 5 }}>
               <Text style={{ fontFamily: FONT[600], fontSize: 14, color: C.white }}>{r.importInfo.site}</Text>
             </View>
-          )}
-        </View>
-      ) : (
-        <View style={{ borderRadius: R.lg, backgroundColor: C.sandDeep, alignItems: 'center', justifyContent: 'center', paddingVertical: S.lg }}>
-          <FoodThumb recipe={r} size={210} radius={105} />
-        </View>
-      )}
+          ) : undefined
+        }
+        fallback={
+          <View style={{ borderRadius: R.lg, backgroundColor: C.sandDeep, alignItems: 'center', justifyContent: 'center', paddingVertical: S.lg }}>
+            <FoodThumb recipe={{ ...r, photoUri: undefined }} size={210} radius={105} />
+          </View>
+        }
+      />
       {(r.photoCandidates?.length ?? 0) > 1 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} testID="detail-photos">
           {r.photoCandidates!.map((u, i) => (
@@ -367,37 +326,84 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
           <Text style={[F.small, { color: C.navy, textDecorationLine: 'underline' }]}>Meine Variante: {v.title}</Text>
         </Pressable>
       ))}
-      <Row>
-        <Button testID="recipe-fav" icon={r.favorite ? 'heart' : 'heart-outline'} label={r.favorite ? 'Favorit' : 'Merken'} kind={r.favorite ? 'accent' : 'soft'} small onPress={() => (isFamilyRecipe ? upsertFam({ ...r, favorite: !r.favorite }) : store.toggleFavorite(r.id))} />
-        {!isFamilyRecipe && <Button testID="recipe-edit" icon="create-outline" label="Bearbeiten" kind="soft" small onPress={() => ui.open({ type: 'editor', recipeId: r.id })} />}
-        {!r.isIdea && r.ingredients.length > 0 && fam.active && <Button testID="recipe-adapt" icon="people-outline" label="Für Personen anpassen" kind="soft" small onPress={() => ui.open({ type: 'adapt', recipeId: r.id })} />}
-        {fam.active && !isFamilyRecipe && fam.can('editRecipes') && <Button icon="share-social-outline" label="Mit Familie teilen" kind="ghost" small onPress={() => { upsertFam({ ...r, id: `${r.id}_f`, familyId: fam.family?.id }); ui.showToast('In Familienrezepten gespeichert'); }} />}
-        <Button testID="recipe-share" icon="share-outline" label="Teilen" kind="soft" small onPress={() => shareText(r.title, recipeShareText(r, sv, store.profile))} />
-        <Button testID="recipe-duplicate" icon="copy-outline" label="Duplizieren" kind="ghost" small onPress={() => { const nid = store.duplicateRecipe(r.id); if (nid) { ui.showToast('Kopie angelegt'); ui.open({ type: 'editor', recipeId: nid }); } }} />
-        {!r.isIdea && r.ingredients.length > 0 && <Button icon="flame-outline" label="Als Meal Prep planen" kind="ghost" small onPress={() => ui.open({ type: 'batch', recipeId: r.id })} />}
-      </Row>
       {r.isIdea && (
         <Notice tone="pink" icon="bulb-outline" text="Rezeptidee aus einem Link. Ergänze Zutaten und Schritte, damit das Rezept geplant werden kann.">
           <Button label="Jetzt ergänzen" small kind="accent" onPress={() => ui.open({ type: 'editor', recipeId: r.id })} />
         </Notice>
       )}
       {isFamilyRecipe && <Notice icon="people-outline" text="Gemeinsames Familienrezept – Änderungen sehen alle Familienmitglieder." />}
-      {urgentCheck && checkCard}
       <Card>
         <SectionTitle title="Zutaten" sub={cake ? `für den ganzen Kuchen (${CAKE_PIECES} Stücke)` : `für ${fmtNum(servings, 1)} Portionen`} />
         {scaled.map((i) => {
           const ing = ingredientNutrition(i);
+          const hints = r.isIdea ? [] : ingredientHints(i, rules);
+          const alt = altFor[i.id];
+          const picked = picks[i.id];
           return (
-            <Row key={i.id} style={{ justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: C.line, paddingBottom: 8 }}>
-              <Text style={[F.body, F.num, { fontFamily: FONT[700], minWidth: 90 }]}>{fmtAmount(i.amount, i.unit)}</Text>
-              <Text style={[F.body, { flex: 1 }]}>{i.name}</Text>
-              <Text style={[F.tiny, F.num]}>
-                {ing.missing ? ing.missing : `${fmtNum(ing.nutr.protein, 1)} g P`}
-                {ing.corrected ? ' · korrigiert' : ''}
-              </Text>
-            </Row>
+            <View key={i.id} style={{ gap: S.sm, borderBottomWidth: 1, borderBottomColor: C.line, paddingBottom: 8 }} testID={`ing-${i.id}`}>
+              <Row style={{ flexWrap: 'nowrap', alignItems: 'center' }}>
+                <Text style={[F.body, F.num, { fontFamily: FONT[700], minWidth: 90 }]}>{fmtAmount(i.amount, i.unit)}</Text>
+                <Text style={[F.body, { flex: 1 }]}>
+                  {i.name}
+                  {hints.length > 0 && (
+                    <Text style={[F.small, { color: C.muted }]} testID={`ing-hint-${i.id}`}>
+                      {'  '}
+                      {hintText(hints)}
+                    </Text>
+                  )}
+                </Text>
+                <Text style={[F.tiny, F.num]}>
+                  {ing.missing ? ing.missing : `${fmtNum(ing.nutr.protein, 1)} g P`}
+                  {ing.corrected ? ' · korrigiert' : ''}
+                </Text>
+                {alt && (
+                  <IconButton testID={`alt-${i.id}`} icon={picked ? 'swap-horizontal' : 'swap-horizontal-outline'} label={`Alternative für ${alt.from} wählen${picked ? `, ersetzt durch ${picked.name}` : ''}`} onPress={() => setOpenAlt(openAlt === i.id ? undefined : i.id)} />
+                )}
+              </Row>
+              {alt && openAlt === i.id && (
+                <AltWheel
+                  s={alt}
+                  testID={`alt-wheel-${i.id}`}
+                  initial={picked ? altKey(picked) : undefined}
+                  onConfirm={(o) => {
+                    setPicks((p) => {
+                      const n = { ...p };
+                      if (o.original) delete n[i.id];
+                      else n[i.id] = o;
+                      return n;
+                    });
+                    setOpenAlt(undefined);
+                  }}
+                />
+              )}
+            </View>
           );
         })}
+        {pickList.length > 0 && (
+          <View style={{ gap: S.sm }} testID="variant-preview">
+            <Text style={F.tiny}>Vorschau mit {pickList.length} Austausch{pickList.length > 1 ? 'en' : ''} – Hinweise und Nährwerte sind angepasst, das Original bleibt erhalten.</Text>
+            <Row>
+              <Button testID="save-variant" small kind="accent" icon="bookmark-outline" label="Als meine Variante speichern" onPress={saveVariant} />
+              <Button testID="reset-alts" small kind="ghost" label="Zurücksetzen" onPress={() => setPicks({})} />
+            </Row>
+          </View>
+        )}
+        {!r.isIdea && r.ingredients.length > 0 && (
+          <View style={{ gap: 4 }} testID="detail-safety">
+            {safety.map((x) => (
+              <Row key={x} gap={6} style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+                <Ionicons name="alert-circle-outline" size={14} color={C.navy} style={{ marginTop: 2 }} />
+                <Text style={[F.tiny, { flex: 1 }]}>{x}</Text>
+              </Row>
+            ))}
+            <Text style={F.tiny}>Allergene: {allergenText(chk.allergens)}</Text>
+            {family && (
+              <Text style={F.tiny} testID="suitability-line">
+                Familie: {family}
+              </Text>
+            )}
+          </View>
+        )}
       </Card>
       {shown.steps.length > 0 && (
         <Card>
@@ -412,9 +418,17 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
           ))}
         </Card>
       )}
+      {canPlan && (
+        <Text style={F.tiny} testID="detail-storage">
+          Lagerung: {storageText(r, store.profile)}
+        </Text>
+      )}
       <NutritionFocus recipe={shown} servings={sv} need={{ protein: need.protein, kcal: need.kcal }} part="more" testID="nutrition-more" />
-      {!urgentCheck && checkCard}
-      {fam.active && <SuitabilityCard recipe={r} />}
+      <Row gap={4} testID="detail-more-actions">
+        <Button testID="recipe-duplicate" icon="copy-outline" label="Duplizieren" kind="ghost" small onPress={() => { const nid = store.duplicateRecipe(r.id); if (nid) { ui.showToast('Kopie angelegt'); ui.open({ type: 'editor', recipeId: nid }); } }} />
+        {canPlan && fam.active && <Button testID="recipe-adapt" icon="people-outline" label="Für Personen anpassen" kind="ghost" small onPress={() => ui.open({ type: 'adapt', recipeId: r.id })} />}
+        {fam.active && !isFamilyRecipe && fam.can('editRecipes') && <Button icon="people-circle-outline" label="Mit Familie teilen" kind="ghost" small onPress={() => { upsertFam({ ...r, id: `${r.id}_f`, familyId: fam.family?.id }); ui.showToast('In Familienrezepten gespeichert'); }} />}
+      </Row>
       {r.sourceUrl && (
         <Pressable testID="recipe-source" accessibilityRole="link" onPress={() => Linking.openURL(r.sourceUrl!)} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Ionicons name="link-outline" size={18} color={C.navy} />
@@ -446,36 +460,28 @@ export function RecipesScreen() {
 
 export const foodName = (id?: string) => (id ? FOOD_BY_ID[id]?.name : undefined);
 
-/** Für wen passt das Rezept? Geeignet / Mit Anpassung / Nicht geeignet / Verträglichkeit nicht ausreichend bekannt */
-function SuitabilityCard({ recipe }: { recipe: Recipe }) {
-  const fam = useFamilyCtx();
-  const ui = useUi();
-  const rows = Object.values(fam.diners).map((d) => {
-    if (!d.rules) return { d, status: 'unknown' as Suitability, notes: ['keine Ernährungsangaben freigegeben'] };
-    const c = checkForRules(recipe, d.rules);
-    return { d, status: c.status, notes: [...c.substitutions.map((x) => (x.to ? `${x.from} → ${x.to.name}: ${x.reason}` : `${x.from} weglassen: ${x.reason}`)), ...c.notes] };
-  });
-  if (recipe.isIdea || !recipe.ingredients.length) return null;
+/** Für wen passt das Rezept? – kompakt in einer Zeile (Details unter „Für Personen anpassen“) */
+function familyFit(diners: ReturnType<typeof useFamilyCtx>['diners'], recipe: Recipe): string {
+  return Object.values(diners)
+    .map((d) => `${d.name} ${(d.rules ? SUITABILITY_LABEL[checkForRules(recipe, d.rules).status] : SUITABILITY_LABEL.unknown).toLowerCase()}`)
+    .join(' · ');
+}
+
+/** Rezeptaktion als Symbol (Outline, Harbor Navy) mit großer Berührungsfläche und zugänglichem Namen */
+function ActionIcon({ icon, label, onPress, testID, pressed, disabled }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; onPress: () => void; testID: string; pressed?: boolean; disabled?: boolean }) {
   return (
-    <Card testID="suitability-card">
-      <SectionTitle title={fam.active ? 'Passt für' : 'Verträglichkeit'} />
-      {rows.map(({ d, status, notes }) => (
-        <View key={d.id} style={{ gap: 2 }}>
-          <Row gap={6} style={{ flexWrap: 'nowrap' }}>
-            <Ionicons name={SUITABILITY_ICON[status] as React.ComponentProps<typeof Ionicons>['name']} size={18} color={C.navy} />
-            <Text style={[F.body, { fontFamily: FONT[700], flex: 1 }]}>
-              {d.name}: {SUITABILITY_LABEL[status]}
-            </Text>
-          </Row>
-          {notes.slice(0, 3).map((n) => (
-            <Text key={n} style={F.tiny}>
-              {n}
-            </Text>
-          ))}
-        </View>
-      ))}
-      {status(rows) !== 'suitable' && <Button small kind="soft" icon="swap-horizontal-outline" label="Anpassungen & Alternativen ansehen" onPress={() => ui.open({ type: 'adapt', recipeId: recipe.id })} />}
-    </Card>
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled, selected: pressed }}
+      {...(pressed !== undefined ? { 'aria-pressed': pressed } : {})}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={4}
+      style={({ pressed: p }) => [{ width: 48, height: 48, borderRadius: 24, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.4 : p ? 0.75 : 1 }, shadow]}
+    >
+      <Ionicons name={icon} size={22} color={BRAND.harborNavy} />
+    </Pressable>
   );
 }
-const status = (rows: { status: Suitability }[]) => rows.reduce<Suitability>((w, r) => worst(w, r.status), 'suitable');

@@ -8,6 +8,9 @@
  * - Beim Abmelden wird der lokale Stand geleert; nach erneuter Anmeldung kommt alles aus dem Konto zurück.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { configureMedia, onMediaIssue, refreshPhotos } from '../media/photos';
+import { migrateRecipePhotos, watchRecipePhotos } from '../media/recipePhotos';
+import { useUi } from '../ui/uiStore';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { doc, onSnapshot, Unsubscribe } from 'firebase/firestore';
 import { create } from 'zustand';
@@ -87,6 +90,7 @@ function stopFamily() {
 }
 
 function stopAll() {
+  configureMedia(undefined);
   stopFamily();
   unsubs.forEach((u) => u());
   unsubs = [];
@@ -139,9 +143,15 @@ export function startLocalHelpers(): () => void {
   const a = useStore.subscribe(run);
   const b = useFamily.subscribe(run);
   run();
+  // Rezeptfotos: Altbestand in den Medienspeicher übernehmen; Fehler beim Hochladen verständlich melden
+  onMediaIssue((msg) => useUi.getState().showToast(msg));
+  const migrate = () => void migrateRecipePhotos();
+  if (useStore.persist.hasHydrated()) migrate();
+  const c = useStore.persist.onFinishHydration(migrate);
   return () => {
     a();
     b();
+    c();
   };
 }
 
@@ -274,12 +284,16 @@ async function attach(u: User) {
   personalEngine = engine;
   for (const bd of personalBindings(useStore, u.uid)) engine.bind(bd);
   unsubs.push(useStore.subscribe(() => engine.schedule()));
+  // Fotos im Konto speichern bzw. von dort nachladen (auch nach erneuter Anmeldung / auf neuen Geräten)
+  configureMedia({ db: b.db, uid: u.uid, familyId: () => useFamily.getState().meta?.id });
+  unsubs.push(watchRecipePhotos());
   await engine.whenReady();
   const s = useStore.getState();
   if (!s.profile.name && user.name) s.setProfile({ name: user.name });
   await applyLoginTheme();
   useSession.setState({ mode: 'ready' });
   await connectFamily(user).catch((e) => console.warn('[family]', e));
+  refreshPhotos();
 }
 
 /**

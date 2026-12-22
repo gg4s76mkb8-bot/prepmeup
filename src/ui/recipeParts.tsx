@@ -380,7 +380,7 @@ export function ProfileCard({
 // ---------- Zutatenalternativen ----------
 
 const optLabel = (o: AltOption) => `${o.name}${o.original ? ' (Original)' : ''}`;
-const optKey = (o: AltOption) => o.foodId ?? 'orig';
+export const optKey = (o: AltOption) => o.foodId ?? 'orig';
 
 /** Auswahlrädchen: Originalzutat + Alternativen; Übernahme per Bestätigungsbutton. */
 export function AltWheel({ s, initial, onConfirm, testID }: { s: AltSuggestion; initial?: string; onConfirm: (o: AltOption) => void; testID: string }) {

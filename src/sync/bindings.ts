@@ -11,6 +11,7 @@
  *   families/{fid}/weeks|checked|tasks|recipes|events|lunchboxes|pantry
  *   invites/{fid}__{email}                          Einladungen
  */
+import { isDurableUri } from '../media/uri';
 import { normalizeCakes } from '../domain/cake';
 import { where } from 'firebase/firestore';
 import type { AppState } from '../store/store';
@@ -70,9 +71,13 @@ function recordBinding<S, K extends keyof S>(
   };
 }
 
-/** Lokale Foto-Pfade (file:, blob:) sind auf anderen Geräten ungültig – Fotos bleiben auf dem Gerät. */
-export const encodeRecipe = (r: Recipe): Recipe => (r.photoUri && !/^https:/.test(r.photoUri) ? { ...r, photoUri: undefined } : r);
-const keepPhoto = (local: Recipe, remote: Recipe): Recipe => (remote.photoUri || !local.photoUri ? remote : { ...remote, photoUri: local.photoUri });
+/**
+ * Fotos: synchronisiert wird die dauerhafte Referenz (`media:<id>` aus dem Medienspeicher oder https).
+ * Temporäre Gerätepfade (blob:, file:) sind anderswo ungültig und werden nicht übertragen.
+ */
+export const encodeRecipe = (r: Recipe): Recipe => (r.photoUri && !isDurableUri(r.photoUri) ? { ...r, photoUri: undefined } : r);
+/** Ein lokales, noch nicht übernommenes Altfoto geht durch eine Fernänderung nicht verloren; bewusstes Entfernen wird übernommen. */
+const keepPhoto = (local: Recipe, remote: Recipe): Recipe => (remote.photoUri || !local.photoUri || isDurableUri(local.photoUri) ? remote : { ...remote, photoUri: local.photoUri });
 
 function recipeBinding<S>(store: StoreLike<S>, path: string, key: keyof S, writable?: () => boolean): Binding<Recipe> {
   return {
