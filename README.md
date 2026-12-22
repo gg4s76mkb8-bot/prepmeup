@@ -41,7 +41,7 @@ Die Markenfarben sind zentral in `src/ui/theme.ts` (`BRAND`, `T`, `C`) hinterleg
   - Status wird nie allein über Farbe vermittelt, sondern immer zusätzlich über Icon und Text.
   - Tippflächen sind mindestens 44 pt groß.
   - Bedienelemente haben Screenreader-Labels.
-- **Startbildschirme (Willkommen, Login, Bestätigung):** Soft Linen, „Dein Look“ mit zwei Farbkreisen oben rechts, gestapelte Wortmarke „prep / meup.“ („me“ im dunklen Akzent), Claim, Stimmungsbild (`assets/hero-mealprep.jpg`, eigene Illustration – kann durch ein eigenes Foto mit Nutzungsrechten ersetzt werden), weiße Eingabefelder ohne Rahmen, große Hauptaktion im Akzent, „Konto erstellen“ als Outline-Button, Fußzeile „Made for your everyday life.“
+- **Startbildschirme (Willkommen, Login, Bestätigung):** Soft Linen, „Dein Look“ mit zwei Farbkreisen oben rechts, gestapelte Wortmarke „prep / meup.“ („me“ im dunklen Akzent), Claim, weiße Eingabefelder ohne Rahmen, große Hauptaktion im Akzent, „Konto erstellen“ als Outline-Button, Fußzeile „Made for your everyday life.“
 - **Onboarding:** Wortmarke links, Fortschrittsbalken in Segmenten, freundliche Überschriften („Erzähl uns von dir.“), Größe/Gewicht/Geburtsdatum als weiße Karten mit großem Auswahlrädchen und Leinen-Band, „Weiter“ als große Akzent-Schaltfläche.
 - **Rezept prüfen/Detail:** Foto mit Quellen-Badge, großer Titel, Kategorie-Pillen mit Häkchen, Zeit und Portionen mit Symbolen, weiße Nährwertkarte (Protein groß mit Ring „% Tagesziel“, Eisen, Magnesium, Vitamin C, Omega-3, Energie, Ballaststoffe), Karte „An dein Profil anpassen“ mit Alternativen-Rädchen, Rezeptart als Pillen (gewählt in Navy mit Häkchen).
 - **Typografie:** Plus Jakarta Sans (`@expo-google-fonts/plus-jakarta-sans`).

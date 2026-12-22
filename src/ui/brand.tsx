@@ -5,7 +5,7 @@
  */
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "./components";
 import { Logo } from "./Logo";
@@ -69,20 +69,6 @@ export function ThemeSwitch({
           );
         })}
       </View>
-    </View>
-  );
-}
-
-/** Stimmungsbild für Start und Login (eigene Illustration: Meal-Prep-Boxen von oben). */
-export function HeroImage({ maxHeight }: { maxHeight?: number }) {
-  return (
-    <View testID="hero-image" style={{ width: "100%", aspectRatio: 1200 / 680, maxHeight, borderRadius: 18, overflow: "hidden", backgroundColor: C.card, borderWidth: 1, borderColor: "#F1E8E3" }}>
-      <Image
-        source={require("../../assets/hero-mealprep.jpg")}
-        style={{ width: "100%", height: "100%" }}
-        resizeMode="cover"
-        accessibilityLabel="Meal-Prep-Boxen mit Salat, Bowl, Bratlingen, Beeren und Pancakes"
-      />
     </View>
   );
 }
@@ -153,7 +139,6 @@ export function Claim({
 export function WelcomeScreen({ onStart }: { onStart: () => void }) {
   return (
     <StartFrame testID="welcome">
-      <HeroImage />
       <Button testID="welcome-start" kind="accent" big label="Los geht’s" onPress={onStart} />
     </StartFrame>
   );
