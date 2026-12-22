@@ -267,9 +267,15 @@ async function waitFor(fn, ms = 10000) {
     const file2 = path.join(dir, 'neu.png');
     fs.writeFileSync(file2, Buffer.from(await a.page.evaluate(() => { const c = document.createElement('canvas'); c.width = 800; c.height = 600; const g = c.getContext('2d'); g.fillStyle = '#2f6b2f'; g.fillRect(0, 0, 800, 600); return c.toDataURL('image/png').split(',')[1]; }), 'base64'));
     await a.id('recipe-edit').click();
+    await a.id('editor-photo').waitFor({ timeout: 10000 });
+    const oldSrc = await a.page.evaluate(() => document.querySelector('[data-testid="editor-photo"] img')?.getAttribute('src') ?? null);
     const [fc2] = await Promise.all([a.page.waitForEvent('filechooser'), a.id('editor-photo-pick').click()]);
     await fc2.setFiles(file2);
-    await a.id('editor-photo').waitFor({ timeout: 10000 });
+    // warten, bis das neue Foto übernommen ist (altes Foto wird zuvor schon angezeigt)
+    await a.page.waitForFunction((old) => {
+      const img = document.querySelector('[data-testid="editor-photo"] img');
+      return !!img && img.getAttribute('src') !== old && !!document.querySelector('[data-testid="editor-photo-remove"]');
+    }, oldSrc, { timeout: 15000 });
     await a.id('editor-save').click();
     await a.id('recipe-detail').waitFor();
     const fb = await waitFor(async () => {
