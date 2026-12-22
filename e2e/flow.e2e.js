@@ -506,6 +506,12 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       await id('import-draft').click();
       await id('import-review').waitFor();
     };
+    const openTextImportAgain = async (text) => {
+      if (!(await id('import-caption').count())) await id('import-text-mode').click();
+      await id('import-caption').fill(text);
+      await id('import-draft').click();
+      await id('import-review').waitFor();
+    };
     const CAKE = 'Saftiger Apfelkuchen\nFür 8 Portionen\n\nZutaten:\n- 250 g Weizenmehl\n- 150 g Zucker\n- 125 g Butter\n- 3 Eier\n- 4 Äpfel\n\nZubereitung:\n1. Teig rühren.\n2. Äpfel darauf verteilen und 45 Minuten backen.';
     await openTextImport(CAKE);
     check((await id('import-kind-cake').getAttribute('aria-checked')) === 'true', 'Kuchen automatisch erkannt (Rezeptart „Kuchen“)');
@@ -551,12 +557,15 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(300);
 
     // Manuelle Auswahl: nicht als Kuchen erkannt → Kategorie „Kuchen“ wählen
-    await openTextImport('Schoko-Gugelhupf\nFür 10 Portionen\n\nZutaten:\n- 300 g Weizenmehl\n- 200 g Zucker\n- 200 g Butter\n- 4 Eier\n- 30 g Kakao\n\nZubereitung:\n1. Rühren und 50 Minuten backen.');
-    check((await id('import-kind-cake').getAttribute('aria-checked')) !== 'true' && (await id('import-servings-plus').count()) === 1, 'Gugelhupf nicht automatisch als Kuchen erkannt → normale Portionsregler');
+    await openTextImport('Schokotraum vom Blech\nFür 10 Portionen\n\nZutaten:\n- 300 g Weizenmehl\n- 200 g Zucker\n- 200 g Butter\n- 4 Eier\n- 30 g Kakao\n\nZubereitung:\n1. Rühren und 50 Minuten backen.');
+    check((await id('import-kind-cake').getAttribute('aria-checked')) !== 'true' && (await id('import-servings-plus').count()) === 1, '„Schokotraum vom Blech“ nicht automatisch als Kuchen erkannt → normale Portionsregler');
     await id('import-kind-cake').click();
     await page.waitForTimeout(150);
     check((await id('import-cake-pieces').innerText()) === '1 Kuchen · 12 Stücke' && (await id('import-servings-plus').count()) === 0, 'Manuell „Kuchen“ gewählt: 1 Kuchen · 12 Stücke');
     check((await id('import-ingredients').innerText()).includes('300 g'), 'Manuelle Auswahl: Zutatenmengen bleiben erhalten');
+    await id('import-restart').click();
+    await openTextImportAgain('Schoko-Gugelhupf\nFür 10 Portionen\n\nZutaten:\n- 300 g Weizenmehl\n- 200 g Zucker\n\nZubereitung:\n1. Backen.');
+    check((await id('import-kind-cake').getAttribute('aria-checked')) === 'true' && (await id('import-cake-pieces').count()) === 1, 'Gugelhupf jetzt automatisch als Kuchen erkannt');
     await id('import-restart').click().catch(() => {});
     await id('sheet-close').click().catch(() => {});
     await page.keyboard.press('Escape').catch(() => {});

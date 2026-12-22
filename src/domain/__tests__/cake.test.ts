@@ -1,5 +1,5 @@
 import { CAKE_LABEL, CAKE_PIECES, isCake, normalizeCake, normalizeCakes, recipeServings } from '../cake';
-import { suggestKinds } from '../classify';
+import { isCakeTitle, suggestKinds } from '../classify';
 import { generateRecipe } from '../generator';
 import { recipeMicros, recipeNutrition } from '../nutrition';
 import { recipeShareText } from '../shareText';
@@ -69,6 +69,18 @@ describe('Kuchen: 1 Kuchen = 12 Stücke', () => {
     expect(suggestKinds(base({ kinds: undefined, title: 'Saftiger Apfelkuchen' }))).toContain('cake');
     expect(suggestKinds(base({ kinds: undefined, title: 'Käsekuchen ohne Boden' }))).toContain('cake');
     expect(suggestKinds(base({ kinds: undefined, title: 'Protein-Pfannkuchen' }))).not.toContain('cake');
+  });
+
+  it('Erkennung erweitert: Gugelhupf, Tarte, Biskuitrolle, Torten, englische Namen', () => {
+    for (const t of ['Schoko-Gugelhupf', 'Marmorgugelhupf', 'Apfeltarte', 'Tarte Tatin', 'Zitronen-Biskuitrolle', 'Schwarzwälder Kirschtorte', 'Bienenstich', 'Donauwelle', 'Frankfurter Kranz', 'Carrot Cake', 'Lemon Drizzle Cake', 'Kastenkuchen', 'Streuselkuchen vom Blech', 'Eierschecke'])
+      expect([t, isCakeTitle(t)]).toEqual([t, true]);
+  });
+
+  it('keine Fehlerkennung: Pfannkuchen, Flammkuchen, Tortellini, Pancakes, Cupcakes, Tassenkuchen', () => {
+    for (const t of ['Protein-Pfannkuchen', 'Flammkuchen mit Lauch', 'Tarte flambée', 'Tortellini-Salat', 'Fluffy Pancakes', 'Vanille-Cupcakes', 'Mug Cake mit Schoko', 'Tassenkuchen', 'Kartoffelkuchen', 'Reibekuchen mit Apfelmus', 'Tartelettes mit Beeren', 'Tiramisu mit Löffelbiskuits', 'Cake Pops'])
+      expect([t, isCakeTitle(t)]).toEqual([t, false]);
+    expect(suggestKinds(base({ kinds: undefined, title: 'Tortellini mit Spinat' }))).not.toContain('cake');
+    expect(suggestKinds(base({ kinds: undefined, title: 'Schoko-Gugelhupf' }))).toContain('cake');
   });
 
   it('Generator-Kuchen ist als Kuchen markiert und hat 12 Stücke', () => {

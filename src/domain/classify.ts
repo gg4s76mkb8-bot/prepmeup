@@ -224,6 +224,13 @@ export const kindsOf = (r: Pick<Recipe, 'kinds' | 'mealTypes'>): RecipeKind[] =>
 
 const T = (title: string, re: RegExp) => re.test(title.toLowerCase());
 
+/** Kein Kuchen, obwohl „kuchen“, „torte“ oder „cake“ im Namen steckt (Pfannengerichte, Herzhaftes, Einzelportionen). */
+const NOT_CAKE = /pfannkuchen|eierkuchen|reibekuchen|kartoffelkuchen|flammkuchen|tarte flamb[ée]e|fischkuchen|tortellini|tortelloni|pancakes?|cupcakes?|mug ?cakes?|tassenkuchen|fishcakes?|crab ?cakes?|rice ?cakes?|cake ?pops?|reiswaffel/g;
+const CAKE_WORDS = /kuchen|torte|cake|brownie|blondie|bananenbrot|banana ?bread|gugelhupf|guglhupf|kugelhopf|napfkuchen|tarte\b|biskuit(rolle|boden|roulade|kuchen)|bienenstich|donauwelle|frankfurter kranz|eierschecke|baumkuchen|savarin|bundt/;
+
+/** Rezeptname deutet auf einen ganzen Kuchen hin (Grundlage für „1 Kuchen = 12 Stücke“). */
+export const isCakeTitle = (title: string): boolean => CAKE_WORDS.test(title.toLowerCase().replace(NOT_CAKE, ''));
+
 /**
  * Vorschlag für Rezeptarten (der Nutzer bestätigt oder ändert). Rezeptarten dürfen sich am Titel
  * orientieren – sie sind keine Ernährungseigenschaft.
@@ -233,7 +240,7 @@ export function suggestKinds(recipe: Pick<Recipe, 'title' | 'ingredients' | 'ser
   const ids = new Set(recipe.ingredients.map((i) => i.foodId ?? ''));
   const out = new Set<RecipeKind>();
   if (T(t, /smoothie|shake|latte|drink|limo|saft|tee\b|eistee|kakao(getränk)?\b|golden milk|lassi/)) out.add('drink');
-  if (T(t.replace(/pfannkuchen|eierkuchen|reibekuchen|kartoffelkuchen/gi, ''), /kuchen|torte|cheesecake|brownie|blondie|bananenbrot|banana ?bread/)) out.add('cake');
+  if (isCakeTitle(t)) out.add('cake');
   if (T(t, /muffin|keks|cookie|plätzchen|brötchen|croissant|scone|zimtschnecke|waffel|brot\b|bagel|hefezopf|gebäck/)) out.add('pastry');
   if (T(t, /dessert|pudding|mousse|tiramisu|panna cotta|crumble|nicecream|eis\b|creme\b|parfait|kompott/)) out.add('dessert');
   if (T(t, /porridge|oats|overnight|granola|müsli|muesli|pancake|pfannkuchen|omelett|rührei|frühstück|breakfast|french toast|chia ?pudding|bowl mit (skyr|quark|joghurt)/)) out.add('breakfast');
