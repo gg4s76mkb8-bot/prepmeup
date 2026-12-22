@@ -481,7 +481,7 @@ function Stat({ label, value, unit, pct, approx, testID }: { label: string; valu
     <View testID={testID} style={{ width: '50%', paddingVertical: 8, paddingRight: 8, gap: 4 }}>
       <Text style={[F.small, { color: C.muted }]}>{label}</Text>
       <Text style={[F.num, { fontFamily: FONT[600], fontSize: 20, color: C.navy }]}>
-        {value === undefined ? '–' : `${approx === 'min' ? '≥ ' : ''}${n1(value)} ${unit}`}
+        {value === undefined ? '–' : `${approx === 'min' ? 'ca. ' : ''}${n1(value)} ${unit}`}
         {pct !== undefined && value !== undefined && (
           <Text style={{ fontFamily: FONT[500], fontSize: 13, color: C.muted }} accessibilityLabel={`${Math.round(pct)} Prozent des Tagesbedarfs`}>
             {'  '}
@@ -496,9 +496,10 @@ function Stat({ label, value, unit, pct, approx, testID }: { label: string; valu
 /**
  * Nährwerte pro Portion (Designvorlage): Protein groß mit Ring „% Tagesziel“, darunter Eisen,
  * Magnesium, Vitamin C, Omega-3, Energie und Ballaststoffe; Gemüse, Kohlenhydrate, Fett & Co.
- * unter „Weitere Nährwerte“. Unvollständige Werte „≥“, fehlende „–“ (nie 0); alle Werte geschätzt.
+ * unter „Weitere Nährwerte“. Unvollständige Werte „ca.“, fehlende „–“ (nie 0); alle Werte geschätzt.
  */
-export function NutritionFocus({ recipe, servings, onServings, need, testID = 'nutrition-card' }: { recipe: Recipe; servings?: number; onServings?: (n: number) => void; need?: { protein: number; kcal: number }; testID?: string }) {
+export function NutritionFocus({ recipe, servings, onServings, need, testID = 'nutrition-card', part = 'all' }: { recipe: Recipe; servings?: number; onServings?: (n: number) => void; need?: { protein: number; kcal: number }; testID?: string; /** Detailseite: 'top' = Protein, Gemüse, Obst oben; 'more' = weitere Nährwerte ganz unten */ part?: 'all' | 'top' | 'more' }) {
+  const [w, setW] = useState(0);
   const [more, setMore] = useState(false);
   const [pctOn, setPctOn] = useState(false);
   // Kuchen: Zutaten = ganzer Kuchen, Nährwerte pro Stück = Gesamt ÷ 12
@@ -514,6 +515,98 @@ export function NutritionFocus({ recipe, servings, onServings, need, testID = 'n
   const pct = (k: MicroKey) => (pctOn && MICRO_REF[k] ? ((m.perServing[k] ?? 0) / MICRO_REF[k]!) * 100 : undefined);
   const k = cake ? CAKE_PIECES : (servings ?? recipe.servings);
   const proteinPct = need?.protein && !empty ? (ps.protein / need.protein) * 100 : undefined;
+  const big = w && w < 420 ? 24 : w && w < 620 ? 30 : 40;
+  const veg = empty ? '–' : `${macroApprox === 'min' ? 'ca. ' : ''}${fmtNum(ps.veg)} g`;
+  const fruit = empty ? '–' : `${macroApprox === 'min' ? 'ca. ' : ''}${fmtNum(ps.fruit)} g`;
+  const col = (label: string, value: string, tid: string, extra?: React.ReactNode, flex = 1) => {
+    const txt = (
+      <View style={{ gap: 2, minWidth: 0 }} accessible accessibilityLabel={`${label}: ${value}`}>
+        <Text style={[F.num, { fontFamily: FONT[700], fontSize: big, lineHeight: big * 1.15, color: C.navy }]} numberOfLines={1} adjustsFontSizeToFit testID={tid === 'nut-protein' ? 'protein-per-serving' : undefined}>
+          {value}
+        </Text>
+        <Text style={[F.h2, { fontFamily: FONT[500], fontSize: big < 30 ? 16 : 20 }]}>{label}</Text>
+      </View>
+    );
+    // Breite Ansicht (iPad): Ring wie bisher rechts neben dem Proteinwert; schmal: darunter
+    const side = extra && big >= 40;
+    return (
+      <View style={{ flex, minWidth: 0, gap: 2, flexDirection: side ? 'row' : 'column', alignItems: side ? 'center' : 'stretch', justifyContent: side ? 'space-between' : 'flex-start', paddingRight: side ? S.md : 0 }} testID={tid}>
+        {txt}
+        {extra}
+      </View>
+    );
+  };
+  if (part === 'top')
+    return (
+      <View testID={testID} onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ backgroundColor: C.white, borderRadius: 22, padding: S.lg, gap: S.md }}>
+      <Row style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={[F.small, { color: C.muted }]} testID={`${testID}-unit`}>{cake ? 'Nährwerte pro Stück' : 'Nährwerte pro Portion'}</Text>
+        {cake ? (
+          <View testID={`${testID}-cake`} style={{ backgroundColor: C.sand, borderRadius: R.pill, paddingHorizontal: 12, paddingVertical: 6 }}>
+            <Text style={[F.small, F.num, { fontFamily: FONT[600], color: C.navy }]}>{CAKE_LABEL}</Text>
+          </View>
+        ) : onServings && <Stepper testID="detail-servings" label="Portionen" value={k} onChange={onServings} step={1} min={1} format={(v) => `${fmtNum(v, 1)} Port.`} />}
+      </Row>
+        <Row testID="nutrition-top" gap={S.md} style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+          {col(
+            'Protein',
+            empty ? '–' : `${n.provisional ? 'ca. ' : ''}${fmtNum(ps.protein)} g`,
+            'nut-protein',
+            proteinPct !== undefined && (
+              <View style={{ marginTop: big >= 40 ? 0 : 6 }}>
+                <Ring testID="protein-ring" pct={proteinPct} size={big < 30 ? 84 : 104} label={`${Math.round(proteinPct)} %`} sub="Tagesziel" />
+              </View>
+            ),
+            big >= 40 ? 1.8 : 1.2,
+          )}
+          {col('Gemüse', veg, 'nut-veg')}
+          {col('Obst', fruit, 'nut-fruit')}
+        </Row>
+      </View>
+    );
+  if (part === 'more')
+    return (
+      <View testID={testID} style={{ backgroundColor: C.white, borderRadius: 22, padding: S.lg, gap: S.md }}>
+        <Text style={[F.h2, { fontFamily: FONT[600] }]} accessibilityRole="header">
+          Weitere Nährwerte
+        </Text>
+        <Text style={[F.small, { color: C.muted }]}>{cake ? 'pro Stück' : 'pro Portion'}</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          <Stat testID="nut-iron" label="Eisen" value={microVal('iron')} unit="mg" approx={microApprox} pct={pct('iron')} />
+          <Stat testID="nut-magnesium" label="Magnesium" value={microVal('magnesium')} unit="mg" approx={microApprox} pct={pct('magnesium')} />
+          <Stat testID="nut-vitc" label="Vitamin C" value={microVal('vitC')} unit="mg" approx={microApprox} pct={pct('vitC')} />
+          <Stat testID="nut-omega3" label="Omega-3" value={microVal('omega3')} unit="g" approx={microApprox} pct={pct('omega3')} />
+          <Stat testID="nut-kcal" label="Energie" value={empty ? undefined : ps.kcal} unit="kcal" approx={macroApprox} pct={pctOn && need?.kcal ? (ps.kcal / need.kcal) * 100 : undefined} />
+          <Stat testID="nut-fiber" label="Ballaststoffe" value={empty ? undefined : ps.fiber} unit="g" approx={macroApprox} />
+        </View>
+        <Pressable testID="more-nutrients" accessibilityRole="button" accessibilityState={{ expanded: more }} onPress={() => setMore(!more)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 }}>
+          <Ionicons name={more ? 'chevron-up' : 'chevron-down'} size={16} color={C.navy} />
+          <Text style={[F.small, { fontFamily: FONT[700], color: C.navy }]}>{part === 'more' ? 'Mehr anzeigen' : 'Weitere Nährwerte'}</Text>
+        </Pressable>
+        {more && (
+          <View style={{ gap: 6 }} testID="more-nutrients-list">
+            <Text style={[F.small, F.num, { color: C.navy }]} testID="macros-per-serving">
+              Kohlenhydrate {fmtNum(ps.carbs)} g · Fett {fmtNum(ps.fat)} g · Zucker {microVal('sugar') === undefined ? '–' : `${n1(m.perServing.sugar)} g`}
+            </Text>
+            <Text style={[F.small, F.num, { color: C.navy }]}>
+              Calcium {microVal('calcium') === undefined ? '–' : `${fmtNum(m.perServing.calcium)} mg`} · Zink {microVal('zinc') === undefined ? '–' : `${n1(m.perServing.zinc)} mg`}
+            </Text>
+            <Text style={[F.small, F.num, { color: C.navy }]} testID="protein-total">
+              {cake ? `Ganzer Kuchen (${CAKE_PIECES} Stücke)` : `Für ${fmtNum(k, 1)} Portionen`}: {fmtNum(ps.protein * k)} g Protein · {fmtNum(ps.kcal * k)} kcal
+            </Text>
+            {need && (
+              <Pressable testID="pct-toggle" accessibilityRole="switch" aria-checked={pctOn} onPress={() => setPctOn(!pctOn)} style={{ alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 6, borderRadius: R.pill, backgroundColor: pctOn ? C.navy : C.sand }}>
+                <Text style={{ fontFamily: FONT[600], fontSize: 13, color: pctOn ? C.white : C.navy }}>% Tagesbedarf anzeigen</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+        <Text style={[F.small, { color: C.muted }]} testID="nutrition-note">
+          {n.manualProtein ? 'Protein manuell festgelegt. ' : ''}Geschätzte Werte (BLS/USDA)
+          {m.gaps.length || n.provisional ? ` · „ca.“ = unvollständig, keine Daten für: ${[...new Set([...n.missing.map((x) => x.name), ...m.gaps])].join(', ')}` : ''}
+        </Text>
+      </View>
+    );
   return (
     <View testID={testID} style={{ backgroundColor: C.white, borderRadius: 22, padding: S.lg, gap: S.md }}>
       <Row style={{ justifyContent: 'space-between', alignItems: 'center' }}>
@@ -527,7 +620,7 @@ export function NutritionFocus({ recipe, servings, onServings, need, testID = 'n
       <Row style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'nowrap' }}>
         <View style={{ flex: 1 }}>
           <Text style={[F.num, { fontFamily: FONT[700], fontSize: 46, lineHeight: 52, color: C.navy }]} testID="protein-per-serving">
-            {empty ? '–' : `${n.provisional ? '≥ ' : ''}${fmtNum(ps.protein)} g`}
+            {empty ? '–' : `${n.provisional ? 'ca. ' : ''}${fmtNum(ps.protein)} g`}
           </Text>
           <Text style={[F.h2, { fontFamily: FONT[500], fontSize: 22 }]}>Protein</Text>
         </View>
@@ -548,9 +641,11 @@ export function NutritionFocus({ recipe, servings, onServings, need, testID = 'n
       </Pressable>
       {more && (
         <View style={{ gap: 6 }} testID="more-nutrients-list">
+{part === 'all' && (
           <Text style={[F.small, F.num, { color: C.navy }]} testID="nut-veg">
-            Gemüse {empty ? '–' : `${macroApprox === 'min' ? '≥ ' : ''}${fmtNum(ps.veg)} g`} · Obst {empty ? '–' : `${fmtNum(ps.fruit)} g`}
+            Gemüse {empty ? '–' : `${macroApprox === 'min' ? 'ca. ' : ''}${fmtNum(ps.veg)} g`} · Obst {empty ? '–' : `${fmtNum(ps.fruit)} g`}
           </Text>
+          )}
           <Text style={[F.small, F.num, { color: C.navy }]} testID="macros-per-serving">
             Kohlenhydrate {fmtNum(ps.carbs)} g · Fett {fmtNum(ps.fat)} g · Zucker {microVal('sugar') === undefined ? '–' : `${n1(m.perServing.sugar)} g`}
           </Text>
@@ -569,7 +664,7 @@ export function NutritionFocus({ recipe, servings, onServings, need, testID = 'n
       )}
       <Text style={[F.small, { color: C.muted }]} testID="nutrition-note">
         {n.manualProtein ? 'Protein manuell festgelegt. ' : ''}Geschätzte Werte (BLS/USDA)
-        {m.gaps.length || n.provisional ? ` · ≥ unvollständig, keine Daten für: ${[...new Set([...n.missing.map((x) => x.name), ...m.gaps])].join(', ')}` : ''}
+        {m.gaps.length || n.provisional ? ` · „ca.“ = unvollständig, keine Daten für: ${[...new Set([...n.missing.map((x) => x.name), ...m.gaps])].join(', ')}` : ''}
       </Text>
     </View>
   );

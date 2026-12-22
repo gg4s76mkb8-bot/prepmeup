@@ -225,6 +225,8 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
   const rules = useRules();
   const need = useMemo(() => computeNeeds(store.profile), [store.profile]);
   const verdict = useMemo(() => (r ? profileVerdict(r, rules) : undefined), [r, rules]);
+  // Sicherheitsrelevantes (ungeeignet, Warnhinweise) bleibt vor den Zutaten; sonst steht die Profilprüfung unten
+  const urgentCheck = !!verdict && (verdict.status === 'unsuitable' || verdict.safety.length > 0);
   const pickList = Object.entries(picks).map(([ingredientId, opt]) => ({ ingredientId, opt }));
   const shown = useMemo(() => (r && pickList.length ? applyAlternatives(r, pickList) : r), [r, picks]); // eslint-disable-line react-hooks/exhaustive-deps
   const cats = useMemo(() => (shown ? classifyRecipe(shown) : []), [shown]);
@@ -247,6 +249,57 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
     ui.push({ name: 'recipe', id: v.id });
   };
   const missing = r.importInfo?.missing.filter((x) => !/Foto|Zeit/.test(x)) ?? [];
+  const checkCard = !r.isIdea && r.ingredients.length > 0 && (
+      <View testID="recipe-check" style={{ gap: S.md }}>
+        <ProfileCard
+          verdict={verdict}
+          testID="detail-status"
+          hideOpen
+          altTestID="detail-alts"
+          picks={picks}
+          onPick={(iid, o) =>
+            setPicks((p) => {
+              const n = { ...p };
+              if (o) n[iid] = o;
+              else delete n[iid];
+              return n;
+            })
+          }
+          details={
+            <View style={{ gap: 6 }}>
+              {chk.issues.length > 0 && (
+                <Text style={F.tiny} testID="detail-check-hint">
+                  {chk.issues.length} Hinweis{chk.issues.length === 1 ? '' : 'e'} zur Prüfung – unter „Bearbeiten“ im Abschnitt „Ernährung & Verträglichkeit“.
+                </Text>
+              )}
+              <Text style={F.tiny}>
+                <Text style={{ fontFamily: FONT[700], color: C.navy }}>Allergene: </Text>
+                {allergenText(chk.allergens)}
+              </Text>
+              <Text style={F.tiny}>
+                <Text style={{ fontFamily: FONT[700], color: C.navy }}>Lagerung: </Text>
+                {storageText(r, store.profile)}
+              </Text>
+              {chk.notes.map((x) => (
+                <Text key={x} style={F.tiny}>
+                  • {x}
+                </Text>
+              ))}
+              {rules.celiac && <Text style={F.tiny}>• {CELIAC_NOTE}</Text>}
+            </View>
+          }
+        />
+        {pickList.length > 0 && (
+          <View style={{ gap: S.sm }} testID="variant-preview">
+            <Text style={F.tiny}>Vorschau mit {pickList.length} Austausch{pickList.length > 1 ? 'en' : ''}: Zutaten, Mengen, Schritte, Nährwerte und Kategorien sind angepasst. Das Original bleibt erhalten.</Text>
+            <Row>
+              <Button testID="save-variant" small kind="accent" icon="bookmark-outline" label="Als meine Variante speichern" onPress={saveVariant} />
+              <Button testID="reset-alts" small kind="ghost" label="Zurücksetzen" onPress={() => setPicks({})} />
+            </Row>
+          </View>
+        )}
+      </View>
+  );
   return (
     <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.lg, paddingBottom: 48, maxWidth: 860, width: '100%', alignSelf: 'center' }} testID="recipe-detail">
       {r.photoUri ? (
@@ -300,6 +353,9 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
           ))}
         </Row>
       </View>
+
+
+      <NutritionFocus recipe={shown} servings={sv} onServings={cake ? undefined : setServings} need={{ protein: need.protein, kcal: need.kcal }} part="top" />
       {base && (
         <Pressable testID="variant-base" accessibilityRole="link" onPress={() => ui.push({ name: 'recipe', id: base.id })}>
           <Notice tone="pink" icon="git-branch-outline" text={`Deine Variante von „${base.title}“ – das Original bleibt unverändert.`} />
@@ -326,62 +382,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
         </Notice>
       )}
       {isFamilyRecipe && <Notice icon="people-outline" text="Gemeinsames Familienrezept – Änderungen sehen alle Familienmitglieder." />}
-
-      <NutritionFocus recipe={shown} servings={sv} onServings={cake ? undefined : setServings} need={{ protein: need.protein, kcal: need.kcal }} />
-      {!r.isIdea && r.ingredients.length > 0 && (
-        <View testID="recipe-check" style={{ gap: S.md }}>
-          <ProfileCard
-            verdict={verdict}
-            testID="detail-status"
-            hideOpen
-            altTestID="detail-alts"
-            picks={picks}
-            onPick={(iid, o) =>
-              setPicks((p) => {
-                const n = { ...p };
-                if (o) n[iid] = o;
-                else delete n[iid];
-                return n;
-              })
-            }
-            details={
-              <View style={{ gap: 6 }}>
-                {chk.issues.length > 0 && (
-                  <Text style={F.tiny} testID="detail-check-hint">
-                    {chk.issues.length} Hinweis{chk.issues.length === 1 ? '' : 'e'} zur Prüfung – unter „Bearbeiten“ im Abschnitt „Ernährung & Verträglichkeit“.
-                  </Text>
-                )}
-                <Text style={F.tiny}>
-                  <Text style={{ fontFamily: FONT[700], color: C.navy }}>Allergene: </Text>
-                  {allergenText(chk.allergens)}
-                </Text>
-                <Text style={F.tiny}>
-                  <Text style={{ fontFamily: FONT[700], color: C.navy }}>Lagerung: </Text>
-                  {storageText(r, store.profile)}
-                </Text>
-                {chk.notes.map((x) => (
-                  <Text key={x} style={F.tiny}>
-                    • {x}
-                  </Text>
-                ))}
-                {rules.celiac && <Text style={F.tiny}>• {CELIAC_NOTE}</Text>}
-              </View>
-            }
-          />
-          {pickList.length > 0 && (
-            <View style={{ gap: S.sm }} testID="variant-preview">
-              <Text style={F.tiny}>Vorschau mit {pickList.length} Austausch{pickList.length > 1 ? 'en' : ''}: Zutaten, Mengen, Schritte, Nährwerte und Kategorien sind angepasst. Das Original bleibt erhalten.</Text>
-              <Row>
-                <Button testID="save-variant" small kind="accent" icon="bookmark-outline" label="Als meine Variante speichern" onPress={saveVariant} />
-                <Button testID="reset-alts" small kind="ghost" label="Zurücksetzen" onPress={() => setPicks({})} />
-              </Row>
-            </View>
-          )}
-        </View>
-      )}
-      {fam.active && <SuitabilityCard recipe={r} />}
-
-
+      {urgentCheck && checkCard}
       <Card>
         <SectionTitle title="Zutaten" sub={cake ? `für den ganzen Kuchen (${CAKE_PIECES} Stücke)` : `für ${fmtNum(servings, 1)} Portionen`} />
         {scaled.map((i) => {
@@ -411,6 +412,9 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
           ))}
         </Card>
       )}
+      <NutritionFocus recipe={shown} servings={sv} need={{ protein: need.protein, kcal: need.kcal }} part="more" testID="nutrition-more" />
+      {!urgentCheck && checkCard}
+      {fam.active && <SuitabilityCard recipe={r} />}
       {r.sourceUrl && (
         <Pressable testID="recipe-source" accessibilityRole="link" onPress={() => Linking.openURL(r.sourceUrl!)} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Ionicons name="link-outline" size={18} color={C.navy} />

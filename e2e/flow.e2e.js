@@ -428,7 +428,28 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Spinat-Pfannkuchen' }).filter({ hasNotText: 'Variante' }).first().click();
   await id('recipe-detail').waitFor();
   const proteinBig = await id('protein-per-serving').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-  check(proteinBig >= 40, 'Protein besonders prominent');
+  check(proteinBig >= 22, 'Protein prominent');
+  {
+    // Anordnung: Foto, Name, Badges, Zeit/Portionen, Protein·Gemüse·Obst, Zutaten, Zubereitung, weitere Nährwerte
+    const order = await page.evaluate(() => {
+      const root = document.querySelector('[data-testid="recipe-detail"]');
+      const y = (sel) => { const el = sel.startsWith('text=') ? [...root.querySelectorAll('div,h1,h2,h3,[role="heading"]')].find((d) => d.textContent.trim() === sel.slice(5) && ![...d.children].some((c) => c.textContent.trim() === sel.slice(5))) : root.querySelector(sel); return el ? el.getBoundingClientRect().top + root.scrollTop : null; };
+      return { title: y('[role="heading"]'), portions: y('[data-testid="detail-portions"]'), top: y('[data-testid="nutrition-top"]'), zutaten: y('text=Zutaten'), zubereitung: y('text=Zubereitung'), more: y('[data-testid="nutrition-more"]') };
+    });
+    const seq = ['title', 'portions', 'top', 'zutaten', 'zubereitung', 'more'];
+    check(seq.every((k) => order[k] !== null) && seq.every((k, i) => i === 0 || order[seq[i - 1]] < order[k]), `Detail-Reihenfolge: ${seq.join(' → ')}` + (process.env.DBG ? JSON.stringify(order) : ''));
+    const tops = await page.evaluate(() => ['nut-protein', 'nut-veg', 'nut-fruit'].map((t) => { const r = document.querySelector(`[data-testid="${t}"]`).getBoundingClientRect(); return { x: r.x, y: r.y }; }));
+    check(tops[0].x < tops[1].x && tops[1].x < tops[2].x && Math.abs(tops[0].y - tops[2].y) < 2, 'Oben nebeneinander: Protein, Gemüse, Obst');
+    const topText = await id('nutrition-card').innerText();
+    check(!/Eisen|Magnesium|Vitamin C|Omega-3|Ballaststoffe|kcal/.test(topText), 'Oben nur Protein, Gemüse, Obst (+ Ring)');
+    check(!(await id('recipe-detail').innerText()).includes('≥'), 'Geschätzte Werte mit „ca.“ statt Vergleichszeichen');
+    await id('nutrition-more').scrollIntoViewIfNeeded();
+    await id('nutrition-more').screenshot({ path: path.join(SHOTS, '16b-weitere-naehrwerte.png') });
+    await id('nutrition-card').scrollIntoViewIfNeeded();
+    await page.evaluate(() => document.querySelector('[data-testid="recipe-detail"]').scrollTo(0, 0));
+    await page.waitForTimeout(150);
+    await shot('16a-rezept-detail-oben');
+  }
   check(await id('protein-ring').isVisible() && (await id('protein-ring').innerText()).includes('Tagesziel'), 'Ring zeigt Anteil am Protein-Tagesziel');
   for (const t of ['nut-kcal', 'nut-iron', 'nut-magnesium', 'nut-vitc', 'nut-omega3', 'nut-fiber']) check(await id(t).isVisible(), `Fokuswert sichtbar: ${t.replace('nut-', '')}`);
   check((await id('macros-per-serving').count()) === 0, 'Weitere Nährwerte standardmäßig eingeklappt');
@@ -437,7 +458,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   const p1x = await id('protein-per-serving').innerText();
   await id('pct-toggle').click();
   check(/\d+ %/.test(await id('nut-iron').innerText()), 'Optional: Anteil am Tagesbedarf je Nährwert');
-  check((await id('nut-veg').innerText()).includes('Gemüse'), 'Gemüseanteil unter „Weitere Nährwerte“');
+  check((await id('nut-veg').innerText()).includes('Gemüse') && (await id('nut-fruit').innerText()).includes('Obst'), 'Gemüse und Obst oben');
   check((await id('nutrition-note').innerText()).includes('Geschätzte Werte'), 'Werte als geschätzt gekennzeichnet');
   await id('detail-servings-plus').click();
   check((await id('protein-per-serving').innerText()) === p1x, 'Werte pro Portion bleiben bei mehr Portionen gleich');
@@ -807,6 +828,14 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('recipe-detail').waitFor();
     check((await id('recipe-grid').count()) === 0 && (await id('tab-rezepte').isVisible()), `iPad ${name}: eigene Detailseite im Inhaltsbereich, Navigation bleibt`);
     check((await id('nutrition-card-unit').innerText()) === 'Nährwerte pro Stück' && (await id('label-vegan').count()) === 0, `iPad ${name}: Bohnenbrownies pro Stück, kein Vegan-Label`);
+    {
+      const o = await page.evaluate(() => {
+        const q = (t) => document.querySelector(`[data-testid="${t}"]`)?.getBoundingClientRect();
+        const z = [...document.querySelectorAll('[data-testid="recipe-detail"] div, [data-testid="recipe-detail"] [role="heading"], [data-testid="recipe-detail"] h2')].find((d) => d.textContent.trim() === 'Zutaten' && ![...d.children].some((c) => c.textContent.trim() === 'Zutaten'))?.getBoundingClientRect();
+        return { p: q('nut-protein'), v: q('nut-veg'), f: q('nut-fruit'), ring: q('protein-ring'), more: q('nutrition-more'), z };
+      });
+      check(o.p.x < o.v.x && o.v.x < o.f.x && Math.abs(o.p.y - o.f.y) < 2 && o.ring && o.z && o.more.y > o.z.y, `iPad ${name}: oben Protein · Gemüse · Obst mit Ring, weitere Nährwerte unten`);
+    }
     if (name === 'quer') await shot('12b-ipad-rezept-detail');
     await id('back').click();
     await id('recipe-grid').waitFor();
