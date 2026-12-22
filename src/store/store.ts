@@ -9,6 +9,7 @@ import { DEFAULT_FIBER_G, DEFAULT_FRUIT_G, DEFAULT_MEAL_SHARES, DEFAULT_TOLERANC
 import { defaultRules } from '../domain/rules';
 import { DEFAULT_TAGS } from '../domain/catalog';
 import { pruneOrphans } from '../domain/integrity';
+import { normalizeCake, normalizeCakes } from '../domain/cake';
 import { DietRules, PackSize, PantryItem, PlanEntry, PrepBatch, Profile, Recipe, RecipeVariant, Slot, Tolerance, WeekPlan, WeekState } from '../domain/types';
 import type { PlanEvent } from '../domain/events';
 import type { SportSession } from '../domain/sport';
@@ -240,7 +241,7 @@ export const useStore = create<AppState>()(
         ...initialState(),
         hydrated: false,
 
-        upsertRecipe: (r) => set((s) => ({ recipes: { ...s.recipes, [r.id]: { ...r, updatedAt: Date.now() } } })),
+        upsertRecipe: (r) => set((s) => ({ recipes: { ...s.recipes, [r.id]: { ...normalizeCake(r), updatedAt: Date.now() } } })),
         replaceInPlans: (fromId, toId, fromWeek) => {
           let n = 0;
           const swap = (p?: WeekPlan): WeekPlan | undefined => {
@@ -455,9 +456,11 @@ export const useStore = create<AppState>()(
     },
     {
       name: 'prepmeup-v1',
-      version: 4,
+      version: 5,
       migrate: (persisted, version) => {
         const st = (persisted ?? {}) as Partial<AppState>;
+        // Kuchen: fest 12 Stücke (auch bei bisher abweichender Portionszahl), Zutatenmengen bleiben
+        if (version < 5 && st.recipes) st.recipes = normalizeCakes(st.recipes);
         if (version < 4 && st.profile) {
           // Ziele mit Mehrfachauswahl: bisheriges Einzelziel übernehmen, Alter aus dem Geburtsdatum
           st.profile = { ...st.profile, ...withGoals(bodyGoalsOf(st.profile), lifeGoalsOf(st.profile)), age: currentAge(st.profile) };

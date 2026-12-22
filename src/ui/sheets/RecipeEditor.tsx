@@ -1,4 +1,5 @@
 import { KINDS, KIND_LABEL, RecipeKind, kindsFromSlots, kindsOf, slotsOfKinds, suggestKinds } from '../../domain/classify';
+import { CAKE_LABEL, CAKE_PIECES } from '../../domain/cake';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useMemo, useState } from 'react';
@@ -62,6 +63,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   const [minutes, setMinutes] = useState(numStr(existing?.minutes ?? draft?.minutes));
   const [kinds, setKinds] = useState<RecipeKind[]>(existing ? kindsOf(existing) : (draft?.kinds ?? kindsFromSlots(draft?.mealTypes ?? [])));
   const mealTypes = useMemo(() => slotsOfKinds(kinds), [kinds]);
+  // Kuchen: fest 1 Kuchen = 12 Stücke – keine Portionsänderung, Zutatenmengen = ganzer Kuchen
+  const cake = kinds.includes('cake');
   const category = kinds[0] ? KIND_LABEL[kinds[0]] : (existing?.category ?? 'Sonstiges');
   const [tags, setTags] = useState<string[]>(existing?.tags ?? draft?.tags ?? []);
   const [newTag, setNewTag] = useState('');
@@ -122,7 +125,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       id: existing?.id ?? uid('r'),
       title: title.trim(),
       photoUri,
-      servings: servings ?? 1,
+      servings: cake ? CAKE_PIECES : (servings ?? 1),
       ingredients,
       steps: cleanSteps,
       minutes: toNum(minutes),
@@ -144,7 +147,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
-  }, [ings, manualP, manualK, steps, existing, title, photoUri, servings, minutes, category, mealTypes, kinds, tags, sourceUrl, draft]);
+  }, [ings, manualP, manualK, steps, existing, title, photoUri, servings, cake, minutes, category, mealTypes, kinds, tags, sourceUrl, draft]);
   const suggested = useMemo(() => (kinds.length ? [] : suggestKinds(recipe)), [kinds.length, recipe]);
   const n = recipeNutrition(recipe);
   const rules = rulesOf(store.profile);
@@ -152,7 +155,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
 
   const problems: string[] = [];
   if (!title.trim()) problems.push('Titel fehlt');
-  if (servings === undefined && !recipe.isIdea) problems.push('Portionszahl bitte angeben – sie stand nicht in der Quelle');
+  if (servings === undefined && !cake && !recipe.isIdea) problems.push('Portionszahl bitte angeben – sie stand nicht in der Quelle');
   if (!recipe.isIdea && kinds.length === 0) problems.push('Mindestens eine Rezeptart wählen');
   const openIssues = ings.filter((i) => i.name.trim() && (toNum(i.amount) === undefined || i.issues.length > 0)).length;
 
@@ -199,8 +202,13 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       </Row>
       <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }} gap={S.lg}>
         <View style={{ gap: 6 }}>
-          <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Portionen (Rezeptmenge)</Text>
-          {servings === undefined ? (
+          <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>{cake ? 'Rezeptmenge' : 'Portionen (Rezeptmenge)'}</Text>
+          {cake ? (
+            <View testID="editor-cake-pieces" style={{ gap: 2 }}>
+              <Text style={[F.body, F.num, { fontFamily: FONT[600], color: C.navy }]}>{CAKE_LABEL}</Text>
+              <Text style={[F.tiny, { color: C.muted }]}>Zutaten für den ganzen Kuchen</Text>
+            </View>
+          ) : servings === undefined ? (
             <Row>
               <Tag label="Nicht angegeben" tone="warn" />
               <Button testID="editor-servings-set" label="Angeben" kind="soft" small onPress={() => setServings(1)} />
@@ -410,7 +418,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       )}
 
       <View style={{ gap: S.sm, backgroundColor: C.card, borderRadius: R.md, padding: S.md }}>
-        <Text style={F.h3}>Nährwerte pro Portion</Text>
+        <Text style={F.h3}>{cake ? 'Nährwerte pro Stück' : 'Nährwerte pro Portion'}</Text>
         <Text style={[F.small, F.num]} testID="editor-calc">
           Berechnet: {n.provisional ? 'ca. ' : ''}
           {fmtNum(recipeNutrition({ ...recipe, manualPerServing: undefined }).perServing.protein)} g Protein ·{' '}

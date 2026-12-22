@@ -1,4 +1,5 @@
 import { rulesOf } from '../../domain/rules';
+import { portionWord } from '../../domain/cake';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -25,7 +26,7 @@ function RecipeRow({ r, servings, onPress, best, testID, check }: { r: Recipe; s
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={`${r.title}, ${fmtNum(n.perServing.protein)} Gramm Protein pro Portion${blocked ? `, ausgeschlossen: ${reason}` : ', auswählen'}`}
+      accessibilityLabel={`${r.title}, ${fmtNum(n.perServing.protein)} Gramm Protein pro ${portionWord(r)}${blocked ? `, ausgeschlossen: ${reason}` : ', auswählen'}`}
       aria-disabled={blocked}
       disabled={blocked}
       onPress={onPress}
@@ -42,7 +43,7 @@ function RecipeRow({ r, servings, onPress, best, testID, check }: { r: Recipe; s
       </Row>
       <Text style={[F.small, F.num]}>
         {n.provisional ? 'ca. ' : ''}
-        {fmtNum(n.perServing.protein)} g Protein pro Portion
+        {fmtNum(n.perServing.protein)} g Protein pro {portionWord(r)}
         {servings !== 1 ? ` · Beitrag bei ${fmtNum(servings, 2)} Port.: ${fmtNum(n.perServing.protein * servings)} g` : ''}
         {' · '}
         {fmtNum(n.perServing.veg + n.perServing.fruit)} g Obst/Gemüse
@@ -151,7 +152,7 @@ export function EntrySheet({ s }: { s: Extract<SheetState, { type: 'entry' }> })
   return (
     <Sheet visible title={r?.title ?? 'Mahlzeit'} onClose={ui.close} testID="entry-sheet">
       <Text style={F.small}>
-        {DAY_LONG[e.day]} · {SLOT_LABEL[e.slot]} · {fmtNum(n?.perServing.protein ?? 0)} g Protein pro Portion
+        {DAY_LONG[e.day]} · {SLOT_LABEL[e.slot]} · {fmtNum(n?.perServing.protein ?? 0)} g Protein pro {portionWord(store.recipes[e.recipeId])}
       </Text>
       <Row style={{ justifyContent: 'space-between' }}>
         <Text style={F.h3}>Portionen</Text>

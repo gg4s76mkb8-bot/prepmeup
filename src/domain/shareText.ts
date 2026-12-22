@@ -1,4 +1,5 @@
 import { DAY_LONG, addDays, cookDayLabel, fmtDate, weekLabel } from './dates';
+import { CAKE_LABEL, CAKE_PIECES, isCake, normalizeCake } from './cake';
 import { recipeNutrition, scaleIngredients } from './nutrition';
 import { weekSummary } from './planner';
 import { storageText } from './mealprep';
@@ -7,15 +8,20 @@ import { Profile, Recipe, SLOTS, SLOT_LABEL, WeekPlan } from './types';
 import { fmtAmount, fmtNum } from './units';
 
 export function recipeShareText(r: Recipe, servings = r.servings, profile?: Profile): string {
-  const n = recipeNutrition(r);
   const out: string[] = [];
   out.push(`🍽 ${r.title}`);
-  const meta = [`${fmtNum(servings, 1)} Portion${servings === 1 ? '' : 'en'}`];
+  const cake = isCake(r);
+  if (cake) {
+    r = normalizeCake(r);
+    servings = CAKE_PIECES;
+  }
+  const meta = [cake ? CAKE_LABEL : `${fmtNum(servings, 1)} Portion${servings === 1 ? '' : 'en'}`];
   if (r.minutes) meta.push(`${r.minutes} Min.`);
   if (r.tags.length) meta.push(r.tags.join(', '));
   out.push(meta.join(' · '));
+  const n = recipeNutrition(r);
   out.push(
-    `Pro Portion (geschätzt): ${n.provisional ? 'ca. ' : ''}${fmtNum(n.perServing.protein)} g Protein · ${fmtNum(n.perServing.kcal)} kcal · ${fmtNum(n.perServing.fat)} g Fett · ${fmtNum(n.perServing.carbs)} g KH · ${fmtNum(n.perServing.fiber)} g Ballaststoffe${n.provisional ? ' (vorläufig, Werte fehlen)' : ''}`,
+    `${cake ? 'Pro Stück' : 'Pro Portion'} (geschätzt): ${n.provisional ? 'ca. ' : ''}${fmtNum(n.perServing.protein)} g Protein · ${fmtNum(n.perServing.kcal)} kcal · ${fmtNum(n.perServing.fat)} g Fett · ${fmtNum(n.perServing.carbs)} g KH · ${fmtNum(n.perServing.fiber)} g Ballaststoffe${n.provisional ? ' (vorläufig, Werte fehlen)' : ''}`,
   );
   out.push('');
   out.push('ZUTATEN');

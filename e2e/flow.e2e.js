@@ -495,6 +495,99 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   check(await id('shop-filter').isVisible(), 'Filter nach Person/Event vorhanden');
   await shot('10-familie-einkauf');
 
+  // ── Kuchen: 1 Kuchen = 12 Stücke (automatisch erkannt, manuell gewählt, bestehendes Rezept) ──
+  {
+    const de = (t) => Number(String(t).match(/(\d[\d.]*(?:,\d+)?)/)[1].replace(/\./g, '').replace(',', '.'));
+    const openTextImport = async (text) => {
+      await id('tab-rezepte').click();
+      await id('import-recipe').click();
+      await id('import-text-mode').click();
+      await id('import-caption').fill(text);
+      await id('import-draft').click();
+      await id('import-review').waitFor();
+    };
+    const CAKE = 'Saftiger Apfelkuchen\nFür 8 Portionen\n\nZutaten:\n- 250 g Weizenmehl\n- 150 g Zucker\n- 125 g Butter\n- 3 Eier\n- 4 Äpfel\n\nZubereitung:\n1. Teig rühren.\n2. Äpfel darauf verteilen und 45 Minuten backen.';
+    await openTextImport(CAKE);
+    check((await id('import-kind-cake').getAttribute('aria-checked')) === 'true', 'Kuchen automatisch erkannt (Rezeptart „Kuchen“)');
+    check((await id('import-cake-pieces').innerText()) === '1 Kuchen · 12 Stücke' && (await id('import-servings-plus').count()) === 0 && (await id('import-servings-minus').count()) === 0, 'Import: „1 Kuchen · 12 Stücke“, keine Plus/Minus-Buttons');
+    check((await id('import-servings-ok').count()) === 0, 'Import: keine Abfrage der Portionszahl bei Kuchen');
+    const ingA = await id('import-ingredients').innerText();
+    check(ingA.includes('250 g') && ingA.includes('150 g') && ingA.includes('125 g'), 'Import: Zutatenmengen unverändert (ganzer Kuchen)');
+    check((await id('import-nutrition-unit').innerText()) === 'Nährwerte pro Stück', 'Import: Nährwerte „pro Stück“ beschriftet');
+    await page.locator('[data-testid="import-nutrition"] [data-testid="more-nutrients"]').click();
+    {
+      const tot = await page.locator('[data-testid="import-nutrition"] [data-testid="protein-total"]').innerText();
+      const kcalPiece = de(await page.locator('[data-testid="import-nutrition"] [data-testid="nut-kcal"]').innerText().then((t) => t.split('\n').pop()));
+      const kcalTotal = de(tot.split('·')[1]);
+      check(tot.startsWith('Ganzer Kuchen (12 Stücke)') && Math.abs(kcalPiece * 12 - kcalTotal) <= 12, `Import: kcal pro Stück = Gesamt ÷ 12 (${kcalPiece} × 12 ≈ ${kcalTotal})`);
+    }
+    await shot('13a-kuchen-import');
+    // Rezeptart abwählen → übliche Portionsregler wieder da
+    await id('import-kind-cake').click();
+    await page.waitForTimeout(150);
+    check((await id('import-cake-pieces').count()) === 0 && (await id('import-servings-plus').count()) === 1 && (await id('import-servings-value').innerText()).includes('8 Portionen'), 'Kuchen abgewählt: Portionsregler wieder verfügbar (8 Portionen aus der Quelle)');
+    check((await id('import-nutrition-unit').innerText()) === 'Nährwerte pro Portion', 'Kuchen abgewählt: wieder „pro Portion“');
+    await id('import-kind-cake').click();
+    await id('import-save').click();
+    await id('toast').waitFor();
+    await id('recipe-search').fill('Saftiger Apfelkuchen');
+    await page.waitForTimeout(200);
+    await page.locator('[data-testid^="recipe-r_"]').first().click();
+    await id('recipe-detail').waitFor();
+    check((await id('detail-portions').innerText()) === '1 Kuchen · 12 Stücke' && (await id('detail-servings-plus').count()) === 0, 'Rezeptansicht: „1 Kuchen · 12 Stücke“ ohne Plus/Minus');
+    check((await id('nutrition-card-unit').innerText()) === 'Nährwerte pro Stück' && (await id('nutrition-card-cake').innerText()) === '1 Kuchen · 12 Stücke', 'Rezeptansicht: Nährwerte pro Stück');
+    check((await id('recipe-detail').innerText()).includes('für den ganzen Kuchen (12 Stücke)'), 'Rezeptansicht: Zutaten für den ganzen Kuchen');
+    await shot('13b-kuchen-rezept');
+    // Bearbeiten: keine Stückzahl-Änderung; andere Rezeptart → Portionsregler zurück
+    await id('recipe-edit').click();
+    await id('editor-cake-pieces').waitFor();
+    check((await id('editor-cake-pieces').innerText()).includes('1 Kuchen · 12 Stücke') && (await id('editor-servings-plus').count()) === 0 && (await id('editor-servings-value').count()) === 0, 'Bearbeiten: „1 Kuchen · 12 Stücke“, Stückzahl nicht änderbar');
+    await id('editor-kind-cake').click();
+    await page.waitForTimeout(150);
+    check((await id('editor-cake-pieces').count()) === 0 && (await id('editor-servings-plus').count()) === 1, 'Bearbeiten: Kuchen abgewählt → Portionsregler wieder verfügbar');
+    await id('editor-kind-cake').click();
+    await page.keyboard.press('Escape').catch(() => {});
+    await id('sheet-close').click().catch(() => {});
+    await page.waitForTimeout(300);
+
+    // Manuelle Auswahl: nicht als Kuchen erkannt → Kategorie „Kuchen“ wählen
+    await openTextImport('Schoko-Gugelhupf\nFür 10 Portionen\n\nZutaten:\n- 300 g Weizenmehl\n- 200 g Zucker\n- 200 g Butter\n- 4 Eier\n- 30 g Kakao\n\nZubereitung:\n1. Rühren und 50 Minuten backen.');
+    check((await id('import-kind-cake').getAttribute('aria-checked')) !== 'true' && (await id('import-servings-plus').count()) === 1, 'Gugelhupf nicht automatisch als Kuchen erkannt → normale Portionsregler');
+    await id('import-kind-cake').click();
+    await page.waitForTimeout(150);
+    check((await id('import-cake-pieces').innerText()) === '1 Kuchen · 12 Stücke' && (await id('import-servings-plus').count()) === 0, 'Manuell „Kuchen“ gewählt: 1 Kuchen · 12 Stücke');
+    check((await id('import-ingredients').innerText()).includes('300 g'), 'Manuelle Auswahl: Zutatenmengen bleiben erhalten');
+    await id('import-restart').click().catch(() => {});
+    await id('sheet-close').click().catch(() => {});
+    await page.keyboard.press('Escape').catch(() => {});
+    await page.waitForTimeout(300);
+
+    // Bestehendes Kuchenrezept (vor dem Update gespeichert, 8 Portionen): 2.400 kcal / 60 g Protein gesamt
+    await page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem('prepmeup-v1'));
+      raw.version = 4;
+      raw.state.recipes.r_altkuchen = {
+        id: 'r_altkuchen', title: 'Omas Rührkuchen', servings: 8, steps: ['Backen'], category: 'Kuchen', mealTypes: ['snack'], kinds: ['cake'], tags: [], favorite: false, createdAt: 1, updatedAt: 1,
+        ingredients: [{ id: 'i1', name: 'Rührteig', amount: 1000, unit: 'g', foodId: 'weizenmehl', kcalPer100: 240, proteinPer100: 6 }],
+      };
+      localStorage.setItem('prepmeup-v1', JSON.stringify(raw));
+    });
+    await page.reload();
+    await id('today-screen').waitFor();
+    await id('tab-rezepte').click();
+    await id('recipe-search').fill('Omas Rührkuchen');
+    await id('recipe-r_altkuchen').click();
+    await id('recipe-detail').waitFor();
+    const kcal = (await id('nut-kcal').innerText()).split('\n').pop();
+    const prot = await id('protein-per-serving').innerText();
+    check(kcal === '200 kcal' && prot === '5 g', `Bestehender Kuchen (vorher 8 Portionen): 2.400 kcal / 60 g → pro Stück ${kcal} · ${prot}`);
+    check((await id('detail-portions').innerText()) === '1 Kuchen · 12 Stücke' && (await id('detail-servings-plus').count()) === 0, 'Bestehender Kuchen: 12 Stücke, keine Portionsregler');
+    check((await id('recipe-detail').innerText()).includes('1.000 g'), 'Bestehender Kuchen: Zutatenmenge unverändert');
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes.r_altkuchen.servings);
+    check(stored === 12, 'Bestehender Kuchen dauerhaft auf 12 Stücke umgestellt');
+    await shot('13c-kuchen-bestand');
+  }
+
   // iPad-Layout
   await page.setViewportSize({ width: 1180, height: 820 });
   await id('tab-woche').click();

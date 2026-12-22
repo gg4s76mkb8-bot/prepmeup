@@ -2,6 +2,7 @@
  * Bausteine für Rezeptimport und Rezeptdetail: Kategorie-Tags, Profilstatus, Nährwertfokus
  * und das Auswahlrädchen für Zutatenalternativen. Minimalistisch, textreduziert, Details auf Abruf.
  */
+import { CAKE_LABEL, CAKE_PIECES, isCake } from '../domain/cake';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -367,21 +368,28 @@ function Stat({ label, value, unit, pct, approx, testID }: { label: string; valu
 export function NutritionFocus({ recipe, servings, onServings, need, testID = 'nutrition-card' }: { recipe: Recipe; servings?: number; onServings?: (n: number) => void; need?: { protein: number; kcal: number }; testID?: string }) {
   const [more, setMore] = useState(false);
   const [pctOn, setPctOn] = useState(false);
-  const n = useMemo(() => recipeNutrition(recipe), [recipe]);
-  const m = useMemo(() => recipeMicros(recipe), [recipe]);
+  // Kuchen: Zutaten = ganzer Kuchen, Nährwerte pro Stück = Gesamt ÷ 12
+  const cake = isCake(recipe);
+  const rec = useMemo(() => (cake && recipe.servings !== CAKE_PIECES ? { ...recipe, servings: CAKE_PIECES } : recipe), [recipe, cake]);
+  const n = useMemo(() => recipeNutrition(rec), [rec]);
+  const m = useMemo(() => recipeMicros(rec), [rec]);
   const ps = n.perServing;
   const empty = recipe.ingredients.length === 0;
   const macroApprox: 'est' | 'min' = n.provisional ? 'min' : 'est';
   const microVal = (k: MicroKey) => (empty || (m.gaps.length === recipe.ingredients.length && recipe.ingredients.length > 0) ? undefined : m.perServing[k]);
   const microApprox: 'est' | 'min' = m.gaps.length ? 'min' : 'est';
   const pct = (k: MicroKey) => (pctOn && MICRO_REF[k] ? ((m.perServing[k] ?? 0) / MICRO_REF[k]!) * 100 : undefined);
-  const k = servings ?? recipe.servings;
+  const k = cake ? CAKE_PIECES : (servings ?? recipe.servings);
   const proteinPct = need?.protein && !empty ? (ps.protein / need.protein) * 100 : undefined;
   return (
     <View testID={testID} style={{ backgroundColor: C.white, borderRadius: 22, padding: S.lg, gap: S.md }}>
       <Row style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <Text style={[F.small, { color: C.muted }]}>Nährwerte pro Portion</Text>
-        {onServings && <Stepper testID="detail-servings" label="Portionen" value={k} onChange={onServings} step={1} min={1} format={(v) => `${fmtNum(v, 1)} Port.`} />}
+        <Text style={[F.small, { color: C.muted }]} testID={`${testID}-unit`}>{cake ? 'Nährwerte pro Stück' : 'Nährwerte pro Portion'}</Text>
+        {cake ? (
+          <View testID={`${testID}-cake`} style={{ backgroundColor: C.sand, borderRadius: R.pill, paddingHorizontal: 12, paddingVertical: 6 }}>
+            <Text style={[F.small, F.num, { fontFamily: FONT[600], color: C.navy }]}>{CAKE_LABEL}</Text>
+          </View>
+        ) : onServings && <Stepper testID="detail-servings" label="Portionen" value={k} onChange={onServings} step={1} min={1} format={(v) => `${fmtNum(v, 1)} Port.`} />}
       </Row>
       <Row style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'nowrap' }}>
         <View style={{ flex: 1 }}>
@@ -417,7 +425,7 @@ export function NutritionFocus({ recipe, servings, onServings, need, testID = 'n
             Calcium {microVal('calcium') === undefined ? '–' : `${fmtNum(m.perServing.calcium)} mg`} · Zink {microVal('zinc') === undefined ? '–' : `${n1(m.perServing.zinc)} mg`}
           </Text>
           <Text style={[F.small, F.num, { color: C.navy }]} testID="protein-total">
-            Für {fmtNum(k, 1)} Portionen: {fmtNum(ps.protein * k)} g Protein · {fmtNum(ps.kcal * k)} kcal
+            {cake ? `Ganzer Kuchen (${CAKE_PIECES} Stücke)` : `Für ${fmtNum(k, 1)} Portionen`}: {fmtNum(ps.protein * k)} g Protein · {fmtNum(ps.kcal * k)} kcal
           </Text>
           {need && (
             <Pressable testID="pct-toggle" accessibilityRole="switch" aria-checked={pctOn} onPress={() => setPctOn(!pctOn)} style={{ alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 6, borderRadius: R.pill, backgroundColor: pctOn ? C.navy : C.sand }}>

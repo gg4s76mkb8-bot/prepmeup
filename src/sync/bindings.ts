@@ -11,6 +11,7 @@
  *   families/{fid}/weeks|checked|tasks|recipes|events|lunchboxes|pantry
  *   invites/{fid}__{email}                          Einladungen
  */
+import { normalizeCakes } from '../domain/cake';
 import { where } from 'firebase/firestore';
 import type { AppState } from '../store/store';
 import type { FamilyState } from '../store/family';
@@ -79,7 +80,8 @@ function recipeBinding<S>(store: StoreLike<S>, path: string, key: keyof S, writa
     encode: encodeRecipe,
     select: () => (store.getState()[key] ?? {}) as Record<string, Recipe>,
     apply: (changes) =>
-      store.setState({ [key]: mergeRecord(store.getState()[key] as Record<string, Recipe>, changes, keepPhoto) } as unknown as Partial<S>),
+      // Kuchen aus älteren Geräten/Versionen: fest 12 Stücke
+      store.setState({ [key]: normalizeCakes(mergeRecord(store.getState()[key] as Record<string, Recipe>, changes, keepPhoto)) } as unknown as Partial<S>),
     writable: writable ? () => writable() : undefined,
   };
 }

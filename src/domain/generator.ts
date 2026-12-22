@@ -242,6 +242,7 @@ export function generateRecipe(input: GenerateRecipeInput): Recipe | undefined {
     minutes: t.minutes,
     category: t.category,
     mealTypes: t.slots,
+    ...(input.template === 'cake' ? { kinds: ['cake' as const] } : {}),
     tags: [...t.tags, ...(input.rules.strictGluten ? ['Glutenfrei'] : []), ...(input.rules.diet === 'vegan' ? ['Vegan'] : input.rules.diet === 'vegetarian' ? ['Vegetarisch'] : [])],
     favorite: false,
     storage: input.rules.histamine !== 'off' ? 'Frisch zubereiten; Reste sofort kühlen und am nächsten Tag verbrauchen oder einfrieren.' : 'Im Kühlschrank 1–2 Tage; zum Mitnehmen gut gekühlt transportieren.',

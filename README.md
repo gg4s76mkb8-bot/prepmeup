@@ -47,6 +47,10 @@ Die Markenfarben sind zentral in `src/ui/theme.ts` (`BRAND`, `T`, `C`) hinterleg
 - **Typografie:** Plus Jakarta Sans (`@expo-google-fonts/plus-jakarta-sans`).
 - **Vorschaubilder:** Rezeptkarten zeigen kleine Bilder (`src/ui/FoodThumb.tsx`). Ist ein eigenes Foto vorhanden, wird es angezeigt. Sonst entsteht automatisch eine Teller-Illustration aus den Farben der Zutaten.
 
+### Kuchen: 1 Kuchen = 12 Stücke
+
+Ist die Rezeptart „Kuchen“ automatisch erkannt oder manuell gewählt, gilt fest 1 Kuchen = 12 Stücke (`src/domain/cake.ts`). Rezeptansicht, Import und Bearbeiten zeigen „1 Kuchen · 12 Stücke“ ohne Plus/Minus. Die Zutatenmengen gelten für den ganzen Kuchen und bleiben beim Umstellen erhalten. Alle Nährwerte pro Stück sind die Gesamtwerte ÷ 12 (gerundet erst in der Anzeige, beschriftet „pro Stück“), z. B. 2.400 kcal / 60 g Protein → 200 kcal / 5 g pro Stück. Bereits gespeicherte Kuchen (auch mit anderer Portionszahl, lokal, in der Familie oder per Synchronisierung) werden automatisch auf 12 Stücke umgestellt; manuelle Nährwerte werden dabei so umgerechnet, dass die Gesamtwerte gleich bleiben. Wird „Kuchen“ abgewählt, sind die üblichen Portionsregler wieder da.
+
 ### App-Icon passend zum Farbschema
 
 Das Icon (abgerundetes Logofeld mit „p“ und Punkt auf Harbor Navy) gibt es in zwei Varianten, die sich nur in der Akzentfarbe unterscheiden: Candy Pink `#F275A6` und Ocean Blue `#5B91BF`. Beide entstehen aus demselben Skript (`python3 tools/icons/gen.py`), daher sind Form, Schrift, Rundungen und Abstände identisch.

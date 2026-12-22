@@ -18,6 +18,7 @@ import type { PlanEvent } from '../domain/events';
 import type { LunchboxPlan } from '../domain/kids';
 import { PantryItem, PlanEntry, Profile, Recipe, WeekPlan } from '../domain/types';
 import { pruneOrphans } from '../domain/integrity';
+import { normalizeCake, normalizeCakes } from '../domain/cake';
 
 export interface FamilyMeta {
   id: string;
@@ -255,7 +256,7 @@ export const useFamily = create<FamilyState>()(
           return { tasks: { ...s.tasks, [id]: { ...t, done: d, doneBy: d ? by : undefined, doneAt: d ? Date.now() : undefined } } };
         }),
       deleteTask: (id) => set((s) => ({ tasks: without(s.tasks, id) })),
-      upsertRecipe: (r) => set((s) => ({ recipes: { ...s.recipes, [r.id]: { ...r, familyId: s.meta?.id, updatedAt: Date.now() } } })),
+      upsertRecipe: (r) => set((s) => ({ recipes: { ...s.recipes, [r.id]: { ...normalizeCake(r), familyId: s.meta?.id, updatedAt: Date.now() } } })),
       deleteRecipe: (id) =>
         set((s) => {
           const recipes = without(s.recipes, id);
@@ -273,7 +274,13 @@ export const useFamily = create<FamilyState>()(
     }),
     {
       name: 'prepmeup-family-v1',
-      version: 1,
+      version: 2,
+      migrate: (persisted) => {
+        const st = (persisted ?? {}) as Partial<FamilyState>;
+        // Kuchen: fest 12 Stücke (auch bei bisher abweichender Portionszahl)
+        if (st.recipes) st.recipes = normalizeCakes(st.recipes);
+        return st as FamilyState;
+      },
       storage: createJSONStorage(() => AsyncStorage),
       partialize: ({ hydrated: _h, ...rest }) =>
         Object.fromEntries(Object.entries(rest).filter(([, v]) => typeof v !== 'function')) as Partial<FamilyState>,

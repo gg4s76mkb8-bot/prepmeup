@@ -1,4 +1,5 @@
 import { useRules } from '../people';
+import { CAKE_LABEL, CAKE_PIECES, isCake, portionWord } from '../../domain/cake';
 import { applyAlternatives, PROFILE_STATUS_LABEL, profileVerdict } from '../../domain/alternatives';
 import { KINDS, KIND_LABEL, RecipeKind, classifyRecipe, kindsOf } from '../../domain/classify';
 import { uid, weekStartOf } from '../../domain/dates';
@@ -52,7 +53,7 @@ function RecipeCard({ r, selected, onPress }: { r: Recipe; selected?: boolean; o
     <Pressable
       testID={`recipe-${r.id}`}
       accessibilityRole="button"
-      accessibilityLabel={`${r.title}${r.isIdea ? ', Rezeptidee' : ''}, ${fmtNum(n.perServing.protein)} Gramm Protein pro Portion, ${PROFILE_STATUS_LABEL[verdict.status]}`}
+      accessibilityLabel={`${r.title}${r.isIdea ? ', Rezeptidee' : ''}, ${fmtNum(n.perServing.protein)} Gramm Protein pro ${portionWord(r)}, ${PROFILE_STATUS_LABEL[verdict.status]}`}
       onPress={onPress}
       style={({ pressed }) => [
         { backgroundColor: C.card, borderRadius: R.lg, padding: S.sm, paddingRight: S.xs, flexDirection: 'row', gap: S.md, alignItems: 'center', borderWidth: 2, borderColor: selected ? C.pink : 'transparent' },
@@ -179,7 +180,10 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
   const shown = useMemo(() => (r && pickList.length ? applyAlternatives(r, pickList) : r), [r, picks]); // eslint-disable-line react-hooks/exhaustive-deps
   const cats = useMemo(() => (shown ? classifyRecipe(shown) : []), [shown]);
   if (!r || !shown || !verdict) return <Empty icon="restaurant-outline" title="Rezept nicht gefunden" text="Es wurde gelöscht oder noch nicht ausgewählt." />;
-  const scaled = scaleIngredients(shown, servings);
+  // Kuchen: fest 1 Kuchen = 12 Stücke, Zutaten für den ganzen Kuchen (keine Portionsanpassung)
+  const cake = isCake(r);
+  const sv = cake ? CAKE_PIECES : servings;
+  const scaled = cake ? shown.ingredients : scaleIngredients(shown, servings);
   const chk = checkRecipe(r, rules);
   const save = (x: Recipe) => (isFamilyRecipe ? upsertFam(x) : store.upsertRecipe(x));
   const confirmGluten = (ingId: string) => save({ ...r, ingredients: r.ingredients.map((i) => (i.id === ingId ? { ...i, glutenFreeConfirmed: true } : i)) });
@@ -233,9 +237,9 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
             </Row>
           ) : null}
           <Row gap={6} style={{ alignItems: 'center' }}>
-            <Ionicons name="people-outline" size={19} color={C.navy} />
-            <Text style={[F.body, F.num]}>
-              {fmtNum(servings, 1)} {servings === 1 ? 'Portion' : 'Portionen'}
+            <Ionicons name={cake ? 'pie-chart-outline' : 'people-outline'} size={19} color={C.navy} />
+            <Text style={[F.body, F.num]} testID="detail-portions">
+              {cake ? CAKE_LABEL : `${fmtNum(servings, 1)} ${servings === 1 ? 'Portion' : 'Portionen'}`}
             </Text>
           </Row>
         </Row>
@@ -264,7 +268,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
         {!isFamilyRecipe && <Button testID="recipe-edit" icon="create-outline" label="Bearbeiten" kind="soft" small onPress={() => ui.open({ type: 'editor', recipeId: r.id })} />}
         {!r.isIdea && r.ingredients.length > 0 && fam.active && <Button testID="recipe-adapt" icon="people-outline" label="Für Personen anpassen" kind="soft" small onPress={() => ui.open({ type: 'adapt', recipeId: r.id })} />}
         {fam.active && !isFamilyRecipe && fam.can('editRecipes') && <Button icon="share-social-outline" label="Mit Familie teilen" kind="ghost" small onPress={() => { upsertFam({ ...r, id: `${r.id}_f`, familyId: fam.family?.id }); ui.showToast('In Familienrezepten gespeichert'); }} />}
-        <Button testID="recipe-share" icon="share-outline" label="Teilen" kind="soft" small onPress={() => shareText(r.title, recipeShareText(r, servings, store.profile))} />
+        <Button testID="recipe-share" icon="share-outline" label="Teilen" kind="soft" small onPress={() => shareText(r.title, recipeShareText(r, sv, store.profile))} />
         <Button testID="recipe-duplicate" icon="copy-outline" label="Duplizieren" kind="ghost" small onPress={() => { const nid = store.duplicateRecipe(r.id); if (nid) { ui.showToast('Kopie angelegt'); ui.open({ type: 'editor', recipeId: nid }); } }} />
         {!r.isIdea && r.ingredients.length > 0 && <Button icon="flame-outline" label="Als Meal Prep planen" kind="ghost" small onPress={() => ui.open({ type: 'batch', recipeId: r.id })} />}
       </Row>
@@ -275,7 +279,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
       )}
       {isFamilyRecipe && <Notice icon="people-outline" text="Gemeinsames Familienrezept – Änderungen sehen alle Familienmitglieder." />}
 
-      <NutritionFocus recipe={shown} servings={servings} onServings={setServings} need={{ protein: need.protein, kcal: need.kcal }} />
+      <NutritionFocus recipe={shown} servings={sv} onServings={cake ? undefined : setServings} need={{ protein: need.protein, kcal: need.kcal }} />
       {!r.isIdea && r.ingredients.length > 0 && (
         <View testID="recipe-check" style={{ gap: S.md }}>
           <ProfileCard
@@ -346,7 +350,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
 
 
       <Card>
-        <SectionTitle title="Zutaten" sub={`für ${fmtNum(servings, 1)} Portionen`} />
+        <SectionTitle title="Zutaten" sub={cake ? `für den ganzen Kuchen (${CAKE_PIECES} Stücke)` : `für ${fmtNum(servings, 1)} Portionen`} />
         {scaled.map((i) => {
           const ing = ingredientNutrition(i);
           return (

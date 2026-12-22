@@ -1,4 +1,5 @@
 import { useRules } from '../people';
+import { portionWord } from '../../domain/cake';
 import { useFamily } from '../../store/family';
 import { AudiencePicker, FamilyWeekView } from './FamilyWeek';
 import { Ionicons } from '@expo/vector-icons';
@@ -341,7 +342,7 @@ function MealCard({ entry }: { entry: PlanEntry }) {
           <Text style={[F.small, F.num]} testID="meal-protein">
             {n.provisional ? 'ca. ' : ''}
             {fmtNum(contribution)} g Protein
-            {entry.servings !== 1 ? ` (${fmtNum(entry.servings, 2)} × ${fmtNum(n.perServing.protein)} g)` : ` · ${fmtNum(n.perServing.protein)} g pro Portion`}
+            {entry.servings !== 1 ? ` (${fmtNum(entry.servings, 2)} × ${fmtNum(n.perServing.protein)} g)` : ` · ${fmtNum(n.perServing.protein)} g pro ${portionWord(r)}`}
           </Text>
         </View>
       </Pressable>

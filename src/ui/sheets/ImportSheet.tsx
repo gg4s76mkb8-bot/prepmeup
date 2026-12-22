@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { CAKE_LABEL, CAKE_PIECES } from '../../domain/cake';
 import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -201,7 +202,10 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     }
   };
 
-  const base = useMemo(() => (draft ? toRecipe(draft, { title, servings, photo, kinds, catOverrides: overrides }) : undefined), [draft, title, servings, photo, kinds, overrides]);
+  // Kuchen (erkannt oder gewählt): fest 1 Kuchen = 12 Stücke, Zutatenmengen bleiben (ganzer Kuchen)
+  const cake = kinds.includes('cake');
+  const sv = cake ? CAKE_PIECES : servings;
+  const base = useMemo(() => (draft ? toRecipe(draft, { title, servings: sv, photo, kinds, catOverrides: overrides }) : undefined), [draft, title, sv, photo, kinds, overrides]);
   const verdict = useMemo(() => (base ? profileVerdict(base, rules) : undefined), [base, rules]);
   const pickList = Object.entries(picks).map(([ingredientId, opt]) => ({ ingredientId, opt }));
   const adapted = useMemo(() => (base && pickList.length ? applyAlternatives(base, pickList) : base), [base, picks]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -232,7 +236,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     ui.showToast('Als Rezeptidee gespeichert');
   };
 
-  const canSave = !!draft && draft.ingredients.length > 0 && kinds.length > 0 && !!title.trim() && servingsSet;
+  const canSave = !!draft && draft.ingredients.length > 0 && kinds.length > 0 && !!title.trim() && (servingsSet || cake);
 
   return (
     <Sheet
@@ -360,6 +364,12 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                   <Text style={[F.body, F.num]}>{draft.minutes} Min.</Text>
                 </Row>
               ) : null}
+              {cake ? (
+                <Row gap={6} style={{ alignItems: 'center' }}>
+                  <Ionicons name="pie-chart-outline" size={19} color={C.navy} />
+                  <Text style={[F.body, F.num]} testID="import-cake-pieces">{CAKE_LABEL}</Text>
+                </Row>
+              ) : (
               <Row gap={4} style={{ alignItems: 'center' }}>
                 <Ionicons name="people-outline" size={19} color={C.navy} />
                 <Stepper
@@ -375,10 +385,11 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                   format={(v) => `${v} ${v === 1 ? 'Portion' : 'Portionen'}`}
                 />
               </Row>
+              )}
               {draft.site && !photo && <Text style={[F.small, { color: C.muted }]}>{draft.site}</Text>}
             </Row>
             {draft.missing.length > 0 && <Text style={[F.tiny, { color: C.ink }]}>Nicht in der Quelle: {draft.missing.join(', ')} – bitte prüfen.</Text>}
-            {!servingsSet && (
+            {!servingsSet && !cake && (
               <Row gap={8}>
                 <Text style={[F.tiny, { color: C.ink, flex: 1 }]}>Portionszahl steht nicht in der Quelle – bitte festlegen.</Text>
                 <Button testID="import-servings-ok" small kind="soft" label={`${servings} passt`} onPress={() => setServingsSet(true)} />
@@ -386,7 +397,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
             )}
           </View>
 
-          <NutritionFocus recipe={{ ...adapted, servings }} need={{ protein: need.protein, kcal: need.kcal }} testID="import-nutrition" />
+          <NutritionFocus recipe={{ ...adapted, servings: sv }} need={{ protein: need.protein, kcal: need.kcal }} testID="import-nutrition" />
 
           <ProfileCard
             verdict={verdict}
@@ -437,7 +448,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
           <Pressable
             testID="import-edit"
             accessibilityRole="button"
-            onPress={() => ui.open({ type: 'editor', draft: { ...draft, title, servings: servingsSet ? servings : draft.servings, photoUri: photo, kinds, mealTypes: slotsOfKinds(kinds) } })}
+            onPress={() => ui.open({ type: 'editor', draft: { ...draft, title, servings: cake ? CAKE_PIECES : servingsSet ? servings : draft.servings, photoUri: photo, kinds, mealTypes: slotsOfKinds(kinds) } })}
             style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}
           >
             <Ionicons name="create-outline" size={18} color={C.navy} />
