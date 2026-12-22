@@ -84,4 +84,26 @@ describe('Rezeptkennzeichnungen', () => {
     // ohne relevante Einschränkungen passt es
     expect(profileFit(brownies(), { ...defaultRules(), histamine: 'off' }).fit).toBe(true);
   });
+
+  it('drei Merkmale einzeln: laktosefreie Kuhmilch ⇒ laktosefrei ja, vegan nein', () => {
+    const milchreis = brownies({ title: 'Milchreis', kinds: ['dessert'], ingredients: [ing('m1', 'laktosefreie Milch', 500, 'ml'), ing('m2', 'Reis', 100), ing('m3', 'Zucker', 20)] });
+    expect(matchFood('laktosefreie Milch')?.id).toBe('milch_lf');
+    expect(matchFood('Milchreis')?.id).toBe('reis');
+    expect(cat(milchreis, 'lactoseFree').state).toBe('yes');
+    expect(cat(milchreis, 'vegan').state).toBe('no');
+    expect(cat(milchreis, 'glutenFree').state).toBe('yes');
+    expect(confirmedLabels(classifyRecipe(milchreis)).map((c) => c.id)).toEqual(['glutenFree', 'lactoseFree']);
+    // normale Milch ⇒ nicht laktosefrei
+    const normal = { ...milchreis, ingredients: [ing('m1', 'Milch', 500, 'ml'), ing('m2', 'Reis', 100)] };
+    expect(cat(normal, 'lactoseFree').state).toBe('no');
+  });
+
+  it('alle drei Badges bei eindeutig pflanzlichem, glutenfreiem Rezept', () => {
+    const pfanne = brownies({ title: 'Linsen-Reis-Pfanne', kinds: ['dinner'], ingredients: [ing('p1', 'Reis', 150), ing('p2', 'Rote Linsen', 150), ing('p3', 'Paprika', 1, 'Stück'), ing('p4', 'Olivenöl', 1, 'EL')] });
+    expect(confirmedLabels(classifyRecipe(pfanne)).map((c) => c.id)).toEqual(['glutenFree', 'vegan', 'lactoseFree']);
+    expect(suggestKinds(pfanne)).not.toContain('dessert');
+    expect(suggestKinds({ ...pfanne, title: 'Erdbeer-Eis' })).toContain('dessert');
+    expect(suggestKinds({ ...pfanne, title: 'Vanilleeis' })).toContain('dessert');
+    expect(suggestKinds({ ...pfanne, title: 'Gemüsereis' })).not.toContain('dessert');
+  });
 });

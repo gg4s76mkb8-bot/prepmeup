@@ -49,9 +49,9 @@ Die Markenfarben sind zentral in `src/ui/theme.ts` (`BRAND`, `T`, `C`) hinterleg
 
 ### Rezeptbuch und Kennzeichnungen
 
-- **Übersicht als Kartenraster:** Smartphone 1 Spalte, iPad 2–3 Spalten neben der Hauptnavigation; beim Öffnen ist kein Rezept vorausgewählt. Jede Karte zeigt Foto, Name, Kalorien und Protein mit Bezugsgröße („pro Portion“ bzw. bei Kuchen „pro Stück“), das Favoritenherz und bestätigte Kennzeichnungen „Glutenfrei“ / „Vegan“.
+- **Übersicht als Kartenraster:** Smartphone 1 Spalte, iPad 2–3 Spalten neben der Hauptnavigation; beim Öffnen ist kein Rezept vorausgewählt. Jede Karte zeigt Foto, Name, Kalorien und Protein mit Bezugsgröße („pro Portion“ bzw. bei Kuchen „pro Stück“), das Favoritenherz und bestätigte Badges „Glutenfrei“, „Vegan“ und „Laktosefrei“.
 - **Eigene Detailseite** im Inhaltsbereich mit „Zurück zu Rezepten“ – Suche, Filter und Scrollposition bleiben erhalten.
-- **Kennzeichnungen:** schlichte Textlabels mit zugänglichem Namen. Die geschützten Siegel (durchgestrichene Ähre, V-Label) liegen nicht als lizenzierte Originaldateien vor und werden deshalb nicht verwendet; eine Einstufung anhand der Zutaten ist keine Zertifizierung.
+- **Rezept-Badges:** „Glutenfrei“, „Vegan“ und „Laktosefrei“ als die für Prepmeup erstellten PNG-Dateien (`assets/images/badges/`), über eine gemeinsame Komponente auf Karte und Detailseite – gleiche Höhe, Seitenverhältnis erhalten, Umbruch in die nächste Zeile, zugänglicher Name, in beiden Farbschemata identisch. Jedes Merkmal wird einzeln geprüft (z. B. laktosefreie Kuhmilch ⇒ „Laktosefrei“, aber nicht „Vegan“); eine Einstufung anhand der Zutaten ist keine Zertifizierung.
 - **Nur Bestätigtes sichtbar:** Übersicht, Detailseite und Import zeigen ausschließlich zutreffende Merkmale. Offene Merkmale (z. B. Schokoladenstückchen ⇒ glutenfrei/vegan offen) werden beim Bearbeiten im Abschnitt „Ernährung & Verträglichkeit“ (ganz unten) geprüft. Eindeutige Einstufungen lassen sich nicht überstimmen (Eier ⇒ nicht vegan); nach Änderungen an den Zutaten werden Bestätigungen erneut geprüft.
 - **„Passt zu meinem Profil“** nutzt dieselbe Einstufung (`src/domain/fit.ts`): Ein offenes Merkmal zählt bei einer entsprechenden Unverträglichkeit nicht als Übereinstimmung.
 
@@ -60,6 +60,10 @@ Die Markenfarben sind zentral in `src/ui/theme.ts` (`BRAND`, `T`, `C`) hinterleg
 | ![Karte](docs/screenshots/14a-brownies-karte.png) | ![Detail](docs/screenshots/14b-brownies-detail.png) | ![Bearbeiten](docs/screenshots/14c-brownies-bearbeiten.png) |
 
 ![iPad Rezeptbuch](docs/screenshots/12-ipad-rezepte-quer.png)
+
+| Badges auf der Detailseite | Umbruch auf schmaler Karte (320 px) | iPad hochkant |
+| --- | --- | --- |
+| ![Badges](docs/screenshots/15b-badges-detail.png) | ![Umbruch](docs/screenshots/15d-badges-umbruch-320.png) | ![iPad](docs/screenshots/15e-badges-ipad-hoch.png) |
 
 
 ### Kuchen: 1 Kuchen = 12 Stücke

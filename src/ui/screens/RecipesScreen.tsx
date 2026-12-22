@@ -90,9 +90,13 @@ function RecipeCard({ r, onPress }: { r: Recipe; onPress: () => void }) {
           {nutri}
           {!r.isIdea && r.ingredients.length > 0 && <Text style={{ color: C.muted }}> {per}</Text>}
         </Text>
-        {(labels.length > 0 || r.familyId || r.variantOf) && (
-          <Row gap={4} style={{ marginTop: 2 }}>
+        {labels.length > 0 && (
+          <View style={{ marginTop: 2, alignSelf: 'stretch' }}>
             <DietLabels cats={labels} testID={`card-labels-${r.id}`} small />
+          </View>
+        )}
+        {(r.familyId || r.variantOf) && (
+          <Row gap={4}>
             {r.familyId && <Tag label="Familie" tone="pink" />}
             {r.variantOf && <Tag label="Meine Variante" tone="pink" />}
           </Row>

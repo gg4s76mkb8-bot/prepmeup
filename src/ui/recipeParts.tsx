@@ -5,7 +5,7 @@
 import { CAKE_LABEL, CAKE_PIECES, isCake } from '../domain/cake';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Image, Pressable, Text, View } from 'react-native';
 import { AltOption, AltSuggestion, PROFILE_STATUS_ICON, PROFILE_STATUS_LABEL, ProfileStatus, ProfileVerdict } from '../domain/alternatives';
 import { CAT_CRITERIA, CatId, CatResult, cardCategories } from '../domain/classify';
 import { MICRO_REF, MicroKey } from '../domain/micros';
@@ -66,43 +66,60 @@ export function CatTags({ cats, max = 4, small, testID }: { cats: CatResult[]; m
 // ---------- Kennzeichnungen (nur bestätigt) ----------
 
 /**
- * Kennzeichnungen „Glutenfrei“ und „Vegan“ als schlichte Textlabels. Die geschützten Siegel (durchgestrichene Ähre,
- * V-Label) liegen nicht als lizenzierte Originaldateien vor und dürfen nur für zertifizierte Produkte verwendet werden –
- * eine Einstufung anhand der Zutaten ist keine Zertifizierung.
+ * Rezept-Badges Glutenfrei, Vegan und Laktosefrei: exakt die für Prepmeup erstellten PNG-Dateien
+ * (dunkelblaue Linie, beiger Grund, abgerundeter Rahmen – in beiden Farbschemata identisch).
+ * Alle Badges haben dieselbe Höhe und behalten ihr Seitenverhältnis; der Schriftzug steht im Bild.
  */
-export function DietLabels({ cats, small, testID }: { cats: CatResult[]; small?: boolean; testID?: string }) {
-  if (!cats.length) return null;
+const BADGES: Partial<Record<CatId, { src: number; w: number; h: number; name: string }>> = {
+  glutenFree: { src: require('../../assets/images/badges/prepmeup-badge-glutenfrei.png'), w: 584, h: 160, name: 'Glutenfrei' },
+  vegan: { src: require('../../assets/images/badges/prepmeup-badge-vegan.png'), w: 460, h: 160, name: 'Vegan' },
+  lactoseFree: { src: require('../../assets/images/badges/prepmeup-badge-laktosefrei.png'), w: 632, h: 160, name: 'Laktosefrei' },
+};
+export const BADGE_CATS: CatId[] = ['glutenFree', 'vegan', 'lactoseFree'];
+
+/** Ein Rezept-Badge (nur für bestätigte Merkmale verwenden). */
+export function RecipeBadge({ id, height = 30 }: { id: CatId; height?: number }) {
+  const b = BADGES[id];
+  if (!b) return null;
   return (
-    <Row gap={4} testID={testID}>
-      {cats.map((c) => (
-        <View
-          key={c.id}
-          testID={`label-${c.id}`}
-          accessibilityRole="text"
-          accessibilityLabel={`${c.label}, nach Zutaten eingestuft, keine Zertifizierung`}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: R.pill, paddingHorizontal: small ? 8 : 10, paddingVertical: small ? 3 : 5, backgroundColor: C.sand }}
-        >
-          <Ionicons name={c.id === 'vegan' ? 'leaf-outline' : 'checkmark'} size={small ? 12 : 14} color={C.navy} />
-          <Text style={{ fontFamily: FONT[600], fontSize: small ? 12 : 14, color: C.navy }}>{c.label.replace('*', '')}</Text>
-        </View>
+    <Image
+      testID={`label-${id}`}
+      source={b.src}
+      accessibilityRole="image"
+      accessibilityLabel={`${b.name} – anhand der Zutaten bestätigt, keine Zertifizierung`}
+      resizeMode="contain"
+      style={{ height, width: (height * b.w) / b.h }}
+    />
+  );
+}
+
+/** Bestätigte Badges (Glutenfrei, Vegan, Laktosefrei) – gleiche Höhe, Umbruch in die nächste Zeile bei Bedarf. */
+export function DietLabels({ cats, small, testID }: { cats: CatResult[]; small?: boolean; testID?: string }) {
+  const shown = BADGE_CATS.filter((id) => cats.some((c) => c.id === id && c.state === 'yes'));
+  if (!shown.length) return null;
+  return (
+    <View testID={testID} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: small ? 6 : 8 }}>
+      {shown.map((id) => (
+        <RecipeBadge key={id} id={id} height={small ? 28 : 36} />
       ))}
-    </Row>
+    </View>
   );
 }
 
 /** Bestätigte, zutreffende Merkmale auf der Detailseite – ohne Fragezeichen, ohne Bearbeitung. */
 export function ConfirmedCats({ cats, testID }: { cats: CatResult[]; testID?: string }) {
   if (!cats.length) return null;
-  const labels = cats.filter((c) => c.id === 'glutenFree' || c.id === 'vegan');
-  const rest = cats.filter((c) => c.id !== 'glutenFree' && c.id !== 'vegan');
+  const rest = cats.filter((c) => !BADGE_CATS.includes(c.id));
   return (
-    <View style={{ gap: 4 }} testID={testID}>
-      <Row gap={6}>
-        <DietLabels cats={labels} />
-        {rest.map((c) => (
-          <CatTag key={c.id} c={c} />
-        ))}
-      </Row>
+    <View style={{ gap: 8 }} testID={testID}>
+      <DietLabels cats={cats} testID={testID ? `${testID}-badges` : undefined} />
+      {rest.length > 0 && (
+        <Row gap={6}>
+          {rest.map((c) => (
+            <CatTag key={c.id} c={c} />
+          ))}
+        </Row>
+      )}
       <Text style={[F.tiny, { color: C.muted }]}>
         Anhand der Zutaten eingestuft – keine Zertifizierung.{cats.some((c) => c.id === 'histamineLow') ? ' *Potenziell histaminverträglich, keine Garantie.' : ''}
       </Text>

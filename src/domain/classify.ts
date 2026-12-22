@@ -175,8 +175,8 @@ export function classifyRecipe(recipe: Recipe): CatResult[] {
 /** Bestätigte, zutreffende Merkmale (Übersicht und Detailseite) – offene Merkmale erscheinen nur beim Bearbeiten. */
 export const confirmedCategories = (cats: CatResult[]): CatResult[] => cardCategories(cats);
 
-/** Kennzeichnungen auf der Rezeptkarte: nur bestätigt glutenfrei und vegan. */
-export const LABEL_CATS: CatId[] = ['glutenFree', 'vegan'];
+/** Badges auf Rezeptkarte und Detailseite: nur bestätigt glutenfrei, vegan, laktosefrei (jeweils einzeln geprüft). */
+export const LABEL_CATS: CatId[] = ['glutenFree', 'vegan', 'lactoseFree'];
 export const confirmedLabels = (cats: CatResult[]): CatResult[] => LABEL_CATS.map((id) => cats.find((c) => c.id === id)).filter((c): c is CatResult => c?.state === 'yes');
 
 /** Offene Merkmale (nicht eindeutig) – werden beim Bearbeiten geprüft. */
@@ -274,7 +274,7 @@ export function suggestKinds(recipe: Pick<Recipe, 'title' | 'ingredients' | 'ser
   if (T(t, /smoothie|shake|latte|drink|limo|saft|tee\b|eistee|kakao(getränk)?\b|golden milk|lassi/)) out.add('drink');
   if (isCakeTitle(t)) out.add('cake');
   if (T(t, /muffin|keks|cookie|plätzchen|brötchen|croissant|scone|zimtschnecke|waffel|brot\b|bagel|hefezopf|gebäck/)) out.add('pastry');
-  if (T(t, /dessert|pudding|mousse|tiramisu|panna cotta|crumble|nicecream|eis\b|creme\b|parfait|kompott/)) out.add('dessert');
+  if (T(t, /dessert|pudding|mousse|tiramisu|panna cotta|crumble|nicecream|(?<![rpw])eis\b|creme\b|parfait|kompott/)) out.add('dessert');
   if (T(t, /porridge|oats|overnight|granola|müsli|muesli|pancake|pfannkuchen|omelett|rührei|frühstück|breakfast|french toast|chia ?pudding|bowl mit (skyr|quark|joghurt)/)) out.add('breakfast');
   if (T(t, /energy ?balls?|riegel|bites|kugeln|snack|dip\b|hummus|cracker|chips/)) out.add('snack');
   if (T(t, /beilage|püree|ofengemüse|kartoffelsalat|krautsalat|gurkensalat|reis\b|rotkohl|side/)) out.add('side');

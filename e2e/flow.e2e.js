@@ -705,6 +705,75 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check((await id('recipe-grid').getAttribute('data-cols')) === '1', 'Smartphone: Karten untereinander');
   }
 
+  // ── Rezept-Badges (PNG): Glutenfrei, Vegan, Laktosefrei – einzeln geprüft ──
+  const badgeInfo = (scope) =>
+    page.evaluate((scope) => {
+      const root = scope ? document.querySelector(`[data-testid="${scope}"]`) : document;
+      return [...root.querySelectorAll('[data-testid^="label-"]')].map((el) => {
+        const r = el.getBoundingClientRect();
+        const img = el.querySelector('img');
+        return { id: el.getAttribute('data-testid').replace('label-', ''), x: r.x, y: r.y, w: r.width, h: r.height, src: img ? img.getAttribute('src') : getComputedStyle(el.firstElementChild || el).backgroundImage, name: el.getAttribute('aria-label'), loaded: img ? img.complete && img.naturalWidth > 0 : true, nw: img ? img.naturalWidth : 0, nh: img ? img.naturalHeight : 0 };
+      });
+    }, scope);
+  const importText = async (text) => {
+    await id('import-recipe').click();
+    await id('import-text-mode').click();
+    await id('import-caption').fill(text);
+    await id('import-draft').click();
+    await id('import-review').waitFor();
+    await id('import-save').click();
+    await id('recipe-detail').waitFor();
+  };
+  {
+    await id('tab-rezepte').click();
+    await importText('Milchreis mit laktosefreier Milch\nFür 4 Portionen\n\nZutaten:\n- 1 l laktosefreie Milch\n- 200 g Milchreis\n- 40 g Zucker\n\nZubereitung:\n1. Milch mit Reis und Zucker aufkochen und 30 Minuten quellen lassen.');
+    let b = await badgeInfo('detail-cats');
+    check(b.some((x) => x.id === 'lactoseFree') && !b.some((x) => x.id === 'vegan'), 'Laktosefreie Kuhmilch: Badge „Laktosefrei“, kein „Vegan“');
+    check(b.some((x) => x.id === 'glutenFree'), 'Milchreis: Badge „Glutenfrei“ (alle Zutaten eindeutig)');
+    check(b.every((x) => x.name.startsWith(x.id === 'glutenFree' ? 'Glutenfrei' : x.id === 'vegan' ? 'Vegan' : 'Laktosefrei')), 'Badges mit passendem zugänglichem Namen');
+    check(!(await id('recipe-detail').innerText()).includes('?'), 'Detail: keine Fragezeichen');
+    await shot('15a-badges-milchreis');
+    await id('back').click();
+    await importText('Linsen-Reis-Pfanne\nFür 2 Portionen\n\nZutaten:\n- 150 g Reis\n- 150 g rote Linsen\n- 1 Paprika\n- 1 EL Olivenöl\n\nZubereitung:\n1. Reis und Linsen garen.\n2. Mit Paprika in Olivenöl anbraten.');
+    b = await badgeInfo('detail-cats');
+    check(['glutenFree', 'vegan', 'lactoseFree'].every((k) => b.some((x) => x.id === k)), 'Linsen-Reis-Pfanne: alle drei Badges');
+    const PNG = { glutenFree: [584, 160], vegan: [460, 160], lactoseFree: [632, 160] };
+    check(b.every((x) => Math.abs(x.h - b[0].h) < 0.5) && b.every((x) => Math.abs(x.w / x.h - PNG[x.id][0] / PNG[x.id][1]) < 0.02), 'Detail: gleiche Höhe, Seitenverhältnis der PNGs erhalten');
+    check(b.every((x) => x.loaded && /prepmeup-badge-(glutenfrei|vegan|laktosefrei)/.test(x.src)), 'Exakt die beigefügten PNG-Dateien geladen');
+    check((await id('recipe-detail').innerText()).match(/Glutenfrei|Vegan|Laktosefrei/g) === null, 'Schriftzüge nur im Bild – kein doppelter Text');
+    const harborSrc = b.map((x) => x.src).join();
+    await shot('15b-badges-detail');
+    await id('back').click();
+    await id('recipe-search').fill('Linsen-Reis');
+    await page.waitForTimeout(200);
+    const card = page.locator('[data-testid^="recipe-r_"]', { hasText: 'Linsen-Reis-Pfanne' }).first();
+    const cid = (await card.getAttribute('data-testid')).replace('recipe-', '');
+    const cb = await badgeInfo(`recipe-${cid}`);
+    const cbox = await card.boundingBox();
+    check(cb.length === 3 && cb.every((x) => x.x >= cbox.x && x.x + x.w <= cbox.x + cbox.width + 0.5) && cb.every((x) => Math.abs(x.h - cb[0].h) < 0.5), 'Smartphone-Karte: drei Badges gleich hoch, vollständig sichtbar');
+    await shot('15c-badges-karte');
+    // Farbschema Candy Pink: dieselben PNGs
+    await id('tab-profil').click();
+    await id('design-candy').click();
+    await page.waitForTimeout(300);
+    await id('tab-rezepte').click();
+    await id('recipe-search').fill('Linsen-Reis');
+    await page.waitForTimeout(200);
+    await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Linsen-Reis-Pfanne' }).first().click();
+    await id('recipe-detail').waitFor();
+    check((await badgeInfo('detail-cats')).map((x) => x.src).join() === harborSrc, 'Pink und Blau: identische Badge-PNGs');
+    await id('back').click();
+    // schmales Smartphone (iPhone SE): Umbruch statt Abschneiden
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.waitForTimeout(300);
+    const sb = await badgeInfo(`recipe-${cid}`);
+    const sbox = await page.locator(`[data-testid="recipe-${cid}"]`).boundingBox();
+    check(new Set(sb.map((x) => Math.round(x.y))).size > 1 && sb.every((x) => x.x + x.w <= sbox.x + sbox.width + 0.5 && x.x >= sbox.x), `Schmale Karte (320 px): Badges brechen in die nächste Zeile um, nichts abgeschnitten`);
+    await page.locator(`[data-testid="recipe-${cid}"]`).screenshot({ path: path.join(SHOTS, '15d-badges-umbruch-320.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await id('recipe-search').fill('');
+  }
+
   // ── iPad: Kartenraster neben der Hauptnavigation, eigene Detailseite ──
   for (const [w, h, name, cols] of [[1180, 820, 'quer', '3'], [820, 1180, 'hoch', '2']]) {
     await page.setViewportSize({ width: w, height: h });
@@ -721,6 +790,18 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     const nav = await id('tab-heute').boundingBox();
     const grid = await id('recipe-grid').boundingBox();
     check(nav && grid && grid.x > nav.x + nav.width - 5 && grid.width > w - 300 - 80, `iPad ${name}: Hauptnavigation links, Raster nutzt den übrigen Platz`);
+    {
+      await id('recipe-search').fill('Linsen-Reis');
+      await page.waitForTimeout(300);
+      const c = page.locator('[data-testid^="recipe-r_"]', { hasText: 'Linsen-Reis-Pfanne' }).first();
+      const cb = await badgeInfo(await c.getAttribute('data-testid'));
+      const box = await c.boundingBox();
+      const lines = new Set(cb.map((x) => Math.round(x.y))).size;
+      check(cb.length === 3 && cb.every((x) => x.x >= box.x && x.x + x.w <= box.x + box.width + 0.5) && cb.every((x) => Math.abs(x.h - cb[0].h) < 0.5), `iPad ${name}: Badges gleich hoch, vollständig in der Karte (${lines} Zeile${lines > 1 ? 'n' : ''})`);
+      await c.screenshot({ path: path.join(SHOTS, `15e-badges-ipad-${name}.png`) });
+      await id('recipe-search').fill('');
+      await page.waitForTimeout(200);
+    }
     await shot(`12-ipad-rezepte-${name}`);
     await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Bohnenbrownies' }).first().click();
     await id('recipe-detail').waitFor();
