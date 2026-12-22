@@ -341,11 +341,11 @@ export function Segmented<T extends string>({
   );
 }
 
-export function Notice({ text, icon = 'information-circle-outline', tone = 'coast', children }: { text?: string; icon?: IconName; tone?: 'coast' | 'warn' | 'pink'; children?: React.ReactNode }) {
+export function Notice({ text, icon = 'information-circle-outline', tone = 'coast', children, testID }: { text?: string; icon?: IconName; tone?: 'coast' | 'warn' | 'pink'; children?: React.ReactNode; testID?: string }) {
   const bg = { coast: C.coast, warn: C.warnBg, pink: C.pinkSoft }[tone];
   const fg = tone === 'warn' || tone === 'pink' ? C.ink : C.navy;
   return (
-    <View style={[st.notice, { backgroundColor: bg }, tone !== 'coast' && { borderLeftWidth: 4, borderLeftColor: C.pink }]} accessibilityRole="text">
+    <View testID={testID} style={[st.notice, { backgroundColor: bg }, tone !== 'coast' && { borderLeftWidth: 4, borderLeftColor: C.pink }]} accessibilityRole="text">
       <Ionicons name={icon} size={20} color={fg} style={{ marginTop: 1 }} />
       <View style={{ flex: 1, gap: 6 }}>
         {text ? <Text style={[F.small, { color: fg }]}>{text}</Text> : null}

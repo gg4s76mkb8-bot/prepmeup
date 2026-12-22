@@ -14,6 +14,7 @@ import { useFamilyCtx } from '../people';
 import { C, F, FONT, R, S, THEMES, ThemeId } from '../theme';
 import { confirmAction, useUi } from '../uiStore';
 import { RecalcOffer } from './TodayScreen';
+import { installedIconTheme, isIOS } from '../webIcons';
 
 const SYNC_TEXT: Record<string, string> = {
   connecting: 'Verbinde …',
@@ -139,7 +140,36 @@ export function DesignCard() {
           );
         })}
       </Row>
+      <IconHint theme={theme} />
     </Card>
+  );
+}
+
+/**
+ * Installierte Web-App: Das Icon auf dem Home-Bildschirm wechselt nicht automatisch
+ * (iOS/iPadOS nie, Android nur gelegentlich). Kurzer Hinweis, wie das passende Icon erscheint.
+ */
+function IconHint({ theme }: { theme: ThemeId }) {
+  const mode = useSession((s) => s.mode);
+  const installed = installedIconTheme();
+  if (!installed || installed === theme) return null;
+  const color = theme === 'harbor' ? 'blaue' : 'pinke';
+  return (
+    <Notice icon="phone-portrait-outline" testID="icon-hint">
+      <Text style={[F.small, { color: C.ink }]}>
+        Das App-Icon auf deinem Home-Bildschirm bleibt im bisherigen Farbschema – {isIOS() ? 'iPhone und iPad' : 'dein Gerät'} {isIOS() ? 'ändern' : 'ändert'} installierte Icons nicht automatisch. So bekommst du das {color} Icon:
+      </Text>
+      <Text style={[F.small, { color: C.ink }]}>
+        {isIOS()
+          ? `1. Prepmeup auf dem Home-Bildschirm entfernen. 2. Die Seite in Safari öffnen, anmelden (das ${color} Schema wird übernommen). 3. Teilen → „Zum Home-Bildschirm“.`
+          : `1. Prepmeup vom Startbildschirm entfernen. 2. Die Seite im Browser öffnen und anmelden. 3. Menü → „Zum Startbildschirm hinzufügen“ bzw. „App installieren“.`}
+      </Text>
+      <Text style={F.tiny}>
+        {mode === 'local'
+          ? 'Achtung: Ohne Konto liegen deine Daten nur in dieser App und gehen beim Entfernen verloren.'
+          : 'Deine Daten bleiben in deinem Konto gespeichert – nach dem erneuten Hinzufügen einfach wieder anmelden.'}
+      </Text>
+    </Notice>
   );
 }
 

@@ -1,0 +1,31 @@
+{
+  "name": "Prepmeup",
+  "short_name": "Prepmeup",
+  "description": "Less planning. More living. – Meal Prep, Rezepte und Wochenplanung für dich und deine Familie",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ECE1DB",
+  "theme_color": "#214669",
+  "icons": [
+    {
+      "src": "icon-192-harbor.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512-harbor.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512-harbor.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "./"
+}

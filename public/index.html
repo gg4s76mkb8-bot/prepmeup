@@ -13,9 +13,21 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Prepmeup" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <link rel="manifest" href="manifest.json" />
-    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <link rel="icon" type="image/png" href="icon-192.png" />
+    <link id="pm-manifest" rel="manifest" href="manifest.json" />
+    <link id="pm-apple-icon" rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+    <link id="pm-favicon" rel="icon" type="image/png" sizes="48x48" href="favicon.png" />
+    <script>
+      // App-Icon passend zum gespeicherten Farbschema (Start-/Login-Auswahl bzw. zuletzt genutztes Profilschema),
+      // schon bevor die App geladen ist – damit „Zum Home-Bildschirm“ sofort das richtige Icon übernimmt.
+      try {
+        var d = JSON.parse(localStorage.getItem('prepmeup-device') || '{}');
+        if (d && d.state && d.state.theme === 'harbor') {
+          document.getElementById('pm-manifest').href = 'manifest-harbor.json';
+          document.getElementById('pm-apple-icon').href = 'apple-touch-icon-harbor.png';
+          document.getElementById('pm-favicon').href = 'favicon-harbor.png';
+        }
+      } catch (e) {}
+    </script>
     <style id="expo-reset">
       html, body { height: 100%; background: #ECE1DB; }
       body { overflow: hidden; margin: 0; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }

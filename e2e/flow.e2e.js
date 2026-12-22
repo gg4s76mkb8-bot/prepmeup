@@ -65,8 +65,12 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   check(round, 'Zwei runde Farbfelder');
   check((await id('start-theme-candy').innerText()).trim().length > 0 && (await id('start-theme-harbor').innerText()).trim().length === 0, 'Aktive Auswahl mit kleinem Haken im Farbkreis');
   check((await id('start-theme-candy').getAttribute('aria-checked')) === 'true' && (await startBg()) === 'rgb(242, 117, 166)', 'Standard: Candy Pink Edition (#F275A6)');
+  const icons = () => page.evaluate(() => ['pm-manifest', 'pm-apple-icon', 'pm-favicon'].map((i) => document.getElementById(i).getAttribute('href')).join(' '));
+  check((await icons()) === 'manifest.json apple-touch-icon.png favicon.png', 'App-Icon: pinke Variante bei Candy Pink (Manifest, Apple-Touch-Icon, Favicon)');
   await id('start-theme-harbor').click();
   await id('start-theme-harbor').waitFor();
+  await page.waitForTimeout(200);
+  check((await icons()) === 'manifest-harbor.json apple-touch-icon-harbor.png favicon-harbor.png', 'App-Icon: Auswahl Blau auf dem Startbildschirm → blaues Icon für „Zum Home-Bildschirm“');
   check((await id('start-theme-harbor').innerText()).trim().length > 0, 'Haken wandert zum gewählten Farbkreis');
   check((await id('start-theme-harbor').getAttribute('aria-checked')) === 'true' && (await startBg()) === 'rgb(91, 145, 191)', 'Harbor Blue gewählt → gesamtes Farbschema wechselt sofort (Ocean Blue #5B91BF)');
   check((await id('welcome').innerText()).includes('Less planning. More living.'), 'Claim bleibt im Harbor-Blue-Design erhalten');
@@ -75,6 +79,21 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await page.reload();
   await id('welcome').waitFor();
   check((await id('start-theme-harbor').getAttribute('aria-checked')) === 'true' && (await startBg()) === 'rgb(91, 145, 191)', 'Auswahl vor dem Login lokal auf dem Gerät gespeichert (nach Neustart erhalten)');
+  {
+    // Seitenkopf setzt das blaue Icon schon vor dem Laden der App (App-Skript blockiert)
+    const p2 = await ctx.newPage();
+    await p2.route('**/_expo/static/js/**', (r) => r.abort());
+    await p2.goto(base);
+    const early = await p2.evaluate(() => ['pm-manifest', 'pm-apple-icon', 'pm-favicon'].map((i) => document.getElementById(i).getAttribute('href')).join(' '));
+    check(early === 'manifest-harbor.json apple-touch-icon-harbor.png favicon-harbor.png', 'App-Icon: gespeicherte Farbauswahl gilt schon vor dem Laden der App');
+    const man = await (await p2.request.get(base + 'manifest-harbor.json')).json();
+    const manC = await (await p2.request.get(base + 'manifest.json')).json();
+    let ok = man.id === manC.id && man.icons.every((i) => i.src.includes('-harbor'));
+    for (const f of [...man.icons.map((i) => i.src), 'apple-touch-icon-harbor.png', 'favicon-harbor.png', 'apple-touch-icon.png', 'favicon.png']) ok = ok && (await p2.request.get(base + f)).ok();
+    check(ok, 'PWA-Manifest Blau mit eigenen Icons, gleiche App-ID; alle Icon-Dateien vorhanden');
+    check((await p2.evaluate(() => document.querySelectorAll('link[rel~="icon"]').length)) === 1, 'Nur ein (umschaltbares) Favicon im Seitenkopf');
+    await p2.close();
+  }
   await id('welcome-start').click();
 
   // ── Onboarding in Schritten (lokaler Modus ohne Server) ──
@@ -309,6 +328,26 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await page.waitForTimeout(400);
   await id('tab-profil').click();
   check((await id('design-harbor').getAttribute('aria-checked')) === 'true', 'Nach Neustart: Design-Modus gespeichert');
+  check((await icons()) === 'manifest-harbor.json apple-touch-icon-harbor.png favicon-harbor.png', 'App-Icon folgt der Design-Einstellung im Profil');
+  check((await id('icon-hint').count()) === 0, 'Im Browser kein Hinweis zum Home-Bildschirm-Icon');
+  {
+    // installierte Web-App mit pinkem Icon, Profil inzwischen blau → Hinweis zum erneuten Hinzufügen
+    const p3 = await ctx.newPage();
+    await p3.addInitScript(() => {
+      Object.defineProperty(navigator, 'standalone', { get: () => true });
+      if (!localStorage.getItem('prepmeup-installed-icon')) localStorage.setItem('prepmeup-installed-icon', 'candy');
+    });
+    await p3.goto(base);
+    await p3.locator('[data-testid="today-screen"]').waitFor();
+    await p3.locator('[data-testid="tab-profil"]').click();
+    await p3.locator('[data-testid="icon-hint"]').waitFor({ timeout: 5000 }).catch(() => {});
+    const hint = (await p3.locator('[data-testid="icon-hint"]').count()) ? await p3.locator('[data-testid="icon-hint"]').innerText() : '';
+    check(hint.includes('blaue Icon') && hint.includes('nicht automatisch'), 'Installierte App: Hinweis, wie das blaue Icon durch erneutes Hinzufügen erscheint');
+    if (hint) await p3.locator('[data-testid="icon-hint"]').scrollIntoViewIfNeeded();
+    await p3.screenshot({ path: path.join(SHOTS, '07b-icon-hinweis.png') });
+    await p3.evaluate(() => localStorage.removeItem('prepmeup-installed-icon'));
+    await p3.close();
+  }
   await id('tab-rezepte').click();
   await id('recipe-search').fill('Quark-Bowl');
   check((await page.locator('[data-testid^="recipe-r_"]').count()) === 1, 'Nach Neustart: importiertes Rezept vorhanden');

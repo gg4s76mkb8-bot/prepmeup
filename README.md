@@ -47,6 +47,18 @@ Die Markenfarben sind zentral in `src/ui/theme.ts` (`BRAND`, `T`, `C`) hinterleg
 - **Typografie:** Plus Jakarta Sans (`@expo-google-fonts/plus-jakarta-sans`).
 - **Vorschaubilder:** Rezeptkarten zeigen kleine Bilder (`src/ui/FoodThumb.tsx`). Ist ein eigenes Foto vorhanden, wird es angezeigt. Sonst entsteht automatisch eine Teller-Illustration aus den Farben der Zutaten.
 
+### App-Icon passend zum Farbschema
+
+Das Icon (abgerundetes Logofeld mit „p“ und Punkt auf Harbor Navy) gibt es in zwei Varianten, die sich nur in der Akzentfarbe unterscheiden: Candy Pink `#F275A6` und Ocean Blue `#5B91BF`. Beide entstehen aus demselben Skript (`python3 tools/icons/gen.py`), daher sind Form, Schrift, Rundungen und Abstände identisch.
+
+| Candy Pink | Harbor Blue |
+| --- | --- |
+| ![Pink](public/apple-touch-icon.png) | ![Blau](public/apple-touch-icon-harbor.png) |
+
+- **Web-App (iPhone, iPad, Android):** Manifest (`manifest.json` / `manifest-harbor.json`, gleiche App-ID), Apple-Touch-Icon und Favicon folgen dem aktiven Farbschema – vor dem Login der Auswahl „Dein Look“ (Gerätespeicher), danach der Design-Einstellung im Profil (`src/ui/webIcons.ts`). Ein kleines Skript in `public/index.html` setzt das passende Icon schon vor dem Laden der App. „Zum Home-Bildschirm hinzufügen“ übernimmt so automatisch das Icon des gewählten Schemas.
+- **Bereits installiert:** iOS/iPadOS ändern Icons auf dem Home-Bildschirm nie nachträglich; Chrome auf Android nur gelegentlich. Wechselt man in der installierten App das Schema, erklärt ein Hinweis unter „Design-Modus“, wie das neue Icon durch Entfernen und erneutes Hinzufügen erscheint. Auf iPhone/iPad haben installierte Web-Apps einen eigenen Speicher – nach dem erneuten Hinzufügen einmal anmelden.
+- **Native App (Expo):** nutzt das pinke Standard-Icon (`assets/icon.png`); `assets/icon-harbor.png` liegt bereit. Ein Icon-Wechsel innerhalb der nativen App bräuchte alternative App-Icons (eigenes natives Modul und Development-Build); iOS fragt dabei systembedingt per Hinweis nach.
+
 ### Farbschema schon vor dem Login
 
 Willkommens-, Login-, Registrierungs- und Bestätigungsbildschirm zeigen oben rechts zwei runde Farbfelder (**Candy Pink** · **Ocean Blue**); die aktive Auswahl trägt einen kleinen Haken. Es gibt keinen zusätzlichen Pflichtschritt; der Claim bleibt in beiden Varianten.

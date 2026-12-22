@@ -16,6 +16,7 @@ import { useStore } from './src/store/store';
 import { initSession, useSession } from './src/sync/session';
 import { useDevice } from './src/store/device';
 import { startAgeRefresh } from './src/store/ages';
+import { syncWebIcons } from './src/ui/webIcons';
 
 export default function App() {
   const [loaded, error] = useFonts({
@@ -42,6 +43,8 @@ export default function App() {
   useEffect(() => {
     if (profileActive && profileTheme) useDevice.getState().mirrorTheme(profileTheme);
   }, [profileActive, profileTheme]);
+  // Web-App: App-Icon, Apple-Touch-Icon, Favicon und Manifest folgen dem aktiven Farbschema
+  useEffect(() => syncWebIcons(theme), [theme]);
   useEffect(() => initSession(), []);
   useEffect(() => startAgeRefresh(), []);
   // Bei einem Ladefehler mit Systemschrift weiterarbeiten

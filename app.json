@@ -31,7 +31,6 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png",
       "name": "Prepmeup",
       "lang": "de"
     },
