@@ -22,3 +22,27 @@ export function photoList(main: string | undefined, others: string[]): string[] 
 /** Wurde das Titelbild in den Medienspeicher übernommen, steht die neue Referenz auch in der Liste. */
 export const swapPhoto = (list: string[] | undefined, from: string | undefined, to: string | undefined) =>
   list && from && to && from !== to ? list.map((u) => (u === from ? to : u)) : list;
+
+/** Alle Fotos eines Rezepts in Anzeige-Reihenfolge: Titelbild zuerst, dann die übrigen (ohne Doppelte). */
+export function allPhotos(r: Pick<Recipe, 'photoUri' | 'photoCandidates'>): string[] {
+  const p = recipePhotos(r);
+  return [...new Set([...(p.main ? [p.main] : []), ...p.others])];
+}
+
+/**
+ * Hauptbild: das gewählte Titelbild, sonst das erste vorhandene Foto.
+ * (Fehlte die Titelbild-Referenz, obwohl Fotos vorhanden sind, erschien früher nur der Platzhalter.)
+ */
+export const mainPhoto = (r: Pick<Recipe, 'photoUri' | 'photoCandidates'>): string | undefined => allPhotos(r)[0];
+
+/**
+ * Fotos eines Rezepts vereinheitlichen: Titelbild immer gesetzt, sobald ein Foto vorhanden ist;
+ * Bildliste nur bei mehreren Fotos (Titelbild zuerst). Keine Fotos gehen verloren.
+ */
+export function normalizePhotos<R extends Pick<Recipe, 'photoUri' | 'photoCandidates'>>(r: R): R {
+  // nur fehlende Titelbild-Referenz ergänzen – die gespeicherte Bildliste bleibt vollständig erhalten
+  if (r.photoUri) return r;
+  const list = [...new Set((r.photoCandidates ?? []).filter(Boolean))];
+  if (!list.length) return r.photoCandidates ? { ...r, photoCandidates: undefined } : r;
+  return { ...r, photoUri: list[0], photoCandidates: list.length > 1 ? list : undefined };
+}

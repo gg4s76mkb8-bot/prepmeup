@@ -32,3 +32,13 @@ export function RecipePhoto({ uri, style, fallback, label, testID, cover = true,
     img
   );
 }
+
+/**
+ * Hauptbild eines Rezepts: das Titelbild; lässt es sich nicht laden, das nächste vorhandene Foto.
+ * Der Ersatz (Platzhalter) erscheint nur, wenn kein Foto vorhanden oder keines ladbar ist.
+ */
+export function PhotoChain({ uris, fallback, ...rest }: { uris: string[]; style: StyleProp<ImageStyle>; fallback: React.ReactNode; label?: string; testID?: string; cover?: boolean; overlay?: React.ReactNode }) {
+  if (!uris.length) return <>{fallback}</>;
+  const [first, ...more] = uris;
+  return <RecipePhoto uri={first} {...rest} fallback={more.length ? <PhotoChain uris={more} fallback={fallback} {...rest} /> : fallback} />;
+}

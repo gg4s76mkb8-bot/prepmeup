@@ -7,6 +7,7 @@
  * Brotdosen und Vorrat. Vollständige Profile liegen getrennt (profiles) und sind nur für
  * Berechtigte lesbar: Kinderprofile für Organisatoren, Erwachsenenprofile nur nach eigener Freigabe.
  */
+import { normalizePhotos } from '../domain/photos';
 import { withCurrentAge } from '../domain/person';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
@@ -265,7 +266,7 @@ export const useFamily = create<FamilyState>()(
           return { tasks: { ...s.tasks, [id]: { ...t, done: d, doneBy: d ? by : undefined, doneAt: d ? Date.now() : undefined } } };
         }),
       deleteTask: (id) => set((s) => ({ tasks: without(s.tasks, id) })),
-      upsertRecipe: (r) => set((s) => ({ recipes: { ...s.recipes, [r.id]: { ...normalizeCake(r), familyId: s.meta?.id, updatedAt: Date.now() } } })),
+      upsertRecipe: (r) => set((s) => ({ recipes: { ...s.recipes, [r.id]: { ...normalizePhotos(normalizeCake(r)), familyId: s.meta?.id, updatedAt: Date.now() } } })),
       deleteRecipe: (id) =>
         set((s) => {
           const recipes = without(s.recipes, id);

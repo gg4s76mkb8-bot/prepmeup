@@ -13,7 +13,7 @@ import { Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { uid } from '../../domain/dates';
 import { FOODS, FOOD_BY_ID, matchFood, normalizeName } from '../../domain/foods';
 import { RecipeDraft } from '../../domain/instagram';
-import { photoList, recipePhotos, swapPhoto } from '../../domain/photos';
+import { allPhotos, mainPhoto, photoList } from '../../domain/photos';
 import { recipeNutrition } from '../../domain/nutrition';
 import { checkIngredient, glutenOf, rulesOf } from '../../domain/rules';
 import { Ingredient, Recipe, Unit } from '../../domain/types';
@@ -52,9 +52,17 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   const draft: RecipeDraft | undefined = s.draft;
 
   const [title, setTitle] = useState(existing?.title ?? draft?.title ?? '');
-  const [photoUri, setPhotoUri] = useState(existing?.photoUri ?? draft?.photoUri);
-  // weitere Fotos (z. B. vom Web-Import) – einzeln entfernbar; übernommen erst mit „Speichern“
-  const [otherPhotos, setOtherPhotos] = useState<string[]>(() => (existing ? recipePhotos(existing).others : []));
+  // Alle Fotos (eigene und importierte, einheitlich) und das gewählte Titelbild – übernommen erst mit „Speichern“
+  const [photos, setPhotos] = useState<string[]>(() => (existing ? allPhotos(existing) : draft?.photoUri ? [draft.photoUri] : []));
+  const [mainSel, setMainSel] = useState<string | undefined>(() => (existing ? mainPhoto(existing) : draft?.photoUri));
+  // Titelbild immer gültig: gewähltes Foto, sonst das erste vorhandene
+  const photoUri = mainSel && photos.includes(mainSel) ? mainSel : photos[0];
+  const removePhoto = (u: string) => {
+    const rest = photos.filter((x) => x !== u);
+    setPhotos(rest);
+    // bisheriges Titelbild gelöscht ⇒ nächstes vorhandenes Foto übernimmt
+    if (u === photoUri) setMainSel(rest[0]);
+  };
   const [servings, setServings] = useState<number | undefined>(existing && !existing.isIdea ? existing.servings : draft?.servings ?? (draft || existing?.isIdea ? undefined : 2));
   const [minutes, setMinutes] = useState(numStr(existing?.minutes ?? draft?.minutes));
   const [kinds, setKinds] = useState<RecipeKind[]>(existing ? kindsOf(existing) : (draft?.kinds ?? kindsFromSlots(draft?.mealTypes ?? [])));
@@ -143,8 +151,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       kinds,
       tags,
       favorite: existing?.favorite ?? false,
-      // ohne weitere Fotos keine Bildauswahl speichern (nur das Titelbild)
-      photoCandidates: otherPhotos.length ? photoList(photoUri, otherPhotos) : undefined,
+      // Bildliste nur bei mehreren Fotos (Titelbild zuerst)
+      photoCandidates: photos.length > 1 ? photoList(photoUri, photos) : undefined,
       catOverrides: overrides,
       variantOf: existing?.variantOf,
       variants: existing?.variants,
@@ -162,7 +170,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
-  }, [ings, overrides, manualP, manualK, steps, existing, title, photoUri, otherPhotos, servings, cake, minutes, category, mealTypes, kinds, tags, sourceUrl, draft]);
+  }, [ings, overrides, manualP, manualK, steps, existing, title, photoUri, photos, servings, cake, minutes, category, mealTypes, kinds, tags, sourceUrl, draft]);
   // Manuelle Kennzeichnungen bleiben bei Zutatenänderungen erhalten – Widersprüche zeigt der Bereich „Ernährungskennzeichnung“
   const recipe = recipeBase;
   const suggested = useMemo(() => (kinds.length ? [] : suggestKinds(recipe)), [kinds.length, recipe]);
@@ -179,10 +187,14 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
     setTried(true);
     if (problems.length || photoBusy) return;
     // importierte Webfotos möglichst in den eigenen Medienspeicher übernehmen (sonst bleibt die https-Adresse)
-    const kept = recipe.photoUri && !recipe.photoUri.startsWith('media:') ? await keepImportedPhoto(recipe.photoUri).catch(() => recipe.photoUri) : recipe.photoUri;
+    // alle Fotos einheitlich in den eigenen Medienspeicher übernehmen (importiert wie selbst hochgeladen);
+    // erlaubt ein Server das nicht, bleibt seine https-Adresse als dauerhafte Referenz
+    const list = recipe.photoCandidates ?? (recipe.photoUri ? [recipe.photoUri] : []);
+    const keptList = await Promise.all(list.map((u) => (u.startsWith('media:') ? u : keepImportedPhoto(u).then((k) => k ?? u).catch(() => u))));
+    const kept = recipe.photoUri ? keptList[list.indexOf(recipe.photoUri)] ?? recipe.photoUri : undefined;
     // Foto nur durch bewusstes Entfernen löschen – als Markierung für alle Geräte
-    const removed = !kept && !!existing?.photoUri ? Date.now() : kept ? undefined : existing?.photoRemovedAt;
-    store.upsertRecipe({ ...recipe, photoUri: kept, photoCandidates: swapPhoto(recipe.photoCandidates, recipe.photoUri, kept), photoRemovedAt: removed });
+    const removed = !kept && !!existing && !!mainPhoto(existing) ? Date.now() : kept ? undefined : existing?.photoRemovedAt;
+    store.upsertRecipe({ ...recipe, photoUri: kept, photoCandidates: recipe.photoCandidates ? [...new Set(keptList)] : undefined, photoRemovedAt: removed });
     ui.close();
     ui.showToast(existing ? 'Rezept gespeichert' : recipe.isIdea ? 'Als Rezeptidee gespeichert' : 'Rezept angelegt');
     ui.openRecipe(recipe.id);
@@ -203,7 +215,10 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
     if (res.canceled || !res.assets[0]) return;
     setPhotoBusy(true);
     try {
-      setPhotoUri(await savePhoto(res.assets[0].uri, { width: res.assets[0].width }));
+      const ref = await savePhoto(res.assets[0].uri, { width: res.assets[0].width });
+      // neues Foto ergänzen; ohne bisheriges Foto wird es das Titelbild
+      setPhotos((list) => (list.includes(ref) ? list : [...list, ref]));
+      if (!photoUri) setMainSel(ref);
     } catch (e) {
       setPhotoError(e instanceof Error ? e.message : 'Das Foto konnte nicht gespeichert werden.');
     } finally {
@@ -234,64 +249,70 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       {tried && problems.length > 0 && <Notice tone="pink" icon="alert-circle-outline" text={problems.join(' · ')} />}
       <Field label="Titel" value={title} onChangeText={setTitle} placeholder="z. B. Linsen-Dal" testID="editor-title" />
       {photoUri ? (
-        <View style={{ gap: S.sm, alignSelf: 'flex-start', width: '100%', maxWidth: 360 }}>
-          <View testID="editor-photo-frame">
-            <RecipePhoto uri={photoUri} testID="editor-photo" style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: R.md, backgroundColor: C.sandDeep }} fallback={null} />
-            {/* nur im Bearbeitungsmodus: Foto entfernen – wirksam erst mit „Speichern“ */}
-            {!photoBusy && <PhotoX testID="editor-photo-remove" label="Foto entfernen" onPress={() => setPhotoUri(undefined)} />}
-          </View>
-          <Button testID="editor-photo-pick" icon="image-outline" label={photoBusy ? 'Foto wird gespeichert …' : 'Foto ändern'} kind="ghost" small disabled={photoBusy} onPress={pickPhoto} />
+        <View style={{ alignSelf: 'flex-start', width: '100%', maxWidth: 360 }} testID="editor-photo-frame">
+          <RecipePhoto uri={photoUri} testID="editor-photo" label="Titelbild" style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: R.md, backgroundColor: C.sandDeep }} fallback={<View style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: R.md, backgroundColor: C.sandDeep }} />} />
+          {/* nur im Bearbeitungsmodus: Foto entfernen – wirksam erst mit „Speichern“ */}
+          {!photoBusy && <PhotoX testID="editor-photo-remove" label="Titelbild entfernen" onPress={() => removePhoto(photoUri)} />}
         </View>
       ) : null}
-      {otherPhotos.length > 0 && (
+      {photos.length > 1 && (
         <View style={{ gap: 6 }} testID="editor-photos">
-          <Text style={[F.small, { color: C.muted }]}>Weitere Fotos – antippen, um es als Titelbild zu verwenden</Text>
-          <Row gap={10}>
-            {otherPhotos.map((u, i) => (
-              <View key={u} testID={`editor-photo-${i}`}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Foto ${i + 1} als Titelbild verwenden`}
-                  onPress={() => {
-                    setOtherPhotos([...(photoUri ? [photoUri] : []), ...otherPhotos.filter((x) => x !== u)]);
-                    setPhotoUri(u);
-                  }}
-                >
-                  <RecipePhoto uri={u} style={{ width: 76, height: 76, borderRadius: R.sm, backgroundColor: C.sandDeep }} fallback={<View style={{ width: 76, height: 76, borderRadius: R.sm, backgroundColor: C.sandDeep }} />} />
-                </Pressable>
-                <PhotoX testID={`editor-photo-remove-${i}`} label={`Foto ${i + 1} entfernen`} small onPress={() => setOtherPhotos(otherPhotos.filter((x) => x !== u))} />
-              </View>
-            ))}
+          <Text style={[F.small, { color: C.muted }]}>Foto antippen, um es als Titelbild zu verwenden</Text>
+          <Row gap={10} style={{ alignItems: 'flex-start' }}>
+            {photos.map((u, i) => {
+              const isMain = u === photoUri;
+              return (
+                <View key={u} testID={`editor-photo-${i}`} style={{ alignItems: 'center', gap: 4 }} {...{ dataSet: { main: isMain ? 'true' : 'false' } }}>
+                  <View>
+                    <Pressable
+                      accessibilityRole="radio"
+                      aria-checked={isMain}
+                      accessibilityLabel={isMain ? `Foto ${i + 1} – Titelbild` : `Foto ${i + 1} als Titelbild verwenden`}
+                      onPress={() => setMainSel(u)}
+                      style={{ borderRadius: R.sm + 3, borderWidth: 3, borderColor: isMain ? C.navy : 'transparent' }}
+                    >
+                      <RecipePhoto uri={u} style={{ width: 76, height: 76, borderRadius: R.sm, backgroundColor: C.sandDeep }} fallback={<View style={{ width: 76, height: 76, borderRadius: R.sm, backgroundColor: C.sandDeep }} />} />
+                    </Pressable>
+                    <PhotoX testID={`editor-photo-remove-${i}`} label={`Foto ${i + 1} entfernen`} small onPress={() => removePhoto(u)} />
+                  </View>
+                  {isMain ? (
+                    <View testID="editor-photo-main-badge" style={{ backgroundColor: C.navy, borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 2 }}>
+                      <Text style={{ fontFamily: FONT[700], fontSize: 11, color: C.white }}>Titelbild</Text>
+                    </View>
+                  ) : (
+                    <View style={{ height: 19 }} />
+                  )}
+                </View>
+              );
+            })}
           </Row>
         </View>
       )}
-      {photoUri ? null : (
-        <Pressable
-          testID="editor-photo-pick"
-          accessibilityRole="button"
-          accessibilityLabel="Foto hinzufügen"
-          disabled={photoBusy}
-          onPress={pickPhoto}
-          style={({ pressed }) => ({
-            alignSelf: 'flex-start',
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 8,
-            minHeight: 48,
-            paddingHorizontal: S.lg,
-            borderRadius: R.lg,
-            borderWidth: 1.5,
-            borderStyle: 'dashed',
-            borderColor: C.line,
-            backgroundColor: C.white,
-            opacity: pressed || photoBusy ? 0.6 : 1,
-          })}
-        >
-          <Ionicons name="add" size={20} color={C.navy} />
-          <Text style={[F.body, { color: C.navy, fontFamily: FONT[600] }]}>{photoBusy ? 'Foto wird gespeichert …' : 'Foto hinzufügen'}</Text>
-          <Text style={[F.small, { color: C.muted }]}>(optional)</Text>
-        </Pressable>
-      )}
+      <Pressable
+        testID="editor-photo-pick"
+        accessibilityRole="button"
+        accessibilityLabel={photos.length ? 'Weiteres Foto hinzufügen' : 'Foto hinzufügen'}
+        disabled={photoBusy}
+        onPress={pickPhoto}
+        style={({ pressed }) => ({
+          alignSelf: 'flex-start',
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+          minHeight: 48,
+          paddingHorizontal: S.lg,
+          borderRadius: R.md,
+          borderWidth: 1.5,
+          borderStyle: 'dashed',
+          borderColor: C.line,
+          backgroundColor: C.white,
+          opacity: pressed || photoBusy ? 0.6 : 1,
+        })}
+      >
+        <Ionicons name="add" size={20} color={C.navy} />
+        <Text style={[F.body, { color: C.navy, fontFamily: FONT[600] }]}>{photoBusy ? 'Foto wird gespeichert …' : photos.length ? 'Weiteres Foto hinzufügen' : 'Foto hinzufügen'}</Text>
+        {!photos.length && !photoBusy && <Text style={[F.small, { color: C.muted }]}>(optional)</Text>}
+      </Pressable>
       {photoError && <Notice tone="pink" icon="alert-circle-outline" text={photoError} testID="photo-error" />}
       <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }} gap={S.lg}>
         <View style={{ gap: 6 }}>

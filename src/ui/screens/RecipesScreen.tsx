@@ -1,4 +1,5 @@
-import { photoList, recipePhotos } from '../../domain/photos';
+import { allPhotos, mainPhoto, photoList, recipePhotos } from '../../domain/photos';
+import { PhotoChain } from '../RecipePhoto';
 import { useRules } from '../people';
 import { CAKE_LABEL, CAKE_PIECES, isCake,} from '../../domain/cake';
 import { AltOption, applyAlternatives, profileVerdict } from '../../domain/alternatives';
@@ -64,7 +65,7 @@ function RecipeCard({ r, onPress }: { r: Recipe; onPress: () => void }) {
       style={({ pressed }) => [{ backgroundColor: C.white, borderRadius: 22, overflow: 'hidden', flex: 1 }, shadow, pressed && { opacity: 0.9 }]}
     >
       <View style={{ width: '100%', aspectRatio: 16 / 10, backgroundColor: C.sandDeep, alignItems: 'center', justifyContent: 'center' }}>
-        <RecipePhoto uri={r.photoUri} testID={`card-photo-${r.id}`} style={{ width: '100%', height: '100%' }} fallback={<FoodThumb recipe={{ ...r, photoUri: undefined }} size={120} radius={60} />} />
+        <PhotoChain uris={allPhotos(r)} testID={`card-photo-${r.id}`} style={{ width: '100%', height: '100%' }} fallback={<FoodThumb recipe={{ ...r, photoUri: undefined, photoCandidates: undefined }} size={120} radius={60} />} />
         {r.isIdea && (
           <View style={{ position: 'absolute', left: 10, top: 10, backgroundColor: C.pink, borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 2 }}>
             <Text style={[F.tiny, { color: C.ink, fontFamily: FONT[800], fontSize: 11 }]}>Idee</Text>
@@ -275,10 +276,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
   const safety = verdict.safety.filter((x) => !x.startsWith('Nicht eindeutig überprüfbar'));
   const canPlan = !r.isIdea && r.ingredients.length > 0;
   const family = fam.active && !r.isIdea && r.ingredients.length > 0 ? familyFit(fam.diners, r) : undefined;
-  const photoChoice = (() => {
-    const p = recipePhotos(r);
-    return photoList(p.main, p.others);
-  })();
+  const photoChoice = allPhotos(r);
   return (
     <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.lg, paddingBottom: 48, maxWidth: 860, width: '100%', alignSelf: 'center' }} testID="recipe-detail">
       <Row gap={10} style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }} testID="detail-actions">
@@ -287,8 +285,8 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
         <ActionIcon testID="recipe-share" icon="share-social-outline" label="Rezept teilen" onPress={() => shareText(r.title, recipeShareText(r, sv, store.profile))} />
         <ActionIcon testID="recipe-mealprep" icon="calendar-outline" label={canPlan ? 'Als Meal Prep planen' : 'Als Meal Prep planen – erst Zutaten ergänzen'} disabled={!canPlan} onPress={() => ui.open({ type: 'batch', recipeId: r.id })} />
       </Row>
-      <RecipePhoto
-        uri={r.photoUri}
+      <PhotoChain
+        uris={allPhotos(r)}
         testID="detail-photo"
         label={`Foto von ${r.title}`}
         style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 20, backgroundColor: C.sandDeep }}
@@ -301,15 +299,17 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
         }
         fallback={
           <View style={{ borderRadius: R.lg, backgroundColor: C.sandDeep, alignItems: 'center', justifyContent: 'center', paddingVertical: S.lg }}>
-            <FoodThumb recipe={{ ...r, photoUri: undefined }} size={210} radius={105} />
+            <FoodThumb recipe={{ ...r, photoUri: undefined, photoCandidates: undefined }} size={210} radius={105} />
           </View>
         }
       />
       {(photoChoice?.length ?? 0) > 1 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} testID="detail-photos">
           {photoChoice!.map((u, i) => (
-            <Pressable key={u} testID={`detail-photo-${i}`} accessibilityRole="radio" aria-checked={u === r.photoUri} accessibilityLabel={`Bild ${i + 1} verwenden`} onPress={() => save({ ...r, photoUri: u })}>
-              <Image source={{ uri: u }} style={{ width: 56, height: 56, borderRadius: 10, borderWidth: 3, borderColor: u === r.photoUri ? C.navy : 'transparent' }} />
+            <Pressable key={u} testID={`detail-photo-${i}`} accessibilityRole="radio" aria-checked={u === mainPhoto(r)} accessibilityLabel={`Bild ${i + 1} als Titelbild verwenden`} onPress={() => save({ ...r, photoUri: u, photoCandidates: photoChoice })}>
+              <View style={{ borderRadius: 13, borderWidth: 3, borderColor: u === mainPhoto(r) ? C.navy : 'transparent' }}>
+                <RecipePhoto uri={u} style={{ width: 50, height: 50, borderRadius: 10, backgroundColor: C.sandDeep }} fallback={<View style={{ width: 50, height: 50, borderRadius: 10, backgroundColor: C.sandDeep }} />} />
+              </View>
             </Pressable>
           ))}
         </ScrollView>

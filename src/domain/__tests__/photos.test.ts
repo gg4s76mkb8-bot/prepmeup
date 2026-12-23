@@ -16,3 +16,25 @@ describe('Rezeptfotos', () => {
     expect(swapPhoto(undefined, 'a', 'b')).toBeUndefined();
   });
 });
+
+describe('Hauptbild', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { mainPhoto, normalizePhotos, allPhotos } = require('../photos');
+  it('ohne gewähltes Titelbild: erstes vorhandenes Foto', () => {
+    expect(mainPhoto({ photoUri: undefined, photoCandidates: ['https://a'] })).toBe('https://a');
+    expect(mainPhoto({ photoUri: undefined, photoCandidates: ['b', 'c'] })).toBe('b');
+    expect(mainPhoto({})).toBeUndefined();
+  });
+  it('gewähltes Titelbild hat Vorrang', () => {
+    expect(mainPhoto({ photoUri: 'c', photoCandidates: ['b', 'c'] })).toBe('c');
+    expect(allPhotos({ photoUri: 'c', photoCandidates: ['b', 'c'] })).toEqual(['c', 'b']);
+  });
+  it('bestehende Rezepte werden korrigiert, ohne Fotos zu verlieren', () => {
+    expect(normalizePhotos({ photoUri: undefined, photoCandidates: ['https://a'] })).toEqual({ photoUri: 'https://a', photoCandidates: undefined });
+    expect(normalizePhotos({ photoUri: undefined, photoCandidates: ['a', 'b'] })).toEqual({ photoUri: 'a', photoCandidates: ['a', 'b'] });
+    const ok = { photoUri: 'a', photoCandidates: ['a', 'b'] };
+    expect(normalizePhotos(ok)).toBe(ok);
+    const none = { title: 'x' };
+    expect(normalizePhotos(none)).toBe(none);
+  });
+});

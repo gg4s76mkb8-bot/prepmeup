@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { View } from 'react-native';
-import { RecipePhoto } from './RecipePhoto';
+import { PhotoChain } from './RecipePhoto';
+import { allPhotos } from '../domain/photos';
 import { rng } from '../domain/dates';
 import { FOOD_BY_ID, Food } from '../domain/foods';
 import { ingredientNutrition } from '../domain/nutrition';
@@ -11,11 +12,12 @@ import { C, shadow } from './theme';
  * Kleine Gericht-Vorschau: eigenes Foto, sonst ein appetitlich angerichteter Teller,
  * der aus den echten Zutaten des Rezepts (Farbe, Menge, Art) gezeichnet wird.
  */
-export function FoodThumb({ recipe, size = 72, radius }: { recipe: Pick<Recipe, 'id' | 'photoUri' | 'ingredients' | 'category' | 'title'>; size?: number; radius?: number }) {
+export function FoodThumb({ recipe, size = 72, radius }: { recipe: Pick<Recipe, 'id' | 'photoUri' | 'photoCandidates' | 'ingredients' | 'category' | 'title'>; size?: number; radius?: number }) {
   const br = radius ?? Math.round(size * 0.26);
   const plate = <Plate recipe={recipe} size={size} radius={br} />;
-  if (recipe.photoUri)
-    return <RecipePhoto uri={recipe.photoUri} style={{ width: size, height: size, borderRadius: br, backgroundColor: C.sandDeep }} label={`Foto: ${recipe.title}`} fallback={plate} />;
+  // Hauptbild wie überall: Titelbild, sonst erstes vorhandenes Foto (Wochenplan, Heute, Meal Prep, Favoriten)
+  const uris = allPhotos(recipe);
+  if (uris.length) return <PhotoChain uris={uris} style={{ width: size, height: size, borderRadius: br, backgroundColor: C.sandDeep }} label={`Foto: ${recipe.title}`} fallback={plate} />;
   return plate;
 }
 

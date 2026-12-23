@@ -1549,35 +1549,101 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('tab-rezepte').waitFor();
     await openBrownies();
     check(await noPhoto(), 'Nach dem Neuladen: gelöschtes Foto bleibt weg');
-    // Mehrere Fotos: jedes einzeln entfernbar
-    await page.evaluate((rid) => {
+    // ── Hauptbild: gespeicherte Fotos ohne Titelbild-Referenz (Fehlerfall aus älterer Version) ──
+    const dots = await page.evaluate(() => ['#8a5a3a', '#5a8a3a', '#3a5a8a'].map((c) => { const k = document.createElement('canvas'); k.width = 80; k.height = 60; const g = k.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 80, 60); return k.toDataURL('image/png'); }));
+    const setPhotos = (photoUri, photoCandidates, version) => page.evaluate(([rid, photoUri, photoCandidates, version]) => {
       const raw = JSON.parse(localStorage.getItem('prepmeup-v1'));
-      const dot = (c) => { const k = document.createElement('canvas'); k.width = 80; k.height = 60; const g = k.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 80, 60); return k.toDataURL('image/png'); };
-      const list = [dot('#8a5a3a'), dot('#5a8a3a'), dot('#3a5a8a')];
-      Object.assign(raw.state.recipes[rid], { photoUri: list[0], photoCandidates: list });
+      if (version) raw.version = version;
+      const r = raw.state.recipes[rid];
+      if (photoUri) r.photoUri = photoUri; else delete r.photoUri;
+      if (photoCandidates) r.photoCandidates = photoCandidates; else delete r.photoCandidates;
       localStorage.setItem('prepmeup-v1', JSON.stringify(raw));
-    }, rid);
+    }, [rid, photoUri, photoCandidates, version]);
+    const storedP = () => page.evaluate((rid) => { const r = JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes[rid]; return { main: r.photoUri ?? null, list: r.photoCandidates ?? [] }; }, rid);
+    // Farbe des angezeigten Hauptbilds (Testbilder: braun, grün, blau) – Referenzen ändern sich beim Übernehmen in den Medienspeicher
+    const detailColor = async () => { await page.waitForTimeout(500); return page.evaluate(() => { const img = document.querySelector('[data-testid="detail-photo"] img') || document.querySelector('img[data-testid="detail-photo"]'); if (!img || !img.naturalWidth) return null; const c = document.createElement('canvas'); c.width = 4; c.height = 4; const g = c.getContext('2d'); g.drawImage(img, 0, 0, 4, 4); const [r, gg, b] = g.getImageData(2, 2, 1, 1).data; return r > gg && r > b ? 'braun' : gg > b ? 'grün' : 'blau'; }); };
+    const detailShows = async () => { await page.waitForTimeout(500); return page.evaluate(() => { const img = document.querySelector('[data-testid="detail-photo"] img') || document.querySelector('img[data-testid="detail-photo"]'); return !!img && img.naturalWidth > 0; }); };
+    // ein Foto, kein Titelbild gesetzt (älterer Stand) ⇒ beim Start automatisch korrigiert
+    await setPhotos(null, [dots[1]], 5);
     await page.reload();
     await id('tab-rezepte').waitFor();
     await openBrownies();
+    check(await detailShows(), 'Ein Foto ohne Titelbild-Referenz: Foto wird als Hauptbild angezeigt (kein Platzhalter)');
+    const fixed = await storedP();
+    check(!!fixed.main && fixed.list.length === 0, 'Bestehendes Rezept automatisch korrigiert – Foto bleibt erhalten');
+    await id('back').click();
+    await page.waitForTimeout(300);
+    check((await page.locator(`[data-testid="card-photo-${rid}"]`).count()) === 1, 'Rezeptübersicht: Hauptbild auf der Karte');
+    // Anzeige auch ohne Korrektur (z. B. von einem anderen Gerät synchronisiert): erstes Foto
+    await setPhotos(null, [dots[0], dots[2]]);
+    await page.reload();
+    await id('tab-rezepte').waitFor();
+    await openBrownies();
+    check(await detailShows(), 'Mehrere Fotos ohne Titelbild: erstes Foto als Hauptbild');
+    // Bearbeiten: Titelbild markiert, wechseln, löschen, hinzufügen
     await id('recipe-edit').click();
     await id('editor-photo').waitFor();
-    check((await page.locator('[data-testid^="editor-photo-remove"]').count()) === 3, 'Mehrere Fotos: jedes hat ein eigenes „X“');
-    await shot('17e-fotos-mehrere');
-    await id('editor-photo-remove-0').click();
+    const thumbs = () => page.locator('[data-testid^="editor-photo-"][data-main]').evaluateAll((els) => els.map((e) => e.getAttribute('data-main')));
+    check((await thumbs()).join() === 'true,false' && (await id('editor-photo-main-badge').count()) === 1, 'Bearbeiten: Titelbild markiert (Rahmen und „Titelbild“)');
+    const border = await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="editor-photo-0"] [role="radio"]')).borderTopColor);
+    check(/33, 70, 105|19, 38, 58/.test(border), `Titelbild mit dunkelblauem Rahmen (${border})`);
+    await page.locator('[data-testid="editor-photo-1"] [role="radio"]').click();
     await page.waitForTimeout(150);
+    check((await thumbs()).join() === 'false,true', 'Antippen wählt ein anderes Titelbild');
+    await shot('17e-fotos-mehrere');
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    let st = await storedP();
+    check(st.list.length === 2 && st.list[0] === st.main && (await detailColor()) === 'blau', 'Titelbild-Wechsel gespeichert (blaues Foto als Hauptbild)');
+    await page.reload();
+    await id('tab-rezepte').waitFor();
+    await openBrownies();
+    check((await detailColor()) === 'blau', 'Nach Neustart: gewähltes Titelbild bleibt');
+    // andere Rezeptänderung speichern: Titelbild bleibt
+    await id('recipe-edit').click();
+    await id('ing-amount-0').fill('460');
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    check((await detailColor()) === 'blau' && (await storedP()).list.length === 2, 'Andere Rezeptänderung gespeichert: Titelbild und Fotos unverändert');
+    // bisheriges Titelbild löschen ⇒ nächstes Foto übernimmt
+    await id('recipe-edit').click();
     await id('editor-photo-remove').click();
     await page.waitForTimeout(150);
-    check((await page.locator('[data-testid^="editor-photo-remove"]').count()) === 1, 'Zwei Fotos einzeln entfernt, eins bleibt');
+    check((await id('editor-photo').count()) === 1 && (await id('editor-photos').count()) === 0, 'Titelbild gelöscht: nächstes Foto wird Titelbild');
     await id('editor-save').click();
     await id('recipe-detail').waitFor();
-    const left = await page.evaluate((rid) => { const r = JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes[rid]; return { main: !!r.photoUri, n: (r.photoCandidates ?? []).length }; }, rid);
-    check(!left.main && left.n === 1, `Gespeichert: nur das verbleibende Foto (${left.n})`);
+    st = await storedP();
+    check(!!st.main && st.list.length === 0 && (await detailColor()) === 'braun', 'Gespeichert: verbleibendes Foto ist Hauptbild');
+    // neues Foto hinzufügen ⇒ zwei Fotos, Titelbild unverändert
     await id('recipe-edit').click();
-    await id('editor-photo-remove-0').click();
+    {
+      const [fc] = await Promise.all([page.waitForEvent('filechooser'), id('editor-photo-pick').click()]);
+      await fc.setFiles(good);
+    }
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid^="editor-photo-"][data-main]').length === 2, null, { timeout: 10000 });
+    check((await thumbs()).join() === 'true,false', 'Neues Foto hinzugefügt, Titelbild unverändert');
     await id('editor-save').click();
     await id('recipe-detail').waitFor();
-    const none = await page.evaluate((rid) => { const r = JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes[rid]; return !r.photoUri && !r.photoCandidates; }, rid);
+    st = await storedP();
+    check(st.list.length === 2 && st.list[0] === st.main && st.list.every((u) => u.startsWith('media:')) && (await detailColor()) === 'braun', 'Neues Foto dauerhaft gespeichert (Medienspeicher), Titelbild unverändert');
+    // Woche zeigt das Hauptbild
+    await id('back').click();
+    await id('recipe-search').fill('');
+    await id('tab-woche').click();
+    await page.waitForTimeout(800);
+    const weekImg = await page.evaluate(() => [...document.querySelectorAll('[data-photo="media"]')].some((el) => { const i = el.tagName === 'IMG' ? el : el.querySelector('img'); return i && i.naturalWidth > 0; }));
+    check(weekImg, 'Wochenplan zeigt das Hauptbild');
+    // alle Fotos löschen
+    await openBrownies();
+    await id('recipe-edit').click();
+    await id('editor-photo-remove').click();
+    await id('editor-photo-remove').click();
+    await page.waitForTimeout(150);
+    check((await id('editor-photo').count()) === 0 && /Foto hinzufügen/.test(await id('editor-photo-pick').innerText()), 'Alle Fotos gelöscht: „+ Foto hinzufügen“');
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    st = await storedP();
+    const none = !st.main && st.list.length === 0;
     check(none, 'Letztes Foto entfernt: Rezept ohne Fotos gespeichert');
     await id('back').click();
     await id('recipe-search').fill('');

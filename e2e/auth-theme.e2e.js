@@ -271,10 +271,12 @@ async function waitFor(fn, ms = 10000) {
     const oldSrc = await a.page.evaluate(() => document.querySelector('[data-testid="editor-photo"] img')?.getAttribute('src') ?? null);
     const [fc2] = await Promise.all([a.page.waitForEvent('filechooser'), a.id('editor-photo-pick').click()]);
     await fc2.setFiles(file2);
-    // warten, bis das neue Foto übernommen ist (altes Foto wird zuvor schon angezeigt)
+    // neues Foto wird ergänzt; antippen ⇒ Titelbild (altes Foto bleibt als weiteres Foto)
+    await a.page.waitForFunction(() => document.querySelectorAll('[data-testid^="editor-photo-"][data-main]').length === 2, null, { timeout: 15000 });
+    await a.page.locator('[data-testid="editor-photo-1"] [role="radio"]').click();
     await a.page.waitForFunction((old) => {
       const img = document.querySelector('[data-testid="editor-photo"] img');
-      return !!img && img.getAttribute('src') !== old && !!document.querySelector('[data-testid="editor-photo-remove"]');
+      return !!img && img.getAttribute('src') !== old;
     }, oldSrc, { timeout: 15000 });
     await a.id('editor-save').click();
     await a.id('recipe-detail').waitFor();
@@ -299,7 +301,11 @@ async function waitFor(fn, ms = 10000) {
 
     // Bewusstes Entfernen wirkt auf allen Geräten
     await a.id('recipe-edit').click();
-    await a.id('editor-photo-remove').click();
+    // alle Fotos entfernen (Titelbild löschen ⇒ nächstes Foto rückt nach)
+    while (await a.id('editor-photo').count()) {
+      await a.id('editor-photo-remove').click();
+      await a.page.waitForTimeout(150);
+    }
     await a.id('editor-save').click();
     await a.id('recipe-detail').waitFor();
     const goneOnM = await waitFor(async () => ((await m.page.locator('[data-testid^="card-photo-"]').count()) === 0 ? true : undefined), 15000);

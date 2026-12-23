@@ -1,3 +1,4 @@
+import { normalizePhotos } from '../domain/photos';
 import { bodyGoalsOf, lifeGoalsOf, withGoals } from '../domain/goals';
 import { currentAge } from '../domain/person';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -243,7 +244,7 @@ export const useStore = create<AppState>()(
         ...initialState(),
         hydrated: false,
 
-        upsertRecipe: (r) => set((s) => ({ recipes: { ...s.recipes, [r.id]: { ...normalizeCake(r), updatedAt: Date.now() } } })),
+        upsertRecipe: (r) => set((s) => ({ recipes: { ...s.recipes, [r.id]: { ...normalizePhotos(normalizeCake(r)), updatedAt: Date.now() } } })),
         replaceInPlans: (fromId, toId, fromWeek) => {
           let n = 0;
           const swap = (p?: WeekPlan): WeekPlan | undefined => {
@@ -465,11 +466,13 @@ export const useStore = create<AppState>()(
     },
     {
       name: 'prepmeup-v1',
-      version: 5,
+      version: 6,
       migrate: (persisted, version) => {
         const st = (persisted ?? {}) as Partial<AppState>;
         // Kuchen: fest 12 Stücke (auch bei bisher abweichender Portionszahl), Zutatenmengen bleiben
         if (version < 5 && st.recipes) st.recipes = normalizeCakes(st.recipes);
+        // Fotos vorhanden, aber kein Titelbild gesetzt ⇒ erstes Foto als Titelbild (keine Fotos gehen verloren)
+        if (version < 6 && st.recipes) st.recipes = Object.fromEntries(Object.entries(st.recipes).map(([k, r]) => [k, normalizePhotos(r)]));
         if (version < 4 && st.profile) {
           // Ziele mit Mehrfachauswahl: bisheriges Einzelziel übernehmen, Alter aus dem Geburtsdatum
           st.profile = { ...st.profile, ...withGoals(bodyGoalsOf(st.profile), lifeGoalsOf(st.profile)), age: currentAge(st.profile) };
