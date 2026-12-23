@@ -1,0 +1,6 @@
+name = "prepmeup-import"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+ALLOWED_ORIGIN = "https://gg4s76mkb8-bot.github.io"

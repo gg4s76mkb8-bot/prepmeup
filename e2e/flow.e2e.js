@@ -613,6 +613,17 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('sheet-close').click();
     await page.waitForTimeout(200);
     await id('import-recipe').click();
+    // Originalseite erlaubt das Auslesen im Browser nicht (wie die meisten echten Rezeptseiten): klarer Weg über Text/Screenshot
+    await page.route(/gesperrt\.example/, (r) => r.abort());
+    await id('import-link').fill('https://api.getbring.com/rest/bringrecipes/deeplink?url=https%3A%2F%2Fgesperrt.example%2Frezept&source=web');
+    await id('import-analyze').click();
+    await id('import-open-original').waitFor();
+    const blockedTxt = await page.evaluate(() => document.body.innerText);
+    check(/Bring!-Link wurde erkannt/.test(blockedTxt) && /Originalrezept öffnen/.test(blockedTxt) && (await id('import-caption').count()) === 1, 'Bring!: Originalseite im Browser gesperrt → Erklärung, „Originalrezept öffnen“, Text/Screenshot');
+    await shot('21c-bring-gesperrt');
+    await id('sheet-close').click();
+    await page.waitForTimeout(200);
+    await id('import-recipe').click();
     await id('import-link').fill('https://api.getbring.com/rest/bringrecipes/deeplink?source=app');
     await id('import-analyze').click();
     await page.waitForTimeout(300);

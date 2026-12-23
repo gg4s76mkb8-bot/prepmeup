@@ -7,7 +7,7 @@ import { keepImportedPhoto, savePhoto } from '../../media/photos';
 import { RecipePhoto } from '../RecipePhoto';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { applyAlternatives, profileVerdict } from '../../domain/alternatives';
 import { KINDS, KIND_LABEL, RecipeKind, classifyRecipe, confirmedCategories, openCategories, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { uid } from '../../domain/dates';
@@ -40,6 +40,13 @@ const BRING_HELP = [
   'Mehrere Rezepte bitte nacheinander übernehmen. Fehlende Angaben werden markiert, nie erfunden.',
 ];
 const BRING_NO_URL = 'Dieser Bring!-Link enthält keine Originalseite. Bitte Zutaten und Schritte in Bring! als Text kopieren und hier einfügen – oder einen Screenshot wählen.';
+
+/** Web-Version ohne Import-Proxy: der Browser darf fremde Rezeptseiten nicht lesen (CORS) */
+const WEB_NO_PROXY = Platform.OS === 'web' && !IMPORT_PROXY;
+const WEB_BLOCKED =
+  'Im Browser darf Prepmeup diese Rezeptseite nicht direkt lesen (Schutz der Website). So klappt es trotzdem: Originalrezept öffnen, Zutaten und Schritte markieren und kopieren – oder einen Screenshot machen – und hier einfügen.';
+const WEB_BLOCKED_BRING =
+  'Der Bring!-Link wurde erkannt. Im Browser darf Prepmeup die Rezeptseite dahinter aber nicht direkt lesen (Schutz der Website). So klappt es trotzdem: Originalrezept öffnen, Zutaten und Schritte kopieren – oder einen Screenshot machen – und hier einfügen.';
 
 const FAIL_TEXT: Record<ImportError | 'instagram', string> = {
   blocked: 'Die Seite gibt ihre Inhalte nicht frei. Füge den Rezepttext ein – den Rest erledigt Prepmeup.',
@@ -126,6 +133,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const [textMode, setTextMode] = useState(!!text);
   const [phase, setPhase] = useState<Phase>('link');
   const [fail, setFail] = useState<string | undefined>();
+  const [failUrl, setFailUrl] = useState<string | undefined>();
   const [partial, setPartial] = useState<WebDraft | undefined>();
   const [draft, setDraft] = useState<WebDraft | undefined>();
   // stabile Schlüssel der Zubereitungsschritte (Verschieben per Ziehgriff)
@@ -166,6 +174,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
 
   const analyze = async (link0 = url) => {
     if (!link0) return;
+    setFailUrl(undefined);
     let u = link0;
     // Bring!-Link: nur die darin enthaltene Originalseite wird geladen (keine Bring!-Schnittstelle, keine Zugangsdaten)
     if (isBringLink(link0)) {
@@ -197,7 +206,9 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
       }
       const f = e instanceof ImportFailure ? e : new ImportFailure('network');
       setPartial(f.partial ?? { ...draftFromText('', u), photoCandidates: [], from: detectSource(u), site: siteName(u) });
-      setFail(FAIL_TEXT[detectSource(u) === 'instagram' && f.reason !== 'not-found' ? 'instagram' : f.reason]);
+      const insta = detectSource(u) === 'instagram' && f.reason !== 'not-found';
+      setFail(!insta && WEB_NO_PROXY && (f.reason === 'blocked' || f.reason === 'network') ? (isBringLink(link0) ? WEB_BLOCKED_BRING : WEB_BLOCKED) : FAIL_TEXT[insta ? 'instagram' : f.reason]);
+      setFailUrl(f.reason === 'not-found' ? undefined : u);
       setTextMode(f.reason !== 'not-found');
       setPhase('link');
     }
@@ -345,6 +356,9 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
             </Row>
           )}
           {fail && <Notice tone="pink" icon="lock-closed-outline" text={fail} />}
+          {fail && failUrl && (
+            <Button testID="import-open-original" icon="open-outline" label="Originalrezept öffnen" kind="soft" small onPress={() => void Linking.openURL(failUrl)} />
+          )}
           {!textMode ? (
             <Pressable testID="import-text-mode" accessibilityRole="button" onPress={() => setTextMode(true)}>
               <Text style={[F.small, { color: C.navy, textDecorationLine: 'underline' }]}>Stattdessen Text oder Screenshot einfügen</Text>

@@ -338,7 +338,11 @@ Fehlende Angaben werden markiert, nie erfunden. Ist ein Rezept schon vorhanden (
 2. **Prüfen:** Foto (passendstes vorausgewählt, weitere Bilder zur Auswahl, eigenes Foto möglich), Zutaten, Schritte, Nährwerte, erkannte Kategorien, Profilstatus und der Button „Alternativen“ über der Zutatenliste. Fehlende Mengen oder Portionen werden markiert, nie erfunden. Korrekturen über „Zutaten oder Schritte korrigieren“.
 3. **Speichern:** Rezeptart bestätigen (vorgeschlagen) und in „Meine Rezepte“ oder der Familiensammlung speichern. Gewählte Alternativen werden direkt übernommen; das Original bleibt im Rezept erhalten.
 
-**Rezeptimport im Browser (optional):** Die iPhone-/Android-App liest Rezeptseiten direkt. Im Browser verbieten die meisten Seiten das Auslesen (CORS). Dafür liegt ein kleiner Proxy bei (`tools/import-proxy/worker.js`, Cloudflare Worker, kostenloser Tarif): Worker anlegen, Code einfügen, Variable `ALLOWED_ORIGIN` = `https://gg4s76mkb8-bot.github.io` setzen, dann die Worker-Adresse als Repository-Variable `EXPO_PUBLIC_IMPORT_PROXY` hinterlegen und die Pages-Veröffentlichung neu starten. Ohne Proxy funktioniert im Browser das Einfügen von Text oder Screenshot.
+**Rezeptimport im Browser (optional, empfohlen für Link- und Bring!-Import):** Die iPhone-/Android-App liest Rezeptseiten direkt. Im Browser verbieten die meisten Seiten das Auslesen (CORS) – ohne Proxy zeigt Prepmeup dann „Originalrezept öffnen“ und übernimmt Text oder Screenshot. Für den vollautomatischen Link-Import liegt ein kleiner Proxy bei (`tools/import-proxy/`, Cloudflare Worker, kostenloser Tarif, speichert nichts, antwortet nur der Prepmeup-Adresse):
+1. Kostenloses Cloudflare-Konto anlegen; unter *My Profile → API Tokens* ein Token mit der Vorlage „Edit Cloudflare Workers“ erstellen; die *Account ID* steht in der Übersicht rechts.
+2. Im Repository unter *Settings → Secrets and variables → Actions* die Secrets `CLOUDFLARE_API_TOKEN` und `CLOUDFLARE_ACCOUNT_ID` anlegen.
+3. Unter *Actions* den Workflow „Import-Proxy (Cloudflare Worker) veröffentlichen“ starten – die Zusammenfassung zeigt die Worker-Adresse.
+4. Diese Adresse als Repository-*Variable* `EXPO_PUBLIC_IMPORT_PROXY` eintragen und „Web-App auf GitHub Pages veröffentlichen“ neu starten.
 
 Weitere Wege:
 - Deep Link: `prepmeup://import?url=<Link>` öffnet den Import und startet die Erkennung; `prepmeup://import?text=…` bereitet geteilten Text auf.
