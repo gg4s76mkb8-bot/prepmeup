@@ -16,15 +16,44 @@ export function isBringLink(url: string | undefined): boolean {
   if (!url) return false;
   if (/^bring:/i.test(url)) return true;
   try {
-    return /(^|\.)getbring\.com$/i.test(new URL(url).hostname);
+    const h = new URL(url).hostname;
+    // Teilen-Links aus der App sind Kurzlinks (getbring.onelink.me/…)
+    return /(^|\.)getbring\.com$/i.test(h) || /^getbring\.onelink\.me$/i.test(h);
   } catch {
     return false;
   }
 }
 
+/** Kurzlink aus „Teilen“ in der Bring!-App (getbring.onelink.me/…): Ziel nur über die Weiterleitung erkennbar */
+export const isBringShortLink = (url: string) => /^https?:\/\/getbring\.onelink\.me\//i.test(url.trim());
+
+const b64 = (v: string) => {
+  try {
+    const t = v.replace(/-/g, '+').replace(/_/g, '/');
+    return typeof atob === 'function' ? atob(t + '='.repeat((4 - (t.length % 4)) % 4)) : Buffer.from(t, 'base64').toString('utf8');
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * Inhalt eines Bring!-Import-Links (deeplink.getbring.com/import?src=…, Base64):
+ * eine Website (lesbar) oder eine Bring!-Vorlage (nur in der Bring!-App mit Anmeldung lesbar).
+ */
+export function bringDeepTarget(url: string): { site?: string; template?: boolean } | undefined {
+  if (!isBringLink(url)) return undefined;
+  const m = url.match(/[?&]src=([^&#]+)/i);
+  if (!m) return /[?&]type=TEMPLATE/i.test(url) ? { template: true } : undefined;
+  const t = b64(decodeURIComponent(m[1]));
+  if (!/^https?:\/\//i.test(t)) return undefined;
+  return isBringLink(t) ? { template: true } : { site: t };
+}
+
 /** Originalseite eines Bring!-Rezeptlinks (falls im Link enthalten) */
 export function bringOriginalUrl(url: string): string | undefined {
   if (!isBringLink(url)) return undefined;
+  const deep = bringDeepTarget(url);
+  if (deep?.site) return deep.site;
   const m = url.match(/[?&](?:url|recipeUrl|source_url)=([^&#]+)/i);
   if (!m) return undefined;
   let u = m[1];

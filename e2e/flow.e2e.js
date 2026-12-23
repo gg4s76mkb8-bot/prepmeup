@@ -624,6 +624,15 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('sheet-close').click();
     await page.waitForTimeout(200);
     await id('import-recipe').click();
+    await id('import-link').fill('https://getbring.onelink.me/ZAzR/3om1ffd2');
+    check((await id('import-link-status').innerText()) === 'Bring!-Link erkannt', 'Bring!-Kurzlink aus der App erkannt');
+    await id('import-analyze').click();
+    await page.waitForTimeout(300);
+    check((await page.evaluate(() => document.body.innerText)).includes('aus deinem Bring!-Konto') && (await id('import-caption').count()) === 1, 'Bring!-Kurzlink (eigene Vorlage): klare Erklärung, Text/Screenshot bereit');
+    await shot('21d-bring-vorlage');
+    await id('sheet-close').click();
+    await page.waitForTimeout(200);
+    await id('import-recipe').click();
     await id('import-link').fill('https://api.getbring.com/rest/bringrecipes/deeplink?source=app');
     await id('import-analyze').click();
     await page.waitForTimeout(300);

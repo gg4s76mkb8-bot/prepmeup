@@ -318,7 +318,7 @@ Hinweis: Die Referenzwerte für Kinder (Energie, Protein, Portionsgrößen nach 
 Bring! bietet keine öffentliche Schnittstelle, um Rezepte eines Kontos auszulesen. Prepmeup fragt deshalb keine Bring!-Zugangsdaten ab und nutzt keine inoffiziellen Schnittstellen. Über „Aus Bring! importieren“ im Import:
 
 1. **Teilen-Link:** In Bring! Rezept öffnen → Teilen → Link einfügen (oder direkt an Prepmeup teilen). Enthält der Link die Originalseite (Parameter `url`), lädt Prepmeup diese wie jeden Weblink – mit Foto (dauerhaft im Medienspeicher), Zutaten, Mengen, Portionen, Schritten und Zeit. Nährwerte, Badges, Hinweise und Alternativen werden automatisch berechnet.
-2. **Eigene Bring!-Rezepte:** Text kopieren oder Screenshot wählen – über den vorhandenen Text-/Screenshot-Import.
+2. **Eigene Bring!-Rezepte und Vorlagen:** Der Teilen-Link aus der App ist ein Kurzlink (`getbring.onelink.me/…`). Er führt auf Inhalte, die Bring! nur angemeldet in der eigenen App freigibt. Prepmeup erkennt solche Links und führt direkt zum Text-/Screenshot-Import: Zutaten und Schritte in Bring! kopieren oder einen Screenshot wählen.
 
 Fehlende Angaben werden markiert, nie erfunden. Ist ein Rezept schon vorhanden (gleiche Originalseite oder gleicher Titel), weist der Import darauf hin. Mehrere Rezepte werden nacheinander übernommen. Der Export Prepmeup → Bring! bleibt unverändert.
 

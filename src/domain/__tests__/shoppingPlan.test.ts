@@ -193,6 +193,17 @@ describe('Bring!-Import', () => {
     expect(bringOriginalUrl(l)).toBe('https://www.example.org/rezept/nudelsalat');
     expect(bringOriginalUrl('https://www.getbring.com/de/rezepte')).toBeUndefined();
     expect(isBringLink('https://example.org/?url=getbring.com')).toBe(false);
+    // Teilen aus der App: Kurzlink → deeplink mit Base64-Ziel
+    const { bringDeepTarget, isBringShortLink } = require('../bring');
+    expect(isBringLink('https://getbring.onelink.me/ZAzR/3om1ffd2')).toBe(true);
+    expect(isBringShortLink('https://getbring.onelink.me/ZAzR/3om1ffd2')).toBe(true);
+    expect(bringOriginalUrl('https://getbring.onelink.me/ZAzR/3om1ffd2')).toBeUndefined();
+    const enc = (u: string) => Buffer.from(u).toString('base64').replace(/=+$/, '');
+    const tpl = `https://deeplink.getbring.com/import?v=1&src=${enc('https://api.getbring.com/rest/v2/bringtemplates/content/c561705b')}&type=TEMPLATE`;
+    expect(bringDeepTarget(tpl)).toEqual({ template: true });
+    expect(bringOriginalUrl(tpl)).toBeUndefined();
+    const web = `https://deeplink.getbring.com/import?v=1&src=${enc('https://www.chefkoch.de/rezepte/123/x.html')}&type=RECIPE`;
+    expect(bringOriginalUrl(web)).toBe('https://www.chefkoch.de/rezepte/123/x.html');
   });
   it('erkennt Dubletten über Originalseite oder Titel', () => {
     const rs = [{ id: 'a', title: 'Nudelsalat', sourceUrl: 'https://example.org/rezept/nudelsalat/' }, { id: 'b', title: 'Linsen-Dal' }];

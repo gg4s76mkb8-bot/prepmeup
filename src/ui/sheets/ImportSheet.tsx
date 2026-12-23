@@ -21,7 +21,7 @@ import { useStore } from '../../store/store';
 import { Button, IconButton, Chip, Field, Notice, Row, Sheet, Stepper, Tag } from '../components';
 import { FoodThumb } from '../FoodThumb';
 import { useAllRecipes, useFamilyCtx, useRules } from '../people';
-import { bringOriginalUrl, findDuplicate, isBringLink } from '../../domain/bring';
+import { bringDeepTarget, bringOriginalUrl, findDuplicate, isBringLink, isBringShortLink } from '../../domain/bring';
 import { AltToggle, AltWheel, ConfirmedCats, NutritionFocus, Picks, ProfileCard, mergeHints, optKey } from '../recipeParts';
 import { swapSuggestions, withSwaps } from '../../domain/swaps';
 import { hintText, ingredientHints } from '../../domain/hints';
@@ -35,10 +35,12 @@ type Phase = 'link' | 'loading' | 'review';
 
 const BRING_HELP = [
   'Bring! bietet keine öffentliche Schnittstelle für Rezepte. Prepmeup fragt keine Bring!-Zugangsdaten ab und liest nichts aus deinem Konto.',
-  '1. In Bring! das Rezept öffnen → Teilen → Link kopieren (oder direkt an Prepmeup teilen) und oben einfügen. Stammt es von einer Website, lädt Prepmeup die Originalseite mit Foto, Zutaten und Schritten.',
-  '2. Eigene Bring!-Rezepte: Zutaten und Schritte als Text kopieren und unten einfügen – oder einen Screenshot wählen.',
+  '1. Rezepte von Websites: in Bring! Teilen → Link kopieren und oben einfügen. Prepmeup lädt dann die Originalseite mit Foto, Zutaten und Schritten.',
+  '2. Eigene Rezepte und Vorlagen aus deinem Bring!-Konto gibt Bring! nur in der eigenen App frei: Zutaten und Schritte als Text kopieren und unten einfügen – oder einen Screenshot wählen.',
   'Mehrere Rezepte bitte nacheinander übernehmen. Fehlende Angaben werden markiert, nie erfunden.',
 ];
+const BRING_PRIVATE =
+  'Das ist ein Rezept bzw. eine Vorlage aus deinem Bring!-Konto. Bring! gibt solche Rezepte nur in der eigenen App frei – ohne deine Zugangsdaten kann Prepmeup sie nicht lesen (und fragt sie bewusst nicht ab). So geht’s: In Bring! das Rezept öffnen, Zutaten (und Schritte) markieren und kopieren – oder einen Screenshot machen – und hier einfügen.';
 const BRING_NO_URL = 'Dieser Bring!-Link enthält keine Originalseite. Bitte Zutaten und Schritte in Bring! als Text kopieren und hier einfügen – oder einen Screenshot wählen.';
 
 /** Web-Version ohne Import-Proxy: der Browser darf fremde Rezeptseiten nicht lesen (CORS) */
@@ -181,7 +183,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
       setBringMode(true);
       const orig = bringOriginalUrl(link0);
       if (!orig) {
-        setFail(BRING_NO_URL);
+        setFail(isBringShortLink(link0) || bringDeepTarget(link0)?.template ? BRING_PRIVATE : BRING_NO_URL);
         setTextMode(true);
         setPhase('link');
         return;
