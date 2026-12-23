@@ -226,11 +226,16 @@ export function parseRecipeHtml(html: string, url: string): WebDraft {
     });
   }
   // 2) Microdata
-  const micro = [...html.matchAll(/itemprop\s*=\s*["'](?:recipeIngredient|ingredients)["'][^>]*>([\s\S]*?)<\/(li|span|p|div)>/gi)].map((m) => stripTags(m[1])).filter(Boolean);
+  // bis zum schließenden Tag desselben Elements – Zutaten sind oft in mehrere <span> aufgeteilt (Menge, Einheit, Name)
+  const micro = [...html.matchAll(/<(li|span|p|div|td)\b[^>]*\bitemprop\s*=\s*["'](?:recipeIngredient|ingredients)["'][^>]*>([\s\S]*?)<\/\1>/gi)]
+    .map((m) => stripTags(m[2]).replace(/\s+/g, ' ').replace(/\s+,/g, ',').trim())
+    .filter(Boolean);
   const title = (meta(html, 'og:title') ?? stripTags(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '')).trim();
   if (micro.length >= 2) {
     const steps = [...html.matchAll(/itemprop\s*=\s*["']recipeInstructions["'][^>]*>([\s\S]*?)<\/(li|div|p|ol)>/gi)].flatMap((m) => instructions(m[1]));
-    return finish({ title, ingredients: micro.map((l) => parseIngredientLine(l)), steps, sourceUrl: url, photoCandidates: dedupeImgs(ogImages.map((u) => absUrl(u, url))), from, site });
+    const yieldTxt = html.match(/itemprop\s*=\s*["']recipeYield["'][^>]*?(?:content\s*=\s*["']([^"']+)["'][^>]*)?>([^<]*)/i);
+    const servings = servingsOf((yieldTxt?.[1] ?? yieldTxt?.[2] ?? '').trim() || undefined);
+    return finish({ title, servings, ingredients: micro.map((l) => parseIngredientLine(l)), steps, sourceUrl: url, photoCandidates: dedupeImgs(ogImages.map((u) => absUrl(u, url))), from, site });
   }
   // 3) Beschreibung (Instagram-Caption steht in og:description: „… on Instagram: "Caption"“)
   let description = meta(html, 'og:description') ?? meta(html, 'description') ?? '';

@@ -246,6 +246,7 @@ export const FOODS: Food[] = [
   f('kokosmilch', 'Kokosmilch', KH, 'fat', [2, 180, 18, 3, 0], '#F5F1E8', { aliases: ['kokosnussmilch', 'coconut milk'], pack: { amount: 400, unit: 'ml' }, density: 1.0 }),
   // Nüsse, Samen & Backen
   f('mandeln', 'Mandeln', NS, 'fat', [21, 580, 50, 6, 12], '#C68B59', { density: 0.45, aliases: ['mandel', 'almonds', 'mandelmus', 'gemahlene mandeln'], pack: { amount: 200, unit: 'g' }, allergens: ['nuts'], micro: ['calcium', 'magnesium'] }),
+  f('pinienkerne', 'Pinienkerne', NS, 'fat', [14, 690, 68, 4, 4], '#E6D3A3', { density: 0.55, aliases: ['pinienkern', 'pine nuts'], pack: { amount: 50, unit: 'g' }, micro: ['magnesium', 'zinc'] }),
   f('kuerbiskerne', 'Kürbiskerne', NS, 'fat', [30, 560, 46, 10, 9], '#4F6B3A', { density: 0.55, aliases: ['kürbiskern', 'pumpkin seeds'], pack: { amount: 200, unit: 'g' }, micro: ['iron', 'magnesium', 'zinc'] }),
   f('nuesse', 'Nüsse gemischt', NS, 'fat', [18, 620, 60, 10, 7], '#A9744A', { density: 0.5, generic: true, aliases: ['walnüsse', 'nüsse', 'cashews', 'cashewkerne', 'haselnüsse'], allergens: ['nuts'], histamine: 'check', histamineNote: 'Walnüsse/Cashews individuell prüfen', micro: ['magnesium', 'omega3'] }),
   f('erdnussmus', 'Erdnussmus', NS, 'fat', [25, 600, 50, 12, 7], '#B07A43', { density: 1.05, aliases: ['erdnussbutter', 'peanut butter', 'erdnüsse'], pack: { amount: 350, unit: 'g' }, allergens: ['peanuts'], histamine: 'check', histamineNote: 'Erdnüsse individuell prüfen', micro: ['magnesium'] }),
@@ -270,9 +271,10 @@ export const FOODS: Food[] = [
   f('ahornsirup', 'Ahornsirup', OS, 'other', [0, 260, 0, 67, 0], '#B7701F', { generic: true, density: 1.3, aliases: ['ahornsirup', 'agavendicksaft', 'maple syrup'], addedSugar: true }),
   f('currypaste', 'Currypaste', OS, 'other', [2, 120, 7, 12, 3], '#C64A2B', { density: 1.0, generic: true, aliases: ['rote currypaste', 'grüne currypaste'], gluten: 'check', histamine: 'check', histamineNote: 'kann Fischsauce/fermentierte Zutaten enthalten' }),
   f('gemuesebruehe', 'Gemüsebrühe', OS, 'spice', [0, 5, 0, 0.5, 0], '#D8B46A', { aliases: ['brühe', 'gemüsebrühe', 'hühnerbrühe', 'fond'], gluten: 'check', histamine: 'check', histamineNote: 'oft mit Hefeextrakt', allergens: ['celery'] }),
+  f('senf', 'Senf', OS, 'spice', [6, 90, 4.5, 6, 2], '#D9A93A', { density: 1.1, aliases: ['senf', 'dijonsenf', 'dijon senf', 'mittelscharfer senf', 'mustard'], pack: { amount: 200, unit: 'ml' }, allergens: ['mustard'], histamine: 'check', histamineNote: 'enthält Essig – individuell prüfen' }),
   f('gewuerz', 'Gewürze', OS, 'spice', [0, 0, 0, 0, 0], '#B8835A', {
     generic: true,
-    aliases: ['salz', 'pfeffer', 'kurkuma', 'zimt', 'currypulver', 'paprikapulver', 'kreuzkümmel', 'chili', 'chiliflocken', 'kala namak', 'oregano', 'vanille', 'muskat', 'meersalz', 'salt', 'pepper', 'ingwer', 'kardamom', 'gewürzmischung'],
+    aliases: ['salz', 'kräutersalz', 'pfeffer', 'kurkuma', 'zimt', 'currypulver', 'paprikapulver', 'kreuzkümmel', 'chili', 'chiliflocken', 'kala namak', 'oregano', 'vanille', 'muskat', 'meersalz', 'salt', 'pepper', 'ingwer', 'kardamom', 'gewürzmischung'],
   }),
   // Getränke
   f('mandeldrink', 'Mandeldrink ungesüßt (mit Calcium)', GP, 'dairy', [0.5, 14, 1.1, 0.1, 0.3], '#F2EADF', { density: 1.02, aliases: ['mandelmilch', 'mandeldrink', 'mandel drink', 'almond milk'], pack: { amount: 1000, unit: 'ml' }, allergens: ['nuts'], micro: ['calcium'], dairy: 'plant', state: 'verzehrfertig' }),
