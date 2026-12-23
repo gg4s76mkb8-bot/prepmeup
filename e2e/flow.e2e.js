@@ -350,6 +350,25 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await page.waitForTimeout(300);
   check((await id('draft-banner').count()) === 0, 'Entwurfsleiste verschwindet nach der Übernahme');
 
+
+  // ── Kalender: Symbole statt Icon-Namen ──
+  const checkCalendar = async (tag) => {
+    await id('tab-heute').click();
+    await id('open-calendar').click();
+    await id('calendar-screen').waitFor();
+    await page.waitForTimeout(300);
+    const txt = await id('calendar-screen').innerText();
+    check(!/[a-z]+-(outline|sharp)\b/.test(txt), `Kalender ${tag}: keine technischen Icon-Namen als Text`);
+    const n = await page.locator('[data-testid^="cal-item-"]').count();
+    const icons = await page.locator('[data-testid^="cal-item-"] [data-testid^="cal-icon-"]').count();
+    check(n > 0 && icons === n, `Kalender ${tag}: jedes Ereignis mit Symbol (${icons}/${n})`);
+    const h = await page.evaluate(() => Math.max(...[...document.querySelectorAll('[data-testid^="cal-item-"]')].map((e) => e.getBoundingClientRect().height)));
+    check(h < 90, `Kalender ${tag}: kompakte Einträge (max. ${Math.round(h)} px hoch)`);
+    await shot(`24-kalender-${tag}`);
+    await id('back').click();
+  };
+  await checkCalendar('phone');
+
   // ── Einkauf ──
   await id('tab-einkauf').click();
   await page.waitForTimeout(300);
@@ -1841,6 +1860,9 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('tab-woche').click();
     await page.waitForTimeout(300);
     if (name === 'quer') {
+      await checkCalendar('ipad');
+      await id('tab-woche').click();
+      await page.waitForTimeout(300);
       await shot('11-ipad-quer');
       await id('week-mode').locator('text=Ganze Woche').click();
       await page.waitForTimeout(300);

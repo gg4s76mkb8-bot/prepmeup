@@ -4,7 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { personDay, suggestForGap } from '../../domain/balance';
-import { buildCalendar, CAL_ICON } from '../../domain/calendar';
+import { buildCalendar } from '../../domain/calendar';
+import { CalIcon } from '../CalIcon';
 import { dayIndexToday, DAY_LONG, fmtDate } from '../../domain/dates';
 import { recommendedSettings, needsRecalcReasons } from '../../domain/needs';
 import { add } from '../../domain/nutrition';
@@ -211,9 +212,12 @@ export function TodayScreen() {
             <Card>
               <SectionTitle title="Anstehende Ereignisse" right={<Button small kind="soft" label="Alle" onPress={() => ui.push({ name: 'events' })} />} />
               {upcoming.map((i) => (
-                <Text key={i.id} style={F.small}>
-                  {CAL_ICON[i.kind]} {DAY_LONG[i.day]}: {i.title} {i.subtitle ? `· ${i.subtitle}` : ''}
-                </Text>
+                <Row key={i.id} gap={S.sm} style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+                  <CalIcon kind={i.kind} size={18} />
+                  <Text style={[F.small, { flex: 1 }]}>
+                    {DAY_LONG[i.day]}: {i.title} {i.subtitle ? `· ${i.subtitle}` : ''}
+                  </Text>
+                </Row>
               ))}
             </Card>
           )}
@@ -251,8 +255,10 @@ function FamilyToday({ day, calendar, onComplete }: { day: number; week: string;
         <SectionTitle title={`Familie heute · ${DAY_LONG[day]}`} right={<Button small kind="soft" label="Familienplan" onPress={() => ui.setTab('woche')} />} />
         {today.length === 0 && <Text style={F.small}>Für heute ist noch nichts eingetragen.</Text>}
         {today.map((i) => (
-          <Row key={i.id} style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
-            <Text style={{ fontSize: 18 }}>{CAL_ICON[i.kind]}</Text>
+          <Row key={i.id} gap={S.md} style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+            <View style={{ width: 22, paddingTop: 1, alignItems: 'center' }}>
+              <CalIcon kind={i.kind} />
+            </View>
             <View style={{ flex: 1 }}>
               <Text style={[F.body, { fontFamily: FONT[700], textDecorationLine: i.done ? 'line-through' : 'none' }]}>{i.title}</Text>
               {i.subtitle ? <Text style={F.tiny}>{i.subtitle}</Text> : null}

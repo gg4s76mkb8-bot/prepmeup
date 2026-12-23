@@ -15,13 +15,14 @@ import { Recipe, SLOT_LABEL, SLOTS, Slot, WeekPlan } from './types';
 import { fmtNum } from './units';
 
 export type CalKind = 'meal' | 'family' | 'variant' | 'school' | 'sport' | 'event' | 'prep' | 'shop';
+/** Ionicons-Namen – in der UI ausschließlich über <CalIcon> (src/ui/CalIcon.tsx) darstellen, nie als Text. */
 export const CAL_ICON: Record<CalKind, string> = {
   meal: 'restaurant-outline',
   family: 'people-outline',
   variant: 'git-branch-outline',
   school: 'school-outline',
   sport: 'barbell-outline',
-  event: 'sparkles-outline',
+  event: 'calendar-outline',
   prep: 'timer-outline',
   shop: 'cart-outline',
 };

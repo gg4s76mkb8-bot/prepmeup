@@ -1,20 +1,22 @@
 /** Zentraler Kalender (Mahlzeiten, Familie, Varianten, Schule/Kita, Sport, Ereignisse, Vorbereitung, Einkauf) und Vorbereitungsassistent. */
 import React, { useMemo, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import { buildCalendar, CAL_ICON, CAL_LABEL, CAL_VIEWS, CalView, filterCalendar, prepAssistant } from '../../domain/calendar';
-import { addDays, DAY_LONG, fmtDate, weekLabel, weekStartOf } from '../../domain/dates';
+import { buildCalendar, CAL_LABEL, CAL_VIEWS, CalView, filterCalendar, prepAssistant } from '../../domain/calendar';
+import { addDays, DAY_LONG, fmtDate, weekStartOf } from '../../domain/dates';
 import { useStore } from '../../store/store';
 import { Button, Card, Chip, IconButton, Notice, Row, SectionTitle } from '../components';
 import { useFamilyCtx } from '../people';
 import { C, F, FONT, S } from '../theme';
 import { useUi } from '../uiStore';
 import { useWeekData } from '../weekData';
+import { CalIcon } from '../CalIcon';
+import { weekRangeLabel } from '../../domain/weekOverview';
 
 function WeekNav({ week, setWeek }: { week: string; setWeek: (w: string) => void }) {
   return (
     <Row style={{ justifyContent: 'space-between' }}>
       <IconButton icon="chevron-back" label="Vorherige Woche" onPress={() => setWeek(weekStartOf(addDays(week, -7)))} bg={C.coast} />
-      <Text style={F.h3}>{weekLabel(week)}</Text>
+      <Text style={[F.h3, F.num]} testID="calendar-week">{weekRangeLabel(week)}</Text>
       <IconButton icon="chevron-forward" label="Nächste Woche" onPress={() => setWeek(weekStartOf(addDays(week, 7)))} bg={C.coast} />
     </Row>
   );
@@ -45,17 +47,17 @@ export function CalendarScreen() {
       {[0, 1, 2, 3, 4, 5, 6].map((d) => {
         const its = items.filter((i) => i.day === d);
         return (
-          <Card key={d} style={{ gap: S.sm }}>
+          <Card key={d} style={{ gap: S.sm, paddingVertical: S.md }} testID={`cal-day-${d}`}>
             <Text style={F.h3}>
               {DAY_LONG[d]} · {fmtDate(addDays(week, d))}
             </Text>
             {its.length === 0 && <Text style={F.tiny}>–</Text>}
             {its.map((i) => (
-              <Row key={i.id} style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
-                <Text style={{ fontSize: 18, width: 26 }} accessibilityLabel={CAL_LABEL[i.kind]}>
-                  {CAL_ICON[i.kind]}
-                </Text>
-                <View style={{ flex: 1 }}>
+              <Row key={i.id} gap={S.md} style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }} testID={`cal-item-${i.kind}`}>
+                <View style={{ width: 22, paddingTop: 1, alignItems: 'center' }}>
+                  <CalIcon kind={i.kind} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={[F.body, { fontFamily: FONT[700], textDecorationLine: i.done ? 'line-through' : 'none' }]}>
                     {i.time ? `${i.time} · ` : ''}
                     {i.title}
