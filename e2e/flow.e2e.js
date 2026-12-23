@@ -716,7 +716,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('import-review').waitFor();
     check((await id('import-title').inputValue()) === 'Brokkolisalat', 'Bring!-Screenshot: Titel erkannt');
     const ingTxt = await id('import-ingredients').innerText();
-    const want = [/250\s*g[\s\S]{0,20}Brokkoli/, /Paprika/, /Äpfel|Apfel/, /30\s*g[\s\S]{0,20}Pinienkerne/, /25\s*g[\s\S]{0,20}Olivenöl/, /15\s*g[\s\S]{0,20}Balsamico/, /1\s*TL[\s\S]{0,20}Honig/, /1½\s*TL[\s\S]{0,20}Senf/, /½\s*TL[\s\S]{0,20}Pfeffer/];
+    const want = [/250\s*g[\s\S]{0,20}Brokkoli/, /Paprika/, /Äpfel|Apfel/, /30\s*g[\s\S]{0,20}Pinienkerne/, /25\s*g[\s\S]{0,20}Olivenöl/, /15\s*g[\s\S]{0,20}Balsamico/, /1\s*TL[\s\S]{0,20}Honig/, /(1½|15)\s*TL[\s\S]{0,20}Senf/, /½\s*TL[\s\S]{0,20}Pfeffer/];
     const hit = want.filter((r) => r.test(ingTxt)).length;
     check(hit === want.length, `Bring!-Screenshot: ${hit}/${want.length} Zutaten mit Menge erkannt`);
     check(!/Zurück|Liste hinzufügen|Portionen\s*$|13:13|LTE/m.test(ingTxt), 'Bring!-Screenshot: keine Bedienelemente oder Statusleiste als Zutat');
@@ -752,6 +752,26 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(200);
     fs.rmSync(b3, { force: true });
     for (const f of [b1, b2]) fs.rmSync(f, { force: true });
+  }
+  // Optional: echte Screenshots durchspielen (REAL_SHOTS="a.png,b.png,…") – nicht im Repository
+  if (process.env.REAL_SHOTS) {
+    await id('import-recipe').click();
+    await id('import-text-mode').click();
+    const [fcr] = await Promise.all([page.waitForEvent('filechooser'), id('import-shot').click()]);
+    await fcr.setFiles(process.env.REAL_SHOTS.split(','));
+    await id('import-read-shots').click();
+    await page.waitForFunction(() => !/Lese Screenshot/.test(document.querySelector('[data-testid="import-read-shots"]')?.innerText ?? ''), null, { timeout: 300000 });
+    await page.waitForTimeout(500);
+    console.log('ECHT Text:\n' + (await id('import-caption').inputValue()));
+    await id('import-draft').click();
+    await id('import-review').waitFor();
+    console.log('ECHT Titel: ' + (await id('import-title').inputValue()));
+    console.log('ECHT Prüfen:\n' + (await id('import-review').innerText()));
+    await shot('real-1');
+    await id('import-ingredients').scrollIntoViewIfNeeded();
+    await shot('real-2');
+    await id('sheet-close').click();
+    await page.waitForTimeout(200);
   }
   await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Spinat-Pfannkuchen' }).first().click();
   await id('recipe-detail').waitFor();

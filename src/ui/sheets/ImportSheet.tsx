@@ -8,7 +8,7 @@ import { RecipePhoto } from '../RecipePhoto';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { OCR_AVAILABLE, recognizeImages } from '../ocr';
+import { OCR_AVAILABLE, mergeShots, recognizeImages } from '../ocr';
 import { applyAlternatives, profileVerdict } from '../../domain/alternatives';
 import { KINDS, KIND_LABEL, RecipeKind, classifyRecipe, confirmedCategories, openCategories, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { uid } from '../../domain/dates';
@@ -262,9 +262,9 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     try {
       setOcrStep(0);
       const parts = await recognizeImages(shots, setOcrStep);
-      const got = parts.filter(Boolean);
-      if (!got.length) ui.showToast('In den Screenshots wurde kein Text erkannt – bitte Text einfügen');
-      else setText([text.trim(), ...got].filter(Boolean).join('\n\n'));
+      const got = mergeShots(parts.filter(Boolean));
+      if (!got) ui.showToast('In den Screenshots wurde kein Text erkannt – bitte Text einfügen');
+      else setText([text.trim(), got].filter(Boolean).join('\n\n'));
     } catch (e) {
       ui.showToast(e instanceof Error ? e.message : 'Texterkennung nicht verfügbar');
     } finally {

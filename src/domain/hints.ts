@@ -10,7 +10,7 @@
  * Die Hinweise werden aus der Zutat berechnet und ändern sich daher mit jedem Austausch.
  */
 import { ALLERGEN_LABEL } from './foods';
-import { allergensOf, glutenOf, histamineDefault, histamineOf, ingredientFood, isBlocked, porkOf, toleranceKey } from './rules';
+import { allergensOf, glutenOf, histamineDefault, histamineOf, ingredientFood, isBlocked, plantBased, porkOf, toleranceKey } from './rules';
 import type { DietRules, Ingredient } from './types';
 
 const lower = (s: string) => s.toLowerCase();
@@ -50,7 +50,7 @@ export function ingredientHints(ing: Ingredient, rules?: DietRules): string[] {
   const h = rules ? histamineOf(ing, rules) : { state: histamineDefault(ing), personal: false };
   if (!(h.personal && h.state === 'ok')) {
     if (h.state === 'no' && !h.personal) add('histaminhaltig');
-    else if (rules && rules.histamine !== 'off' && food && (h.state === 'unclear' || food.fish || /hack|wurst|schinken|salami/.test(n))) add('potenziell histaminreich');
+    else if (rules && rules.histamine !== 'off' && food && (h.state === 'unclear' || food.fish || (/hack|wurst|schinken|salami/.test(n) && !plantBased({ name: n, foodId: food.id })))) add('potenziell histaminreich');
   }
 
   // 5) Nicht erkannte Zutat: bei Einschränkungen nie als verträglich werten

@@ -47,8 +47,18 @@ export function glutenOf(ing: Pick<Ingredient, 'name' | 'foodId' | 'glutenFreeCo
   return 'unknown';
 }
 
-export function porkOf(ing: Pick<Ingredient, 'name' | 'foodId'>): PorkState {
+/** pflanzliche Variante eines Fleischprodukts („Schinkenwürfel (veggie)“, „vegane Salami“) */
+const PLANT_WORDS = /\b(veggie|vegan\w*|vegetarisch\w*|pflanzlich\w*|fleischfrei\w*|plant[- ]?based)\b/i;
+export const plantBased = (ing: Pick<Ingredient, 'name' | 'foodId'>) => PLANT_WORDS.test(ing.name) || ing.foodId === 'veggie_schinken';
+/** Fleisch-/Wurstwörter zählen bei pflanzlichen Varianten nicht */
+const MEAT_NAME_WORDS = ['schinken', 'speck', 'salami', 'wurst', 'bacon', 'mett', 'chorizo', 'lyoner', 'leberwurst', 'bratwurst', 'wiener', 'hack', 'fleisch'];
+const plainName = (ing: Pick<Ingredient, 'name' | 'foodId'>) => {
   const n = lower(ing.name);
+  return plantBased(ing) ? MEAT_NAME_WORDS.reduce((x, w) => x.split(w).join(' '), n) : n;
+};
+
+export function porkOf(ing: Pick<Ingredient, 'name' | 'foodId'>): PorkState {
+  const n = plainName(ing);
   const food = ingredientFood(ing);
   if (food?.pork || has(n, PORK_WORDS)) return 'yes';
   if (has(n, PORK_CHECK_WORDS)) return 'check';
@@ -57,7 +67,7 @@ export function porkOf(ing: Pick<Ingredient, 'name' | 'foodId'>): PorkState {
 
 /** Voreinstellung (ohne persönliche Angabe): ok / unclear / no */
 export function histamineDefault(ing: Pick<Ingredient, 'name' | 'foodId'>): Tolerance {
-  const n = lower(ing.name);
+  const n = plainName(ing);
   const food = ingredientFood(ing);
   if (has(n, HIST_AVOID_WORDS) || food?.histamine === 'avoid') return 'no';
   if (food) return food.histamine === 'check' ? 'unclear' : 'ok';
@@ -140,7 +150,7 @@ export function checkIngredient(ing: Ingredient, rules: DietRules): Issue[] {
     out.push({ level: 'block', rule: 'fructose', cls: 'intolerance', ingredient: name, key, text: `${name}: fruktosereich – bei Fruktosemalabsorption meist ungünstig` });
   const diet = rules.diet ?? 'omni';
   if (diet !== 'omni') {
-    const meat = food?.meat || porkOf(ing) === 'yes' || has(n, ['fleisch', 'hähnchen', 'huhn', 'rind', 'pute', 'wurst', 'schinken', 'speck']);
+    const meat = food?.meat || porkOf(ing) === 'yes' || (!plantBased(ing) && has(n, ['fleisch', 'hähnchen', 'huhn', 'rind', 'pute', 'wurst', 'schinken', 'speck']));
     const fish = food?.fish || has(n, ['fisch', 'lachs', 'thunfisch', 'garnele', 'shrimp']);
     const animal = food?.animal || meat || fish || has(n, ['butter', 'käse', 'milch', 'sahne', 'quark', 'joghurt', 'honig']) && !food?.dairy;
     const label = diet === 'vegan' ? 'vegan' : diet === 'vegetarian' ? 'vegetarisch' : 'pescetarisch';

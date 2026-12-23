@@ -42,10 +42,19 @@ const CTA =
   /(link in (der )?bio|folg(e|t) (mir|uns)|follow|speicher(e|t)? (dir|euch)|save (this|for later)|teil(e|t) (das|dieses|mit)|tag (a|deine?n?)|markier(e|t)|kommentier|comment|like (this|für)|werbung|anzeige|\bad\b|sponsored|in kooperation|rabatt(code)?|code\s+[A-Z0-9]{3,}|gutschein|shop now|jetzt (kaufen|bestellen)|newsletter|abonnier|subscribe|mehr rezepte|more recipes|verlinkt|affiliate|\*werbung)/i;
 /** Bedienelemente aus App-Screenshots (z. B. Bring!, Rezept-Apps) – keine Rezeptinhalte */
 const APP_UI =
-  /^(alle )?(zutaten |artikel )?(zur|auf die) (einkaufs)?liste( hinzufügen| setzen)?$|^(alle )?(zutaten |artikel )?hinzufügen$|^(teilen|bearbeiten|speichern|fertig|zurück|abbrechen|mehr|vorlage|rezept|rezepte|inspirationen?|listen?|profil|suche|einstellungen|portionen?)$|^[<>‹›+\-−×✕]+$/i;
+  /^(alle )?(\d+ )?(zutaten |artikel )?(zur|auf die) (einkaufs)?liste( hinzufügen| setzen)?$|^(alle )?\d+ artikel hinzufügen$|^ausgewählte liste\b|^öffne (die )?website$|^website öffnen$|^(alle )?(zutaten |artikel )?hinzufügen$|^(teilen|bearbeiten|speichern|fertig|zurück|abbrechen|mehr|vorlage|rezept|rezepte|inspirationen?|listen?|profil|suche|einstellungen|portionen?)$|^[<>‹›+\-−×✕]+$/i;
 const UNIT_WORDS = 'g|gr|kg|mg|ml|l|cl|dl|el|tl|msp|stück|stk|st|prise|prisen|bund|dose|dosen|packung|packungen|päckchen|pck|pkg|becher|zehe|zehen|scheibe|scheiben|handvoll|tasse|tassen|glas|gläser|würfel|blatt|blätter|zweig|zweige|stange|stangen|knolle|kopf|köpfe|beutel|flasche|esslöffel|teelöffel';
 /** nur eine Menge (ggf. mit Einheit und kurzem Zusatz) – in App-Screenshots oft unter dem Zutatennamen */
-const AMOUNT_ONLY = new RegExp(`^((?:ca\\.?\\s*)?(?:\\d+(?:[.,]\\d+)?(?:\\s*[½¼¾⅓⅔])?|[½¼¾⅓⅔])(?:\\s*[-–]\\s*\\d+(?:[.,]\\d+)?)?\\s*(?:${UNIT_WORDS})?\\.?)(?:\\s*,\\s*(.{1,30}))?$`, 'i');
+const AMOUNT_ONLY = new RegExp(`^((?:ca\\.?\\s*)?(?:\\d+(?:[.,]\\d+)?(?:\\s*[½¼¾⅓⅔])?|[½¼¾⅓⅔])(?:\\s*[-–]\\s*\\d+(?:[.,]\\d+)?)?\\s*(?:${UNIT_WORDS})?\\.?)(?:\\s*,\\s*(.{1,30})|\\s*(\\(.{1,30}\\)))?$`, 'i');
+/** Mengen in Worten (Bring!: „Gute Prise“, „Ein Schuss“) */
+const WORD_AMOUNT: [RegExp, string][] = [
+  [/^(?:eine?|1|gute|große|kleine)?\s*prise$/i, '1 Prise'],
+  [/^(?:ein|1|kleiner|guter)?\s*schuss$/i, '1 Schuss'],
+  [/^(?:ein|1)?\s*spritzer$/i, '1 Schuss'],
+  [/^(?:eine?|1)?\s*(?:messerspitze|msp\.?)$/i, '1 Messerspitze'],
+  [/^(?:eine?|1)?\s*handvoll$/i, '1 Handvoll'],
+  [/^(?:etwas|nach geschmack|nach belieben|n\. ?b\.)$/i, ''],
+];
 const HAS_AMOUNT = new RegExp(`(^|\\s)(\\d+(?:[.,]\\d+)?|[½¼¾⅓⅔])\\s*(${UNIT_WORDS})?(\\s|$)`, 'i');
 const SERVINGS_LINE = /^[-−–]?\s*(?:zutaten\s+)?(?:für\s+)?(\d+)\s*(portionen|portion|personen|person|servings)\s*[+]?$/i;
 
@@ -60,9 +69,15 @@ export function joinSplitIngredients(lines: string[]): string[] {
     if (APP_UI.test(l) || APP_UI.test(l.replace(/^[^\p{L}\d½¼¾]+/u, '').trim())) continue;
     const next = lines[i + 1];
     const m = next?.match(AMOUNT_ONLY);
+    const wa = next ? WORD_AMOUNT.find(([re]) => re.test(next.trim())) : undefined;
     const nameLike = l.length <= 40 && /\p{L}{2,}/u.test(l) && !HAS_AMOUNT.test(l) && !/[:.]$/.test(l) && !ING_HEAD.test(l) && !/^(zubereitung|anleitung|schritte|steps)/i.test(l) && !SERVINGS_LINE.test(l);
     if (m && nameLike) {
-      out.push(`${m[1].trim()} ${l}${m[2] ? `, ${m[2].trim()}` : ''}`);
+      out.push(`${m[1].trim()} ${l}${m[2] ? `, ${m[2].trim()}` : m[3] ? ` ${m[3].trim()}` : ''}`);
+      i++;
+      continue;
+    }
+    if (wa && nameLike) {
+      out.push(wa[1] ? `${wa[1]} ${l}` : `${l} (${next.trim()})`);
       i++;
       continue;
     }
@@ -72,7 +87,7 @@ export function joinSplitIngredients(lines: string[]): string[] {
 }
 
 const INTRO = /\b(ich|mein|meine|meinen|wir|unser|heute|endlich|ihr habt|habt ihr|leute|hey|hallo|hi\b|omg|i\b|my\b|we\b|today)\b/i;
-const ING_HEAD = /^(zutaten|ingredients|du brauchst|ihr braucht|für den teig|für das topping|für die sauce|einkaufsliste)\b/i;
+const ING_HEAD = /^(zutaten|zutate\w*|ingredients|du brauchst|ihr braucht|für den teig|für das topping|für die sauce|einkaufsliste)\b/i;
 
 /**
  * Entfernt Hashtags, @-Erwähnungen, Emojis, Links, Werbung und Social-Media-Aufrufe sowie
@@ -93,12 +108,15 @@ export function cleanRecipeText(text: string): string {
         .trim(),
     );
   const firstIng = lines.findIndex((l) => ING_HEAD.test(l) || /^\d+([.,]\d+)?\s*(g|kg|ml|l|el|tl|stück)\b/i.test(l));
+  // nach „Zubereitung:“ ist alles Rezepttext – auch Sätze mit „wir“/„ich“
+  const fs = lines.findIndex((l) => /\b(zubereitung|anleitung)\s*:/i.test(l));
+  const firstStep = fs < 0 ? Infinity : fs;
   const out: string[] = [];
   lines.forEach((l, i) => {
     if (!l || /^[\s\-–•*·.]+$/.test(l)) return;
     if (CTA.test(l)) return;
     // persönliche Einleitung vor den Zutaten (lang, Ich-Form) weglassen – kurzer Titel bleibt
-    if (firstIng > 0 && i < firstIng && l.length > 40 && INTRO.test(l)) return;
+    if (firstIng > 0 && i < firstIng && i < firstStep && l.length > 40 && INTRO.test(l)) return;
     out.push(l);
   });
   return joinSplitIngredients(out).join('\n');

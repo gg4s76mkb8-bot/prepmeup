@@ -1,7 +1,7 @@
 import { cleanOcr, fixOcr } from '../ocr';
 
 it('entfernt Statusleiste und Zeichenreste, behält Zutaten und einzelne Mengen', () => {
-  expect(cleanOcr('9:41 ull 5G\n< Zurück\n• •\n200 g  Mehl\n\n\n\nÄpfel\n1\n2 Eier\n|')).toBe('< Zurück\n200 g Mehl\nÄpfel\n1\n2 Eier');
+  expect(cleanOcr('9:41 ull 5G\n< Zurück\n• •\n200 g  Mehl\n\n\n\nÄpfel\n1\n2 Eier\n|')).toBe('Zurück\n200 g Mehl\nÄpfel\n1\n2 Eier');
 });
 
 it('korrigiert typische Lesefehler bei Mengen', () => {
@@ -16,6 +16,9 @@ it('korrigiert typische Lesefehler bei Mengen', () => {
   expect(fixOcr('19g')).toBe('19 g');
   expect(fixOcr('250 9')).toBe('250 g');
   expect(fixOcr('300 q')).toBe('300 g');
+  expect(fixOcr('Honig ATL')).toBe('Honig 1 TL');
+  expect(fixOcr('Salz I TL')).toBe('Salz 1 TL');
+  expect(fixOcr('ATLANTIK')).toBe('ATLANTIK');
   expect(fixOcr('A400 g Tomaten')).toBe('400 g Tomaten');
   expect(fixOcr('Quark 250 g')).toBe('Quark 250 g');
   expect(fixOcr('Weißer Balsamico 15 9')).toBe('Weißer Balsamico 15 g');

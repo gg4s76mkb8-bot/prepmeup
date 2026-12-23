@@ -139,7 +139,7 @@ export function parseIngredientLine(line: string): DraftIngredient {
   return { id: uid('i'), name: name.charAt(0).toUpperCase() + name.slice(1), amount, unit, foodId: food?.id, issues, raw };
 }
 
-const ING_HEAD = /^(zutaten|ingredients|du brauchst|ihr braucht|für den teig|für das topping|für die sauce|einkaufsliste)\b/i;
+const ING_HEAD = /^(zutaten|zutate\w*|ingredients|du brauchst|ihr braucht|für den teig|für das topping|für die sauce|einkaufsliste|das hast du (?:vermutlich|wahrscheinlich)(?: schon)?(?: zu ?hause)?)\b/i;
 const STEP_HEAD = /^(zubereitung|anleitung|so geht'?s|so gehts|instructions|method|directions|schritte|steps|und so geht'?s)\b/i;
 
 const looksLikeIngredient = (l: string) =>
@@ -149,21 +149,32 @@ const looksLikeIngredient = (l: string) =>
 export function parseCaption(text: string, sourceUrl?: string): RecipeDraft {
   const lines = text
     .replace(/\r/g, '')
+    // „Rezept für 4 Taschen —— Zubereitung: Den …“: Überschrift mitten in der Zeile → neue Zeile
+    .replace(/\s*(?:[—–-]{1,3}\s*)?\b(Zubereitung|Anleitung|Zutaten)\s*:\s*/gi, (m, h: string, off: number, all: string) => (off === 0 || all[off - 1] === '\n' ? m : `\n${h}:\n`))
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
   const ingredients: DraftIngredient[] = [];
   const steps: string[] = [];
   let title = '';
-  let mode: 'intro' | 'ing' | 'steps' = 'intro';
+  let mode: 'intro' | 'ing' | 'steps' | 'skip' = 'intro';
   let servings: number | undefined;
   let minutes: number | undefined;
+  // umbrochener Fließtext (Screenshot, kopierte Beschreibung): Zeile setzt den vorigen Satz fort
+  const addStep = (l: string) => {
+    const prev = steps[steps.length - 1];
+    if (prev && !/[.!?:)]$/.test(prev) && !/^[-•*–]/.test(l)) steps[steps.length - 1] = `${prev} ${l}`.replace(/(\p{L})- (\p{Ll})/gu, '$1$2');
+    else steps.push(l.replace(/^[-•*–]\s*/, ''));
+  };
 
   for (const rawLine of lines) {
     const line = clean(rawLine);
     if (!line) continue;
     if (/^#/.test(line) || /^(#\w+\s*)+$/.test(line)) continue; // Hashtag-Zeilen
-    const sv = line.match(/(?:für|for|ergibt|makes|serves)\s+(\d+)\s*(portionen|personen|servings|portions|stück)/i) ?? line.match(/(\d+)\s*(portionen|servings)/i);
+    const sv =
+      line.match(/(?:für|for|ergibt|makes|serves)\s+(\d+)\s*(portionen|personen|servings|portions|stück)/i) ??
+      line.match(/(\d+)\s*(portionen|servings)/i) ??
+      line.match(/^rezept (?:für|ergibt)\s+(\d+)\s+\p{L}+/iu);
     if (sv && servings === undefined) servings = Number(sv[1]);
     // reine Portionszeile („4 Portionen“, „Zutaten für 4 Personen“) ist keine Zutat
     if (sv && /^[-−–]?\s*(?:zutaten\s+)?(?:für\s+)?\d+\s*(portionen|portion|personen|person|servings)\s*[+:]?$/i.test(line)) {
@@ -178,6 +189,15 @@ export function parseCaption(text: string, sourceUrl?: string): RecipeDraft {
       if (after && looksLikeIngredient(after)) ingredients.push(parseIngredientLine(after));
       continue;
     }
+    // Nährwertangaben am Ende einer Beschreibung sind weder Schritt noch Zutat
+    const nw = line.search(/\bnährwerte?\b|\bnährwertangaben\b|\bnutrition\b/i);
+    if (nw >= 0 && mode !== 'ing') {
+      const before = line.slice(0, nw).trim();
+      if (mode === 'steps' && before.length > 3) addStep(before);
+      mode = 'skip';
+      continue;
+    }
+    if (mode === 'skip' && !ING_HEAD.test(line) && !STEP_HEAD.test(line)) continue;
     if (STEP_HEAD.test(line)) {
       mode = 'steps';
       const after = line.replace(STEP_HEAD, '').replace(/^[:\s]+/, '').trim();
@@ -187,7 +207,8 @@ export function parseCaption(text: string, sourceUrl?: string): RecipeDraft {
     const numbered = line.match(/^(\d+)[.)]\s+(.+)$/);
     if (mode === 'steps' || (numbered && !looksLikeIngredient(numbered[2]) && numbered[2].length > 25)) {
       mode = 'steps';
-      steps.push(numbered ? numbered[2] : line);
+      if (numbered) steps.push(numbered[2]);
+      else addStep(line);
       continue;
     }
     if (mode === 'ing' || looksLikeIngredient(line)) {
@@ -203,6 +224,10 @@ export function parseCaption(text: string, sourceUrl?: string): RecipeDraft {
     }
     if (!title && line.length <= 80 && !/^https?:/.test(line)) title = line.replace(/[!.:]+$/, '');
   }
+
+  // langer Absatz → einzelne Schritte (Satz für Satz)
+  const split = steps.flatMap((st) => (st.length > 220 ? st.split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ])/).map((x) => x.trim()).filter((x) => x.length > 2) : [st]));
+  steps.splice(0, steps.length, ...split.filter((x) => !(/^fertig\b/i.test(x) && x.length < 16)));
 
   const taken: string[] = [];
   const missing: string[] = [];

@@ -223,6 +223,7 @@ export const FOODS: Food[] = [
   f('speck', 'Speck / Schinken', FF, 'protein', [15, 300, 27, 0, 0], '#D9776F', { aliases: ['speck', 'schinken', 'bacon', 'pancetta', 'kochschinken', 'katenschinken', 'prosciutto'], pork: true, histamine: 'avoid', histamineNote: 'gereifte/gepökelte Fleischware', state: 'verzehrfertig' }),
   f('salami', 'Salami', FF, 'protein', [22, 380, 33, 1, 0], '#B8423F', { aliases: ['salami', 'chorizo', 'mettwurst', 'pepperoni'], pork: true, histamine: 'avoid', histamineNote: 'gereifte Fleischware', state: 'verzehrfertig' }),
   // Tofu & Alternativen
+  f('veggie_schinken', 'Veggie-Schinken/-Speckwürfel', TA, 'protein', [18, 160, 8, 5, 3], '#E3A49B', { aliases: ['veggie schinken', 'veggie schinkenwürfel', 'vegane schinkenwürfel', 'veganer schinken', 'vegetarischer schinken', 'veggie speck', 'vegane speckwürfel', 'veggie aufschnitt', 'veganer aufschnitt'], pack: { amount: 100, unit: 'g' }, gluten: 'check', histamine: 'check', histamineNote: 'Soja/Hefeextrakt möglich – Zutatenliste prüfen', state: 'verzehrfertig' }),
   f('tofu', 'Tofu natur', TA, 'protein', [14, 125, 7.5, 1.5, 0.5], '#EDE3C8', { aliases: ['naturtofu', 'tofu'], pack: { amount: 200, unit: 'g' }, histamine: 'check', histamineNote: 'Soja – individuell prüfen', allergens: ['soy'], micro: ['calcium', 'iron'] }),
   f('tempeh', 'Tempeh', TA, 'protein', [19, 190, 11, 9, 5], '#C9A56B', { pack: { amount: 200, unit: 'g' }, histamine: 'avoid', histamineNote: 'fermentiert', allergens: ['soy'], micro: ['iron', 'magnesium'] }),
   // Getreide
@@ -288,7 +289,7 @@ export const FOODS: Food[] = [
   f('sonnenblumenoel', 'Sonnenblumenöl', OS, 'fat', [0, 884, 100, 0, 0], '#F2D46B', { density: 0.92, aliases: ['sonnenblumenöl', 'sunflower oil'], pack: { amount: 1000, unit: 'ml' }, state: 'verzehrfertig' }),
   f('rapsoel', 'Rapsöl', OS, 'fat', [0, 884, 100, 0, 0], '#E8C84A', { density: 0.92, aliases: ['rapsöl', 'pflanzenöl', 'rapeseed oil'], pack: { amount: 1000, unit: 'ml' }, micro: ['omega3'], state: 'verzehrfertig' }),
   f('butter', 'Butter', KR, 'fat', [0.7, 741, 83, 0.6, 0], '#F6E3A0', { density: 0.9, aliases: ['butter'], pack: { amount: 250, unit: 'g' }, allergens: ['milk'], dairy: 'animal', lactose: 'low', state: 'verzehrfertig' }),
-  f('gouda', 'Gouda (jung)', KR, 'dairy', [25, 356, 27, 0, 0], '#F3CF6A', { aliases: ['gouda', 'käse', 'scheibenkäse', 'butterkäse'], pack: { amount: 250, unit: 'g' }, allergens: ['milk'], dairy: 'animal', lactose: 'low', histamine: 'avoid', histamineNote: 'gereifter Käse', micro: ['calcium'], state: 'verzehrfertig' }),
+  f('gouda', 'Gouda (jung)', KR, 'dairy', [25, 356, 27, 0, 0], '#F3CF6A', { aliases: ['gouda', 'gauda', 'käse', 'scheibenkäse', 'butterkäse', 'geriebener käse', 'reibekäse'], pack: { amount: 250, unit: 'g' }, allergens: ['milk'], dairy: 'animal', lactose: 'low', histamine: 'avoid', histamineNote: 'gereifter Käse', micro: ['calcium'], state: 'verzehrfertig' }),
   f('frischkaese', 'Frischkäse', KR, 'dairy', [6, 230, 21, 3.5, 0], '#FBF6EC', { density: 1, aliases: ['frischkäse', 'cream cheese'], pack: { amount: 200, unit: 'g' }, allergens: ['milk'], dairy: 'animal', state: 'verzehrfertig' }),
   f('milch_lf', 'Milch laktosefrei 1,5 %', KR, 'dairy', [3.4, 47, 1.5, 4.9, 0], '#FAF8F2', { density: 1.03, aliases: ['laktosefreie milch', 'milch laktosefrei'], pack: { amount: 1000, unit: 'ml' }, allergens: ['milk'], micro: ['calcium', 'b12', 'iodine'], dairy: 'animal', lactose: 'low', state: 'verzehrfertig' }),
   f('sahne', 'Sahne 30 %', KR, 'dairy', [2.4, 292, 30, 3.2, 0], '#FFF9EE', { density: 1.0, aliases: ['sahne', 'schlagsahne', 'kochsahne'], pack: { amount: 200, unit: 'ml' }, allergens: ['milk'], dairy: 'animal', state: 'verzehrfertig' }),
@@ -405,7 +406,9 @@ export const normalizeName = (s: string) =>
 
 /** Findet ein Lebensmittel zu einem frei eingegebenen Zutatennamen. */
 export function matchFood(name: string): Food | undefined {
-  const n = normalizeName(name);
+  // „Schinkenwürfel (veggie)“: pflanzliche Variante steht oft in Klammern – nicht wegfiltern
+  const veg = /\b(veggie|vegan|vegetarisch|pflanzlich)/i.test(name) && !/\b(veggie|vegan|vegetarisch|pflanzlich)/i.test(name.replace(/\(.*?\)/g, ''));
+  const n = (veg ? 'veggie ' : '') + normalizeName(name);
   if (!n) return undefined;
   let best: { food: Food; score: number } | undefined;
   for (const food of FOODS) {
