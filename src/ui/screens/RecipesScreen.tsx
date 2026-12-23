@@ -1,3 +1,4 @@
+import { photoList, recipePhotos } from '../../domain/photos';
 import { useRules } from '../people';
 import { CAKE_LABEL, CAKE_PIECES, isCake,} from '../../domain/cake';
 import { AltOption, applyAlternatives, profileVerdict } from '../../domain/alternatives';
@@ -272,6 +273,10 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
   const safety = verdict.safety.filter((x) => !x.startsWith('Nicht eindeutig überprüfbar'));
   const canPlan = !r.isIdea && r.ingredients.length > 0;
   const family = fam.active && !r.isIdea && r.ingredients.length > 0 ? familyFit(fam.diners, r) : undefined;
+  const photoChoice = (() => {
+    const p = recipePhotos(r);
+    return photoList(p.main, p.others);
+  })();
   return (
     <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.lg, paddingBottom: 48, maxWidth: 860, width: '100%', alignSelf: 'center' }} testID="recipe-detail">
       <Row gap={10} style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }} testID="detail-actions">
@@ -298,9 +303,9 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
           </View>
         }
       />
-      {(r.photoCandidates?.length ?? 0) > 1 && (
+      {(photoChoice?.length ?? 0) > 1 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} testID="detail-photos">
-          {r.photoCandidates!.map((u, i) => (
+          {photoChoice!.map((u, i) => (
             <Pressable key={u} testID={`detail-photo-${i}`} accessibilityRole="radio" aria-checked={u === r.photoUri} accessibilityLabel={`Bild ${i + 1} verwenden`} onPress={() => save({ ...r, photoUri: u })}>
               <Image source={{ uri: u }} style={{ width: 56, height: 56, borderRadius: 10, borderWidth: 3, borderColor: u === r.photoUri ? C.navy : 'transparent' }} />
             </Pressable>

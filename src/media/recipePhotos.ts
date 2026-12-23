@@ -1,6 +1,7 @@
 /** Rezeptfotos mit Rezepten verknüpfen: Altbestand übernehmen, Uploads für Konto und Familie vormerken. */
 import { useStore } from '../store/store';
 import { useFamily } from '../store/family';
+import { swapPhoto } from '../domain/photos';
 import { flushMedia, isMediaRef, migratePhoto, queueUpload } from './photos';
 
 let migrating = false;
@@ -13,7 +14,7 @@ export async function migrateRecipePhotos(): Promise<void> {
       const ref = await migratePhoto(r.photoUri);
       const cur = useStore.getState().recipes[r.id];
       // nur ersetzen, wenn das Foto in der Zwischenzeit nicht bewusst geändert wurde
-      if (ref && cur && cur.photoUri === r.photoUri) useStore.setState((s) => ({ recipes: { ...s.recipes, [r.id]: { ...cur, photoUri: ref } } }));
+      if (ref && cur && cur.photoUri === r.photoUri) useStore.setState((s) => ({ recipes: { ...s.recipes, [r.id]: { ...cur, photoUri: ref, photoCandidates: swapPhoto(cur.photoCandidates, cur.photoUri, ref) } } }));
     }
   } finally {
     migrating = false;

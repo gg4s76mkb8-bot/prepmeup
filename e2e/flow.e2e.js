@@ -1492,6 +1492,95 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(800);
     const weekPhoto = await page.evaluate(() => [...document.querySelectorAll('[data-photo="media"]')].some((el) => { const img = el.tagName === 'IMG' ? el : el.querySelector('img'); return img && img.naturalWidth > 0; }));
     check(weekPhoto, 'Wochenplan zeigt das gespeicherte Foto');
+
+    // ── Foto entfernen: „X“ nur im Bearbeitungsmodus, wirksam erst mit „Speichern“ ──
+    const openBrownies = async () => {
+      await id('tab-rezepte').click();
+      await id('recipe-search').fill('Bohnenbrownies');
+      await page.waitForTimeout(300);
+      await page.locator(`[data-testid="recipe-${rid}"]`).click();
+      await id('recipe-detail').waitFor();
+      await page.waitForTimeout(300);
+    };
+    const xGeom = async (frame, x) => page.evaluate(([f, b]) => {
+      const r = (t) => document.querySelector(`[data-testid="${t}"]`)?.getBoundingClientRect();
+      const F = r(f), B = r(b);
+      return F && B && { inside: B.left >= F.left && B.right <= F.right && B.top >= F.top && B.bottom <= F.bottom, topRight: F.right - B.right < 16 && B.top - F.top < 16, size: Math.round(B.width) };
+    }, [frame, x]);
+    await openBrownies();
+    check((await id('editor-photo-remove').count()) === 0, 'Rezeptansicht: kein „X“ auf dem Foto');
+    for (const [w, h, dev] of [[390, 844, 'Smartphone'], [820, 1180, 'iPad']]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForTimeout(200);
+      await id('recipe-edit').click();
+      await id('editor-photo').waitFor();
+      await page.waitForTimeout(300);
+      const g = await xGeom('editor-photo-frame', 'editor-photo-remove');
+      check(!!g && g.inside && g.topRight && g.size >= 26, `${dev}: rundes „X“ oben rechts auf dem Foto (${g && g.size} px)`);
+      await shot(`17c-foto-x-${dev === 'iPad' ? 'ipad' : 'phone'}`);
+      await id('editor-photo-remove').click();
+      await page.waitForTimeout(200);
+      check((await id('editor-photo').count()) === 0 && /Foto hinzufügen/.test(await id('editor-photo-pick').innerText()), `${dev}: Foto weg, „+ Foto hinzufügen“ erscheint`);
+      if (dev === 'Smartphone') await shot('17d-foto-entfernt');
+      // Abbrechen: Foto bleibt erhalten
+      await id('sheet-close').click();
+      await page.waitForTimeout(300);
+      check(await photoOk('detail-photo'), `${dev}: Bearbeitung abgebrochen – Foto bleibt erhalten`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(200);
+    // Entfernen und speichern
+    await id('recipe-edit').click();
+    await id('editor-photo-remove').click();
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    await page.waitForTimeout(400);
+    const noPhoto = () => page.evaluate(() => !document.querySelector('[data-testid="recipe-detail"] [data-photo="media"]'));
+    check(await noPhoto(), 'Ohne Foto gespeichert: Detailansicht ohne Foto');
+    check(/Bohnenbrownies/.test(await id('recipe-detail').innerText()) && (await page.evaluate((rid) => JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes[rid].ingredients.length > 0, rid)), 'Übrige Rezeptangaben unverändert');
+    await id('back').click();
+    await page.waitForTimeout(300);
+    check((await page.locator(`[data-testid="card-photo-${rid}"] [data-photo="media"], [data-testid="card-photo-${rid}"][data-photo="media"]`).count()) === 0, 'Rezeptkachel ohne Foto');
+    await id('recipe-search').fill('');
+    await id('tab-woche').click();
+    await page.waitForTimeout(600);
+    check((await page.locator('[data-photo="media"]').count()) === 0, 'Wochenplan aktualisiert: kein Foto mehr');
+    await page.reload();
+    await id('tab-rezepte').waitFor();
+    await openBrownies();
+    check(await noPhoto(), 'Nach dem Neuladen: gelöschtes Foto bleibt weg');
+    // Mehrere Fotos: jedes einzeln entfernbar
+    await page.evaluate((rid) => {
+      const raw = JSON.parse(localStorage.getItem('prepmeup-v1'));
+      const dot = (c) => { const k = document.createElement('canvas'); k.width = 80; k.height = 60; const g = k.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 80, 60); return k.toDataURL('image/png'); };
+      const list = [dot('#8a5a3a'), dot('#5a8a3a'), dot('#3a5a8a')];
+      Object.assign(raw.state.recipes[rid], { photoUri: list[0], photoCandidates: list });
+      localStorage.setItem('prepmeup-v1', JSON.stringify(raw));
+    }, rid);
+    await page.reload();
+    await id('tab-rezepte').waitFor();
+    await openBrownies();
+    await id('recipe-edit').click();
+    await id('editor-photo').waitFor();
+    check((await page.locator('[data-testid^="editor-photo-remove"]').count()) === 3, 'Mehrere Fotos: jedes hat ein eigenes „X“');
+    await shot('17e-fotos-mehrere');
+    await id('editor-photo-remove-0').click();
+    await page.waitForTimeout(150);
+    await id('editor-photo-remove').click();
+    await page.waitForTimeout(150);
+    check((await page.locator('[data-testid^="editor-photo-remove"]').count()) === 1, 'Zwei Fotos einzeln entfernt, eins bleibt');
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    const left = await page.evaluate((rid) => { const r = JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes[rid]; return { main: !!r.photoUri, n: (r.photoCandidates ?? []).length }; }, rid);
+    check(!left.main && left.n === 1, `Gespeichert: nur das verbleibende Foto (${left.n})`);
+    await id('recipe-edit').click();
+    await id('editor-photo-remove-0').click();
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    const none = await page.evaluate((rid) => { const r = JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes[rid]; return !r.photoUri && !r.photoCandidates; }, rid);
+    check(none, 'Letztes Foto entfernt: Rezept ohne Fotos gespeichert');
+    await id('back').click();
+    await id('recipe-search').fill('');
     await id('tab-rezepte').click();
   }
 

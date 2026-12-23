@@ -11,6 +11,7 @@ import { Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { uid } from '../../domain/dates';
 import { FOODS, FOOD_BY_ID, matchFood, normalizeName } from '../../domain/foods';
 import { RecipeDraft } from '../../domain/instagram';
+import { photoList, recipePhotos, swapPhoto } from '../../domain/photos';
 import { recipeNutrition } from '../../domain/nutrition';
 import { checkIngredient, glutenOf, rulesOf } from '../../domain/rules';
 import { Ingredient, Recipe, Unit } from '../../domain/types';
@@ -50,6 +51,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
 
   const [title, setTitle] = useState(existing?.title ?? draft?.title ?? '');
   const [photoUri, setPhotoUri] = useState(existing?.photoUri ?? draft?.photoUri);
+  // weitere Fotos (z. B. vom Web-Import) – einzeln entfernbar; übernommen erst mit „Speichern“
+  const [otherPhotos, setOtherPhotos] = useState<string[]>(() => (existing ? recipePhotos(existing).others : []));
   const [servings, setServings] = useState<number | undefined>(existing && !existing.isIdea ? existing.servings : draft?.servings ?? (draft || existing?.isIdea ? undefined : 2));
   const [minutes, setMinutes] = useState(numStr(existing?.minutes ?? draft?.minutes));
   const [kinds, setKinds] = useState<RecipeKind[]>(existing ? kindsOf(existing) : (draft?.kinds ?? kindsFromSlots(draft?.mealTypes ?? [])));
@@ -129,7 +132,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       kinds,
       tags,
       favorite: existing?.favorite ?? false,
-      photoCandidates: existing?.photoCandidates,
+      // ohne weitere Fotos keine Bildauswahl speichern (nur das Titelbild)
+      photoCandidates: otherPhotos.length ? photoList(photoUri, otherPhotos) : undefined,
       catOverrides: overrides,
       variantOf: existing?.variantOf,
       variants: existing?.variants,
@@ -147,7 +151,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
-  }, [ings, overrides, manualP, manualK, steps, existing, title, photoUri, servings, cake, minutes, category, mealTypes, kinds, tags, sourceUrl, draft]);
+  }, [ings, overrides, manualP, manualK, steps, existing, title, photoUri, otherPhotos, servings, cake, minutes, category, mealTypes, kinds, tags, sourceUrl, draft]);
   // Zutaten seit dem Öffnen bzw. der letzten Bestätigung geändert → Bestätigungen erneut prüfen (Ausschlüsse bleiben)
   const initKey = useRef<string>(undefined);
   if (initKey.current === undefined) initKey.current = ingredientsKey(recipeBase);
@@ -175,7 +179,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
     const kept = recipe.photoUri && !recipe.photoUri.startsWith('media:') ? await keepImportedPhoto(recipe.photoUri).catch(() => recipe.photoUri) : recipe.photoUri;
     // Foto nur durch bewusstes Entfernen löschen – als Markierung für alle Geräte
     const removed = !kept && !!existing?.photoUri ? Date.now() : kept ? undefined : existing?.photoRemovedAt;
-    store.upsertRecipe({ ...recipe, photoUri: kept, photoRemovedAt: removed });
+    store.upsertRecipe({ ...recipe, photoUri: kept, photoCandidates: swapPhoto(recipe.photoCandidates, recipe.photoUri, kept), photoRemovedAt: removed });
     ui.close();
     ui.showToast(existing ? 'Rezept gespeichert' : recipe.isIdea ? 'Als Rezeptidee gespeichert' : 'Rezept angelegt');
     ui.openRecipe(recipe.id);
@@ -226,11 +230,65 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       )}
       {tried && problems.length > 0 && <Notice tone="pink" icon="alert-circle-outline" text={problems.join(' · ')} />}
       <Field label="Titel" value={title} onChangeText={setTitle} placeholder="z. B. Linsen-Dal" testID="editor-title" />
-      <Row>
-        {photoUri ? <RecipePhoto uri={photoUri} testID="editor-photo" style={{ width: 88, height: 66, borderRadius: 12 }} fallback={null} /> : null}
-        <Button testID="editor-photo-pick" icon="image-outline" label={photoBusy ? 'Foto wird gespeichert …' : photoUri ? 'Foto ändern' : 'Foto hinzufügen (optional)'} kind="soft" small disabled={photoBusy} onPress={pickPhoto} />
-        {photoUri && !photoBusy && <Button testID="editor-photo-remove" label="Foto entfernen" kind="ghost" small onPress={() => setPhotoUri(undefined)} />}
-      </Row>
+      {photoUri ? (
+        <View style={{ gap: S.sm, alignSelf: 'flex-start', width: '100%', maxWidth: 360 }}>
+          <View testID="editor-photo-frame">
+            <RecipePhoto uri={photoUri} testID="editor-photo" style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: R.md, backgroundColor: C.sandDeep }} fallback={null} />
+            {/* nur im Bearbeitungsmodus: Foto entfernen – wirksam erst mit „Speichern“ */}
+            {!photoBusy && <PhotoX testID="editor-photo-remove" label="Foto entfernen" onPress={() => setPhotoUri(undefined)} />}
+          </View>
+          <Button testID="editor-photo-pick" icon="image-outline" label={photoBusy ? 'Foto wird gespeichert …' : 'Foto ändern'} kind="ghost" small disabled={photoBusy} onPress={pickPhoto} />
+        </View>
+      ) : null}
+      {otherPhotos.length > 0 && (
+        <View style={{ gap: 6 }} testID="editor-photos">
+          <Text style={[F.small, { color: C.muted }]}>Weitere Fotos – antippen, um es als Titelbild zu verwenden</Text>
+          <Row gap={10}>
+            {otherPhotos.map((u, i) => (
+              <View key={u} testID={`editor-photo-${i}`}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Foto ${i + 1} als Titelbild verwenden`}
+                  onPress={() => {
+                    setOtherPhotos([...(photoUri ? [photoUri] : []), ...otherPhotos.filter((x) => x !== u)]);
+                    setPhotoUri(u);
+                  }}
+                >
+                  <RecipePhoto uri={u} style={{ width: 76, height: 76, borderRadius: R.sm, backgroundColor: C.sandDeep }} fallback={<View style={{ width: 76, height: 76, borderRadius: R.sm, backgroundColor: C.sandDeep }} />} />
+                </Pressable>
+                <PhotoX testID={`editor-photo-remove-${i}`} label={`Foto ${i + 1} entfernen`} small onPress={() => setOtherPhotos(otherPhotos.filter((x) => x !== u))} />
+              </View>
+            ))}
+          </Row>
+        </View>
+      )}
+      {photoUri ? null : (
+        <Pressable
+          testID="editor-photo-pick"
+          accessibilityRole="button"
+          accessibilityLabel="Foto hinzufügen"
+          disabled={photoBusy}
+          onPress={pickPhoto}
+          style={({ pressed }) => ({
+            alignSelf: 'flex-start',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            minHeight: 48,
+            paddingHorizontal: S.lg,
+            borderRadius: R.lg,
+            borderWidth: 1.5,
+            borderStyle: 'dashed',
+            borderColor: C.line,
+            backgroundColor: C.white,
+            opacity: pressed || photoBusy ? 0.6 : 1,
+          })}
+        >
+          <Ionicons name="add" size={20} color={C.navy} />
+          <Text style={[F.body, { color: C.navy, fontFamily: FONT[600] }]}>{photoBusy ? 'Foto wird gespeichert …' : 'Foto hinzufügen'}</Text>
+          <Text style={[F.small, { color: C.muted }]}>(optional)</Text>
+        </Pressable>
+      )}
       {photoError && <Notice tone="pink" icon="alert-circle-outline" text={photoError} testID="photo-error" />}
       <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }} gap={S.lg}>
         <View style={{ gap: 6 }}>
@@ -499,3 +557,33 @@ const inputSm = {
   fontSize: 16,
   color: C.navy,
 } as const;
+
+/** dezenter runder „X“-Button oben rechts auf einem Foto (nur im Bearbeitungsmodus) */
+function PhotoX({ onPress, label, testID, small }: { onPress: () => void; label: string; testID: string; small?: boolean }) {
+  const size = small ? 26 : 34;
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={small ? 10 : 6}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        position: 'absolute',
+        top: small ? 4 : 8,
+        right: small ? 4 : 8,
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: 'rgba(255,255,255,0.9)',
+        borderWidth: 1,
+        borderColor: 'rgba(19,38,58,0.12)',
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      <Ionicons name="close" size={small ? 16 : 20} color={C.navy} />
+    </Pressable>
+  );
+}

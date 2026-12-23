@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { CAKE_LABEL, CAKE_PIECES } from '../../domain/cake';
 import * as Clipboard from 'expo-clipboard';
 import { keepImportedPhoto, savePhoto } from '../../media/photos';
+import { swapPhoto } from '../../domain/photos';
 import { RecipePhoto } from '../RecipePhoto';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -313,7 +314,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     const kept = await keepImportedPhoto(base.photoUri).catch(() => base.photoUri);
     // gewählte Alternativen direkt übernehmen – das Original bleibt im Rezept erhalten (jederzeit zurückwechselbar)
     const info = base.importInfo && (viaBring || bringMode) ? { ...base.importInfo, from: 'bring' as const } : base.importInfo;
-    const r = withSwaps({ ...base, importInfo: info, photoUri: kept, title: title.trim() || base.title }, Object.fromEntries(pickList.map((p) => [p.ingredientId, p.opt.foodId])));
+    const r = withSwaps({ ...base, importInfo: info, photoUri: kept, photoCandidates: swapPhoto(base.photoCandidates, base.photoUri, kept), title: title.trim() || base.title }, Object.fromEntries(pickList.map((p) => [p.ingredientId, p.opt.foodId])));
     if (toFamily && famOk) upsertFam({ ...r, familyId: fam.family?.id });
     else store.upsertRecipe(r);
     const msg = 'Rezept gespeichert';
