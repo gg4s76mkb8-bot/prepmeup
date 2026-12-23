@@ -1,3 +1,4 @@
+import { classifyRecipe, dietOfTag } from './classify';
 import { FOOD_BY_ID, Food, foodKeyOf } from './foods';
 import { Nutr, ZERO, add, recipeNutrition, scale } from './nutrition';
 import { Deviation, deviation, energyEstimate, mealTargets, proteinTarget } from './protein';
@@ -17,7 +18,11 @@ const MEAT_FISH = new Set(['haehnchen', 'pute', 'rind', 'rinderhack', 'lachs', '
 const ANIMAL = new Set([...MEAT_FISH, 'skyr', 'magerquark', 'huettenkaese', 'joghurt', 'milch', 'feta', 'mozzarella', 'parmesan', 'ei']);
 
 export function passesFilters(r: Recipe, filters: string[]): boolean {
-  return filters.every((f) => r.tags.includes(f));
+  // Ernährungskennzeichnungen folgen den Badges (automatisch erkannt oder manuell gekennzeichnet)
+  return filters.every((f) => {
+    const d = dietOfTag(f);
+    return d ? classifyRecipe(r).some((c) => c.id === d && c.state === 'yes') : r.tags.includes(f);
+  });
 }
 
 export function plannable(r: Recipe) {

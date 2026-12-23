@@ -1052,7 +1052,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     // Bearbeiten: kein Bereich „Ernährung & Verträglichkeit“ mehr
     await id('recipe-edit').click();
     await id('editor-sheet').waitFor();
-    check((await id('editor-diet').count()) === 0 && !(await id('editor-sheet').innerText()).includes('Ernährung & Verträglichkeit'), 'Bearbeiten: kein Bereich „Ernährung & Verträglichkeit“');
+    check(!(await id('editor-sheet').innerText()).includes('Ernährung & Verträglichkeit'), 'Bearbeiten: kein Bereich „Ernährung & Verträglichkeit“');
     await shot('14c-brownies-bearbeiten');
     await id('ing-amount-4').fill('80');
     await id('editor-save').click();
@@ -1582,6 +1582,90 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('back').click();
     await id('recipe-search').fill('');
     await id('tab-rezepte').click();
+  }
+
+  // ── Ernährungs-Badges: manuell gewählt = gleiches Badge wie automatisch erkannt ──
+  {
+    await page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem('prepmeup-v1'));
+      const i = (id, name, amount, foodId) => ({ id, name, amount, unit: 'g', foodId });
+      // älteres Rezept: „Glutenfrei“ als freies Merkmal gewählt (Haferflocken ⇒ automatisch nicht eindeutig)
+      raw.state.recipes.r_badge = {
+        id: 'r_badge', title: 'Brokkolisalat Badge', servings: 4, steps: ['Mischen'], category: 'Salat', mealTypes: ['lunch'], kinds: ['lunch'], tags: ['Glutenfrei', 'Vegetarisch'], favorite: false, createdAt: 2, updatedAt: 2,
+        ingredients: [i('b1', 'Brokkoli', 500, 'brokkoli'), i('b2', 'Pinienkerne', 30, 'pinienkerne'), i('b3', 'Haferflocken', 40, 'haferflocken'), i('b4', 'Olivenöl', 25, 'olivenoel')],
+      };
+      localStorage.setItem('prepmeup-v1', JSON.stringify(raw));
+    });
+    await page.reload();
+    await id('tab-rezepte').waitFor();
+    const openR = async () => {
+      await id('tab-rezepte').click();
+      await id('recipe-search').fill('Brokkolisalat Badge');
+      await page.waitForTimeout(300);
+      await id('recipe-r_badge').click();
+      await id('recipe-detail').waitFor();
+      await page.waitForTimeout(300);
+    };
+    const state = () => page.evaluate(() => {
+      const d = document.querySelector('[data-testid="recipe-detail"]');
+      const title = [...d.querySelectorAll('[role="heading"]')][0]?.getBoundingClientRect();
+      const g = d.querySelector('[data-testid="label-glutenFree"]')?.getBoundingClientRect();
+      const kinds = document.querySelector('[data-testid="detail-kinds"]')?.innerText ?? '';
+      return { badge: !!g, below: !!g && !!title && g.top >= title.bottom - 1, tagText: /Glutenfrei/.test(kinds), vegTag: /Vegetarisch/.test(kinds), kinds, vegan: !!d.querySelector('[data-testid="label-vegan"]') };
+    });
+    await openR();
+    let st = await state();
+    check(st.badge && st.below, 'Älteres manuelles „Glutenfrei“: Badge mit Icon unter dem Rezeptnamen');
+    check(!st.tagText && !st.vegTag && /Mittagessen/.test(st.kinds), `Kein doppelter Text-Tag, Mahlzeit separat (${st.kinds.replace(/\n/g, ' · ')})`);
+    await shot('30a-badge-manuell');
+    await id('back').click();
+    await page.waitForTimeout(300);
+    check((await page.locator('[data-testid="card-labels-r_badge"] [data-testid="label-glutenFree"]').count()) === 1, 'Rezeptübersicht: Glutenfrei-Badge auf der Karte');
+    // Bearbeiten: Kennzeichnung entfernen ⇒ bleibt entfernt
+    await page.locator('[data-testid="recipe-r_badge"]').click();
+    await id('recipe-edit').click();
+    await id('editor-diet').waitFor();
+    check((await id('editor-diet-glutenFree').getAttribute('aria-selected')) === 'true' || (await id('editor-diet-glutenFree').getAttribute('aria-checked')) === 'true', 'Bearbeiten: „Glutenfrei“ als gewählt angezeigt');
+    check((await page.locator('[data-testid="editor-tag-Glutenfrei"]').count()) === 0, 'Glutenfrei nicht mehr doppelt als freies Merkmal');
+    await id('editor-diet-glutenFree').click();
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    await page.waitForTimeout(300);
+    check(!(await state()).badge, 'Manuell entfernt: Badge sofort weg');
+    await page.reload();
+    await id('tab-rezepte').waitFor();
+    await openR();
+    check(!(await state()).badge, 'Nach Neustart: entfernte Kennzeichnung erscheint nicht wieder');
+    // wieder kennzeichnen ⇒ sofort sichtbar, nach Neustart erhalten
+    await id('recipe-edit').click();
+    await id('editor-diet-glutenFree').click();
+    await id('editor-diet-lactoseFree').waitFor();
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    await page.waitForTimeout(300);
+    check((await state()).badge, 'Manuell gekennzeichnet: Badge sofort nach dem Speichern');
+    await page.reload();
+    await id('tab-rezepte').waitFor();
+    await openR();
+    st = await state();
+    const gf = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-testid="recipe-detail"] [data-testid^="label-"]')].map((e) => e.getBoundingClientRect()); return b.map((r) => Math.round(r.height)); });
+    check(st.badge && new Set(gf).size === 1, `Nach Neustart erhalten; Badges gleich hoch (${gf.join('/')} px)`);
+    // Widerspruch: Vegan bei Zutat mit Ei ⇒ Hinweis, kein Badge
+    await id('recipe-edit').click();
+    await id('add-ingredient').click();
+    await page.locator('[data-testid^="ing-amount-"]').last().fill('2');
+    await page.locator('[data-testid^="ing-name-"]').last().fill('Eier');
+    await page.waitForTimeout(200);
+    await id('editor-diet-vegan').click();
+    await page.waitForTimeout(200);
+    check((await id('editor-diet-conflict-vegan').count()) === 1, 'Widerspruch (Vegan, aber Eier) wird im Bearbeitungsmodus angezeigt');
+    await shot('30b-badge-konflikt');
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    await page.waitForTimeout(300);
+    check(!(await state()).vegan, 'Bei Widerspruch kein irreführendes Vegan-Badge');
+    await id('back').click();
+    await id('recipe-search').fill('');
   }
 
   // ── iPad: Kartenraster neben der Hauptnavigation, eigene Detailseite ──

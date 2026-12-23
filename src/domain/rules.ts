@@ -199,7 +199,7 @@ export function checkRecipe(recipe: Recipe, rules: DietRules): RecipeCheck {
     if (food && ['haehnchen', 'pute', 'rind', 'rinderhack'].includes(food.id) && rules.histamine !== 'off')
       notes.add('Fleisch frisch kaufen und zügig verarbeiten; Reste schnell kühlen.');
   }
-  if (recipe.tags.includes('Glutenfrei') && recipe.ingredients.some((i) => glutenOf(i) === 'contains'))
+  if ((recipe.tags.includes('Glutenfrei') || recipe.catOverrides?.glutenFree === true) && recipe.ingredients.some((i) => glutenOf(i) === 'contains'))
     issues.push({ level: 'block', rule: 'tag', text: 'Als „Glutenfrei“ markiert, enthält aber glutenhaltige Zutaten' });
   const status: RecipeCheck['status'] = issues.some((i) => i.level === 'block')
     ? 'blocked'

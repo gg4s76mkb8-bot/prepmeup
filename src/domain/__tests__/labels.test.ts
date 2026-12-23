@@ -63,13 +63,14 @@ describe('Rezeptkennzeichnungen', () => {
     expect(cat(brownies({ catOverrides: { vegetarian: false } }), 'vegetarian').state).toBe('no');
   });
 
-  it('nach Zutatenänderung werden Bestätigungen neu geprüft, Ausschlüsse bleiben', () => {
+  it('nach Zutatenänderung bleiben Nutzerangaben erhalten; Widerspruch wird als Konflikt markiert (kein Badge)', () => {
     const before = brownies({ catOverrides: { glutenFree: true, lactoseFree: false } });
     const after = { ...before, ingredients: [...before.ingredients, ing('i7', 'Weizenmehl', 50)] };
     expect(ingredientsKey(before)).not.toBe(ingredientsKey(after));
-    expect(recheckOverrides(before, after)).toEqual({ lactoseFree: false });
-    expect(recheckOverrides(before, { ...before })).toEqual(before.catOverrides);
-    expect(cat({ ...after, catOverrides: recheckOverrides(before, after) }, 'glutenFree').state).toBe('no');
+    expect(recheckOverrides(before, after)).toEqual({ glutenFree: true, lactoseFree: false });
+    const c = cat({ ...after, catOverrides: recheckOverrides(before, after) }, 'glutenFree');
+    expect(c.state).toBe('no');
+    expect(c.conflict).toBe(true);
   });
 
   it('„Passt zu meinem Profil“: offenes Merkmal zählt bei Unverträglichkeit nicht', () => {
@@ -105,5 +106,30 @@ describe('Rezeptkennzeichnungen', () => {
     expect(suggestKinds({ ...pfanne, title: 'Erdbeer-Eis' })).toContain('dessert');
     expect(suggestKinds({ ...pfanne, title: 'Vanilleeis' })).toContain('dessert');
     expect(suggestKinds({ ...pfanne, title: 'Gemüsereis' })).not.toContain('dessert');
+  });
+});
+
+describe('manuelle Ernährungskennzeichnung (gleiches Badge wie automatisch)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { effectiveOverrides, dietConflicts, dietOfTag } = require('../classify');
+  const salat = (over: Partial<Recipe> = {}) =>
+    brownies({ title: 'Brokkolisalat', ingredients: [ing('a', 'Brokkoli', 500), ing('b', 'Pinienkerne', 30), ing('c', 'Haferflocken', 40), ing('d', 'Olivenöl', 25)], ...over });
+  it('älteres Merkmal „Glutenfrei“ wirkt wie eine manuelle Kennzeichnung', () => {
+    expect(dietOfTag(' glutenfrei ')).toBe('glutenFree');
+    expect(dietOfTag('Vegetarisch')).toBeUndefined();
+    expect(effectiveOverrides({ tags: ['Glutenfrei', 'Meal Prep'] })).toEqual({ glutenFree: true });
+    expect(cat(salat(), 'glutenFree').state).toBe('unclear');
+    const c = cat(salat({ tags: ['Glutenfrei'] }), 'glutenFree');
+    expect(c.state).toBe('yes');
+    expect(c.manual).toBe(true);
+    expect(confirmedLabels(classifyRecipe(salat({ tags: ['Glutenfrei'] }))).map((x) => x.id)).toContain('glutenFree');
+  });
+  it('manuell entfernt bleibt entfernt – auch wenn ein altes Merkmal noch existiert', () => {
+    expect(cat(salat({ tags: ['Glutenfrei'], catOverrides: { glutenFree: false } }), 'glutenFree').state).toBe('no');
+  });
+  it('Widerspruch zu den Zutaten: kein Badge, Konflikt sichtbar', () => {
+    const r = brownies({ catOverrides: { vegan: true } });
+    expect(confirmedLabels(classifyRecipe(r)).map((x) => x.id)).not.toContain('vegan');
+    expect(dietConflicts(classifyRecipe(r)).map((x: { id: string }) => x.id)).toEqual(['vegan']);
   });
 });

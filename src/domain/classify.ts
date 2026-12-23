@@ -56,6 +56,32 @@ export interface CatResult {
   why: string;
   /** vom Nutzer korrigiert */
   manual?: boolean;
+  /** manuell gekennzeichnet, aber die Zutaten widersprechen (kein Badge, bis geklärt) */
+  conflict?: boolean;
+}
+
+/**
+ * Ernährungskennzeichnungen mit Badge. Ob automatisch erkannt oder manuell gewählt –
+ * die Darstellung ist dieselbe (Badge-Grafik unter dem Rezeptnamen).
+ */
+export const DIET_CATS = ['glutenFree', 'lactoseFree', 'vegan'] as const;
+export type DietCat = (typeof DIET_CATS)[number];
+const DIET_TAG: Record<DietCat, string> = { glutenFree: 'glutenfrei', lactoseFree: 'laktosefrei', vegan: 'vegan' };
+/** Freies Merkmal, das eine Ernährungskennzeichnung meint („Glutenfrei“, „vegan“ …) */
+export const dietOfTag = (tag: string): DietCat | undefined => DIET_CATS.find((id) => DIET_TAG[id] === tag.trim().toLowerCase());
+
+/**
+ * Wirksame Nutzerangaben: gespeicherte Kennzeichnungen haben Vorrang; ältere Rezepte, bei denen
+ * „Glutenfrei“, „Laktosefrei“ oder „Vegan“ als freies Merkmal gewählt wurde, gelten als manuell gekennzeichnet.
+ */
+export function effectiveOverrides(recipe: Pick<Recipe, 'catOverrides' | 'tags'>): Recipe['catOverrides'] {
+  const fromTags: Partial<Record<CatId, boolean>> = {};
+  for (const t of recipe.tags ?? []) {
+    const d = dietOfTag(t);
+    if (d) fromTags[d] = true;
+  }
+  const all = { ...fromTags, ...(recipe.catOverrides ?? {}) };
+  return Object.keys(all).length ? all : undefined;
 }
 
 const list = (xs: string[]) => [...new Set(xs)].slice(0, 3).join(', ') + (new Set(xs).size > 3 ? ' …' : '');
@@ -162,12 +188,15 @@ export function classifyRecipe(recipe: Recipe): CatResult[] {
 
   // Logik: vegan ⇒ vegetarisch ⇒ fleischlos
   if (res.vegan.state === 'yes' && res.vegetarian.state !== 'yes') res.vegetarian = { state: 'yes', why: 'Rein pflanzlich.' };
+  const overrides = effectiveOverrides(recipe);
   return CAT_IDS.map((id) => {
     // Bestätigen („Ja“) nur bei offenen Merkmalen – eindeutige Einstufungen (z. B. Ei ⇒ nicht vegan) haben Vorrang.
     // Ausschließen („Nein“) ist immer möglich (strenger als automatisch).
-    const o = recipe.catOverrides?.[id];
+    const o = overrides?.[id];
     if (o === false && res[id].state !== 'no') return { id, label: CAT_LABEL[id], state: 'no', why: `Von dir ausgeschlossen. Automatisch: ${res[id].why}`, manual: true };
     if (o === true && res[id].state === 'unclear') return { id, label: CAT_LABEL[id], state: 'yes', why: `Von dir geprüft und bestätigt. Automatisch: ${res[id].why}`, manual: true };
+    // Widerspruch: manuell gekennzeichnet, Zutaten sprechen dagegen ⇒ kein Badge, Hinweis beim Bearbeiten
+    if (o === true && res[id].state === 'no') return { id, label: CAT_LABEL[id], state: 'no', why: res[id].why, manual: true, conflict: true };
     return { id, label: CAT_LABEL[id], ...res[id] };
   });
 }
@@ -186,13 +215,17 @@ export const openCategories = (cats: CatResult[]): CatResult[] => cats.filter((c
 export const ingredientsKey = (r: Pick<Recipe, 'ingredients'>): string =>
   r.ingredients.map((i) => [i.name.trim().toLowerCase(), i.foodId ?? '', i.amount ?? '', i.unit, i.glutenFreeConfirmed ? 1 : 0].join('|')).join(';');
 
-/** Nach Änderungen an den Zutaten: Bestätigungen („Ja“) verwerfen, Ausschlüsse („Nein“) behalten. */
-export function recheckOverrides(prev: Pick<Recipe, 'ingredients'> | undefined, next: Pick<Recipe, 'ingredients' | 'catOverrides'>): Recipe['catOverrides'] {
-  const o = next.catOverrides;
-  if (!o || !prev || ingredientsKey(prev) === ingredientsKey(next)) return o;
-  const kept = Object.fromEntries(Object.entries(o).filter(([, v]) => v === false)) as Recipe['catOverrides'];
-  return kept && Object.keys(kept).length ? kept : undefined;
+/**
+ * Nach Änderungen an den Zutaten: Nutzerangaben bleiben erhalten – nie stillschweigend überschreiben.
+ * Widerspricht eine neue Zutat einer manuellen Kennzeichnung, wird das als Konflikt angezeigt (ohne Badge),
+ * bis die Zutat oder die Kennzeichnung geändert wird.
+ */
+export function recheckOverrides(_prev: Pick<Recipe, 'ingredients'> | undefined, next: Pick<Recipe, 'ingredients' | 'catOverrides'>): Recipe['catOverrides'] {
+  return next.catOverrides;
 }
+
+/** Ernährungskennzeichnungen, deren manuelle Auswahl den Zutaten widerspricht */
+export const dietConflicts = (cats: CatResult[]): CatResult[] => cats.filter((c) => c.conflict && (DIET_CATS as readonly string[]).includes(c.id));
 
 /** Für die Karte: nur zutreffende Kategorien, redundante weglassen (vegan ⇒ vegetarisch ⇒ fleischlos). */
 export function cardCategories(cats: CatResult[]): CatResult[] {

@@ -1,3 +1,5 @@
+import { CAT_LABEL, CatId, DIET_CATS, classifyRecipe, dietConflicts, dietOfTag, effectiveOverrides } from '../../domain/classify';
+import { RecipeBadge } from '../recipeParts';
 import { KINDS, KIND_LABEL, RecipeKind, ingredientsKey, kindsFromSlots, kindsOf, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { SortableList } from '../SortableList';
 import { moveItem } from '../../domain/move';
@@ -60,12 +62,21 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   // Kuchen: fest 1 Kuchen = 12 Stücke – keine Portionsänderung, Zutatenmengen = ganzer Kuchen
   const cake = kinds.includes('cake');
   const category = kinds[0] ? KIND_LABEL[kinds[0]] : (existing?.category ?? 'Sonstiges');
-  const [tags, setTags] = useState<string[]>(existing?.tags ?? draft?.tags ?? []);
+  // „Glutenfrei“, „Laktosefrei“, „Vegan“ sind Ernährungskennzeichnungen (Badge) – keine freien Merkmale
+  const [tags, setTags] = useState<string[]>(() => (existing?.tags ?? draft?.tags ?? []).filter((t) => !dietOfTag(t)));
   const [newTag, setNewTag] = useState('');
   const [sourceUrl, setSourceUrl] = useState(existing?.sourceUrl ?? draft?.sourceUrl ?? '');
   const [manualP, setManualP] = useState(numStr(existing?.manualPerServing?.protein));
-  // Geprüfte Merkmale; ändern sich danach die Zutaten, werden Bestätigungen erneut geprüft
-  const [overrides] = useState<Recipe['catOverrides']>(existing?.catOverrides ?? draft?.catOverrides);
+  // Manuelle Ernährungskennzeichnungen (true = gewählt, false = bewusst entfernt) – bleiben bei Zutatenänderungen erhalten
+  const [overrides, setOverrides] = useState<Recipe['catOverrides']>(() =>
+    effectiveOverrides({ catOverrides: existing?.catOverrides ?? draft?.catOverrides, tags: existing?.tags ?? draft?.tags ?? [] }),
+  );
+  const setOverride = (id: CatId, v: boolean | undefined) => {
+    const next = { ...(overrides ?? {}) };
+    if (v === undefined) delete next[id];
+    else next[id] = v;
+    setOverrides(Object.keys(next).length ? next : undefined);
+  };
   const [manualK, setManualK] = useState(numStr(existing?.manualPerServing?.kcal));
   // Schritte mit stabilen Schlüsseln (für das Verschieben per Ziehgriff)
   const [stepItems, setStepItems] = useState(() => (existing?.steps ?? draft?.steps ?? []).map((text) => ({ id: uid('s'), text })));
@@ -152,16 +163,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       updatedAt: now,
     };
   }, [ings, overrides, manualP, manualK, steps, existing, title, photoUri, otherPhotos, servings, cake, minutes, category, mealTypes, kinds, tags, sourceUrl, draft]);
-  // Zutaten seit dem Öffnen bzw. der letzten Bestätigung geändert → Bestätigungen erneut prüfen (Ausschlüsse bleiben)
-  const initKey = useRef<string>(undefined);
-  if (initKey.current === undefined) initKey.current = ingredientsKey(recipeBase);
-  const key = initKey.current;
-  const recipe = useMemo(() => {
-    const r = recipeBase;
-    if (!r.catOverrides || ingredientsKey(r) === key) return r;
-    const kept = Object.fromEntries(Object.entries(r.catOverrides).filter(([, v]) => v === false)) as Recipe['catOverrides'];
-    return { ...r, catOverrides: kept && Object.keys(kept).length ? kept : undefined };
-  }, [recipeBase, key]);
+  // Manuelle Kennzeichnungen bleiben bei Zutatenänderungen erhalten – Widersprüche zeigt der Bereich „Ernährungskennzeichnung“
+  const recipe = recipeBase;
   const suggested = useMemo(() => (kinds.length ? [] : suggestKinds(recipe)), [kinds.length, recipe]);
   const n = recipeNutrition(recipe);
   const rules = rulesOf(store.profile);
@@ -323,6 +326,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
           </Pressable>
         )}
       </View>
+      <DietSection recipe={recipe} onOverride={setOverride} />
       <View style={{ gap: S.sm }}>
         <Row style={{ justifyContent: 'space-between' }}>
           <Text style={F.h2}>Zutaten</Text>
@@ -496,7 +500,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       <View style={{ gap: 6 }}>
           <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Eigene Merkmale (optional)</Text>
           <Row gap={6}>
-            {[...new Set([...store.tags, ...tags])].map((t) => (
+            {[...new Set([...store.tags, ...tags])].filter((t) => !dietOfTag(t)).map((t) => (
               <Chip key={t} testID={`editor-tag-${t}`} label={t} selected={tags.includes(t)} onPress={() => setTags(toggle(tags, t))} />
             ))}
           </Row>
@@ -585,5 +589,60 @@ function PhotoX({ onPress, label, testID, small }: { onPress: () => void; label:
     >
       <Ionicons name="close" size={small ? 16 : 20} color={C.navy} />
     </Pressable>
+  );
+}
+
+/**
+ * Ernährungskennzeichnungen (Glutenfrei, Laktosefrei, Vegan): automatisch erkannt oder manuell gewählt –
+ * beides erscheint als dasselbe Badge unter dem Rezeptnamen. Widersprüche zu den Zutaten werden hier angezeigt;
+ * solange sie bestehen, erscheint kein Badge.
+ */
+function DietSection({ recipe, onOverride }: { recipe: Recipe; onOverride: (id: CatId, v: boolean | undefined) => void }) {
+  const cats = useMemo(() => classifyRecipe(recipe), [recipe]);
+  const auto = useMemo(() => classifyRecipe({ ...recipe, catOverrides: undefined, tags: [] }), [recipe]);
+  const o = recipe.catOverrides ?? {};
+  const conflicts = dietConflicts(cats);
+  return (
+    <View style={{ gap: 8 }} testID="editor-diet">
+      <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Ernährungskennzeichnung</Text>
+      <Row gap={6}>
+        {DIET_CATS.map((id) => {
+          const c = cats.find((x) => x.id === id)!;
+          const autoYes = auto.find((x) => x.id === id)?.state === 'yes';
+          const on = o[id] === true || (c.state === 'yes' && o[id] !== false);
+          // entfernen = bewusst „nein“ (erscheint nicht unbeabsichtigt wieder); wählen = „ja“ (bzw. automatische Erkennung)
+          const toggle = () => (on ? onOverride(id, false) : onOverride(id, autoYes ? undefined : true));
+          return <Chip key={id} testID={`editor-diet-${id}`} label={CAT_LABEL[id]} icon={c.conflict ? 'alert-circle-outline' : undefined} selected={on} onPress={toggle} />;
+        })}
+      </Row>
+      <View style={{ gap: 2 }}>
+        {DIET_CATS.map((id) => {
+          const c = cats.find((x) => x.id === id)!;
+          const autoYes = auto.find((x) => x.id === id)?.state === 'yes';
+          const text = c.conflict
+            ? null
+            : o[id] === true && c.state === 'yes'
+              ? 'von dir gekennzeichnet'
+              : o[id] === false
+                ? autoYes
+                  ? 'von dir entfernt (automatisch erkannt)'
+                  : 'von dir entfernt'
+                : autoYes
+                  ? 'automatisch anhand der Zutaten erkannt'
+                  : null;
+          return text ? (
+            <Row key={id} gap={6} style={{ flexWrap: 'nowrap' }} testID={`editor-diet-${id}-info`}>
+              {c.state === 'yes' ? <RecipeBadge id={id} height={20} /> : <Text style={[F.tiny, { fontFamily: FONT[700] }]}>{CAT_LABEL[id]}</Text>}
+              <Text style={[F.tiny, { color: C.muted, flexShrink: 1 }]}>{text}</Text>
+            </Row>
+          ) : null;
+        })}
+      </View>
+      {conflicts.map((c) => (
+        <Notice key={c.id} tone="pink" icon="alert-circle-outline" testID={`editor-diet-conflict-${c.id}`} text={`„${c.label}“ passt nicht zu den Zutaten – ${c.why}. Das Badge erscheint erst, wenn die Zutat geändert oder die Kennzeichnung entfernt wird.`}>
+          <Button testID={`editor-diet-conflict-${c.id}-remove`} label="Kennzeichnung entfernen" kind="ghost" small onPress={() => onOverride(c.id, undefined)} />
+        </Notice>
+      ))}
+    </View>
   );
 }

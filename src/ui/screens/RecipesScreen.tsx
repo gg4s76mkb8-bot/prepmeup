@@ -3,7 +3,7 @@ import { useRules } from '../people';
 import { CAKE_LABEL, CAKE_PIECES, isCake,} from '../../domain/cake';
 import { AltOption, applyAlternatives, profileVerdict } from '../../domain/alternatives';
 import { swapSuggestions, withSwap, withSwaps } from '../../domain/swaps';
-import { KINDS, KIND_LABEL, classifyRecipe, confirmedCategories, confirmedLabels, kindsOf } from '../../domain/classify';
+import { KINDS, KIND_LABEL, classifyRecipe, confirmedCategories, confirmedLabels, dietOfTag, kindsOf } from '../../domain/classify';
 import { profileFit } from '../../domain/fit';
 import { uid, weekStartOf } from '../../domain/dates';
 import { computeNeeds } from '../../domain/needs';
@@ -122,7 +122,8 @@ export function RecipeList() {
     const ql = q.trim().toLowerCase();
     return Object.values(recipes)
       .filter((r) => !ql || r.title.toLowerCase().includes(ql) || r.ingredients.some((i) => i.name.toLowerCase().includes(ql)))
-      .filter((r) => filters.every((f) => r.tags.includes(f)))
+      // Filter „Glutenfrei“, „Laktosefrei“, „Vegan“ folgen den Badges (automatisch oder manuell gekennzeichnet)
+      .filter((r) => filters.every((f) => (dietOfTag(f) ? classifyRecipe(r).some((c) => c.id === dietOfTag(f) && c.state === 'yes') : r.tags.includes(f))))
       .filter((r) => !fav || r.favorite)
       .filter((r) => !fit || profileFit(r, rules).fit)
       .filter((r) => !kind || kindsOf(r).includes(kind))
@@ -335,9 +336,12 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
           {kindsOf(r).map((k) => (
             <Tag key={k} label={KIND_LABEL[k]} tone="sand" />
           ))}
-          {r.tags.map((t) => (
-            <Tag key={t} label={t} />
-          ))}
+          {/* keine doppelten Kennzeichnungen: Ernährungs-Badges und bestätigte Merkmale stehen bereits unter dem Namen */}
+          {r.tags
+            .filter((t) => !dietOfTag(t) && !cats.some((c) => c.state === 'yes' && c.label.replace('*', '').toLowerCase() === t.trim().toLowerCase()))
+            .map((t) => (
+              <Tag key={t} label={t} />
+            ))}
         </Row>
       </View>
 

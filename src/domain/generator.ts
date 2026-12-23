@@ -5,6 +5,7 @@
  * Würze) für Mahlzeiten und Anlässe. Jede Zutat wird gegen die übergebenen Regeln geprüft – es entstehen
  * nur Vorschläge ohne Ausschlussgründe. Vorschläge werden erst nach Bestätigung gespeichert.
  */
+import { dietOfTag } from './classify';
 import { rng, uid } from './dates';
 import { FOOD_BY_ID, Food } from './foods';
 import { checkIngredient } from './rules';
@@ -243,7 +244,8 @@ export function generateRecipe(input: GenerateRecipeInput): Recipe | undefined {
     category: t.category,
     mealTypes: t.slots,
     ...(input.template === 'cake' ? { kinds: ['cake' as const] } : {}),
-    tags: [...t.tags, ...(input.rules.strictGluten ? ['Glutenfrei'] : []), ...(input.rules.diet === 'vegan' ? ['Vegan'] : input.rules.diet === 'vegetarian' ? ['Vegetarisch'] : [])],
+    // Glutenfrei/Vegan/Laktosefrei nicht als Merkmal setzen: diese Badges kommen aus der Zutatenprüfung (keine Scheinkennzeichnung)
+    tags: [...t.tags.filter((x) => !dietOfTag(x)), ...(input.rules.diet === 'vegetarian' ? ['Vegetarisch'] : [])],
     favorite: false,
     storage: input.rules.histamine !== 'off' ? 'Frisch zubereiten; Reste sofort kühlen und am nächsten Tag verbrauchen oder einfrieren.' : 'Im Kühlschrank 1–2 Tage; zum Mitnehmen gut gekühlt transportieren.',
     importInfo: { from: 'generator', taken: ['automatisch erzeugt'], missing: [] },
