@@ -156,13 +156,13 @@ export function EntrySheet({ s }: { s: Extract<SheetState, { type: 'entry' }> })
       </Text>
       <Row style={{ justifyContent: 'space-between' }}>
         <Text style={F.h3}>Portionen</Text>
-        <Stepper label="Portionen" value={e.servings} onChange={(v) => store.setServings(week, kind, e.id, v)} />
+        <Stepper testID="entry-servings" label="Portionen" value={e.servings} onChange={(v) => store.setServings(week, kind, e.id, v)} />
       </Row>
       <Text style={[F.small, F.num]}>Beitrag: {fmtNum((n?.perServing.protein ?? 0) * e.servings)} g Protein</Text>
       {batch && <Notice icon="flame-outline" text={`Teil einer Meal-Prep-Charge (${cookDayLabel(batch.cookDay)} gekocht). Beim Verschieben bleibt die Zuordnung erhalten.`} />}
       <Row>
         <Button icon="swap-horizontal" label="Austauschen" kind="soft" onPress={() => ui.open({ type: 'picker', day: e.day, slot: e.slot, mode: 'swap', entryId: e.id })} testID="entry-swap" />
-        <Button icon={e.pinned ? 'lock-closed' : 'lock-open-outline'} label={e.pinned ? 'Fixierung lösen' : 'Fixieren'} kind="soft" onPress={() => store.togglePin(week, kind, e.id)} />
+        <Button testID="entry-pin" icon={e.pinned ? 'lock-closed' : 'lock-open-outline'} label={e.pinned ? 'Fixierung lösen' : 'Fixieren'} kind="soft" onPress={() => store.togglePin(week, kind, e.id)} />
         <Button icon="book-outline" label="Rezept ansehen" kind="ghost" onPress={() => { ui.close(); ui.push({ name: 'recipe', id: e.recipeId, servings: e.servings }); }} />
       </Row>
       <View style={{ gap: S.sm, backgroundColor: C.card, padding: S.md, borderRadius: R.md }}>

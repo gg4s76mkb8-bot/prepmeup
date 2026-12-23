@@ -32,7 +32,7 @@ export const T: { background: string; primary: string; accent: string; onPrimary
 
 export const C: Record<
   | 'sand' | 'sandDeep' | 'card' | 'line' | 'sea' | 'navy' | 'navySoft' | 'coast' | 'coastStrong' | 'muted' | 'ink'
-  | 'pink' | 'pinkSoft' | 'pinkDeep' | 'mark' | 'white' | 'warnBg' | 'warnInk' | 'placeholder',
+  | 'pink' | 'pinkSoft' | 'pinkDeep' | 'mark' | 'white' | 'warnBg' | 'warnInk' | 'placeholder' | 'sage',
   string
 > = {
   // Flächen (Soft Linen)
@@ -59,6 +59,8 @@ export const C: Record<
   warnBg: '#FCE3ED',
   warnInk: T.ink,
   placeholder: '#6B7C8D',
+  // ruhiges Salbeigrün: nur für Fortschritt/Status (Gemüse, Tag geplant) – nie als Textfarbe
+  sage: '#8DA47E',
 };
 
 /**

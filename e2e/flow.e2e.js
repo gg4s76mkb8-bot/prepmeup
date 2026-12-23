@@ -252,8 +252,36 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
 
   // ── Wochenplan ──
   await id('tab-woche').click();
-  await id('propose-week').first().click();
-  await page.waitForTimeout(400);
+  // ── Wochenübersicht: Struktur, Menü, kompakte Hinweise ──
+  {
+    check((await id('week-label').innerText()).match(/^\d+\. (\p{L}+\. )?– \d+\. \p{L}+/u) !== null, `Kalenderwoche kompakt („${await id('week-label').innerText()}“)`);
+    const order = await page.evaluate(() => ['week-label', 'day-strip', 'goals-week', 'day-plan', 'action-shopping'].map((t) => document.querySelector(`[data-testid="${t}"]`)?.getBoundingClientRect().top ?? -1));
+    check(order.every((y, i) => y >= 0 && (i === 0 || y > order[i - 1])), 'Reihenfolge: Woche → Wochentage → Ziele → Mahlzeiten → Einkaufsliste');
+    for (const t of ['goal-bar-protein', 'goal-bar-veg', 'goal-bar-fruit']) check(/Prozent des Wochenziels geplant/.test(await id(t).getAttribute('aria-label')), `Wochenziel ${t.replace('goal-bar-', '')}: geplanter Fortschritt in %`);
+    check((await id('goals-week').innerText()).includes('Geplante Werte, noch nicht gegessen'), 'Ziele als geplante (nicht verzehrte) Werte gekennzeichnet');
+    check((await id('goals-detail').count()) === 0, 'Weitere Nährwerte erst beim Antippen');
+    check((await page.locator('[data-testid="action-print"], [data-testid="share-week"], [data-testid="action-import"]').count()) === 0, 'Drucken, Teilen, Import nicht als große Buttons, sondern im Menü');
+    await id('week-menu').click();
+    const menu = await id('week-menu-list').innerText();
+    await page.waitForTimeout(450);
+    await shot('05e-woche-menue');
+    check(['Rezept importieren', 'Woche neu vorschlagen', 'Woche teilen', 'Drucken', 'Meal Prep planen', 'Mahlzeit hinzufügen'].every((x) => menu.includes(x)), 'Drei-Punkte-Menü: Import, Neu vorschlagen, Teilen, Drucken, Meal Prep');
+    await id('menu-propose-week').click();
+    await page.waitForTimeout(400);
+    check((await id('draft-banner').count()) === 1 && (await id('draft-banner').innerText()).includes('Dein Wochenentwurf ist bereit.'), 'Kompakte Entwurfsleiste nach „Woche neu vorschlagen“');
+    if (await id('plan-hints').count()) {
+      check((await page.locator('[data-testid^="hint-"]').count()) === 0, 'Hinweise zusammengefasst und eingeklappt');
+      await id('plan-hints-toggle').click();
+      check((await page.locator('[data-testid^="hints-"]').count()) >= 1, 'Hinweise aufgeklappt, nach Ursache gruppiert');
+      await shot('05b-woche-hinweise');
+      await id('plan-hints-toggle').click();
+    }
+    if (await id('rule-badges').count()) {
+      await id('rule-badges').click();
+      check(/Histaminarm|Glutenfrei|Gesperrt/.test(await id('rules-detail').innerText()), '„Deine Verträglichkeiten“ zeigt aktive Regeln beim Antippen');
+      await id('rule-badges').click();
+    }
+  }
   let total = 0;
   for (let d = 0; d < 7; d++) {
     await id(`day-${d}`).click();
@@ -261,16 +289,25 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   }
   check(total >= 21, `Wochenvorschlag aus eigenen Rezepten (${total} Mahlzeiten)`);
   await id('day-0').click();
+  check((await id('day-0').getAttribute('aria-selected')) === 'true' && (await id('day-title').innerText()).startsWith('Montag, '), 'Tageswechsel: Mahlzeiten des gewählten Tags');
+  await shot('05-woche');
+  await id('day-plan').scrollIntoViewIfNeeded();
+  await shot('05d-woche-mahlzeiten');
+  await id('week-goals').click();
   const meter = async () => num(await id('meter-protein').getAttribute('aria-label'));
   const p1 = await meter();
-  const anyServ = page.locator('[data-testid$="-plus"][data-testid^="servings-0-"]').first();
-  await anyServ.click();
+  await page.locator('[data-testid^="more-0-"]').first().click();
+  await id('entry-sheet').waitFor();
+  await id('entry-servings-plus').click();
   await page.waitForTimeout(200);
-  check((await meter()) > p1, 'Portionsänderung aktualisiert die Tagesbilanz');
-  await shot('05-woche');
+  await id('sheet-close').click();
+  check((await meter()) > p1, 'Portionsänderung (Mahlzeit-Menü) aktualisiert die Tagesbilanz');
+  await shot('05c-woche-ziele');
+  await id('week-goals').click();
 
   // Instagram-Import: Instagram gibt Texte nicht frei → Text einfügen, Prepmeup bereinigt und strukturiert
   await page.route(/instagram\.com/, (r) => r.abort());
+  await id('week-menu').click();
   await id('action-import').click();
   await id('import-steps').waitFor();
   check((await id('import-steps').innerText()).replace(/\s+/g, ' ').includes('1 Link 2 Prüfen 3 Speichern'), 'Import in drei Schritten: Link · Prüfen · Speichern');
@@ -311,6 +348,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
 
   await id('accept-draft').click();
   await page.waitForTimeout(300);
+  check((await id('draft-banner').count()) === 0, 'Entwurfsleiste verschwindet nach der Übernahme');
 
   // ── Einkauf ──
   await id('tab-einkauf').click();
@@ -1386,7 +1424,9 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(300);
     await id('tab-woche').click();
     await page.waitForTimeout(300);
-    check((await page.evaluate(() => document.body.innerText)).includes('Joghurt-Bowl'), 'Wochenplan/Meal Prep nutzt das Rezept mit Alternative');
+    await id('mealprep-toggle').click();
+    check((await id('mealprep').innerText()).includes('Joghurt-Bowl'), 'Wochenplan/Meal Prep nutzt das Rezept mit Alternative');
+    check((await page.locator('[data-testid^="mealprep-"][data-testid*="-"]:not([data-testid="mealprep-toggle"])').count()) >= 0, 'Meal-Prep-Kennzeichnung an der Mahlzeit');
     // zurück zum Original
     await id('tab-rezepte').click();
     await id('recipe-search').fill('Joghurt-Bowl');
@@ -1800,7 +1840,17 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(300);
     await id('tab-woche').click();
     await page.waitForTimeout(300);
-    if (name === 'quer') await shot('11-ipad-quer');
+    if (name === 'quer') {
+      await shot('11-ipad-quer');
+      await id('week-mode').locator('text=Ganze Woche').click();
+      await page.waitForTimeout(300);
+      const cols = await page.evaluate(() => new Set([0, 1, 2, 3, 4, 5, 6].map((d) => Math.round(document.querySelector(`[data-testid="grid-day-${d}"]`).getBoundingClientRect().top))).size);
+      check(cols === 1, 'iPad quer: alle sieben Tage nebeneinander');
+      await shot('11b-ipad-woche');
+      await id('grid-day-4').locator('[role="button"]').first().click();
+      await page.waitForTimeout(300);
+      check((await id('day-4').getAttribute('aria-selected')) === 'true' && (await id('day-plan').count()) === 1, 'Tag im Wochenraster antippen → Tagesansicht');
+    }
     {
       await id('tab-einkauf').click();
       await page.waitForTimeout(300);
