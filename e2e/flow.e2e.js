@@ -340,7 +340,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     if (await id(`details-${k}`).count()) await id(`open-${k}`).click({ position: { x: 8, y: 8 } });
     check((await id(`details-${k}`).count()) === 0 && !/Bedarf exakt/.test(await row.innerText()), 'Zugeklappt: keine Details (Bedarf/Vorrat/gerundet)');
     const h = (await row.boundingBox()).height;
-    check(h < 110, `Kachel kompakt (${Math.round(h)} px hoch)`);
+    check(h < 190, `Kachel kompakt (${Math.round(h)} px hoch)`);
     await id(`open-${k}`).click({ position: { x: 8, y: 8 } });
     check(/Bedarf exakt/.test(await id(`details-${k}`).innerText()), 'Aufgeklappt: Bedarf exakt, Vorrat, Kaufen');
     await id(`open-${k}`).click({ position: { x: 8, y: 8 } });
@@ -1315,7 +1315,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       await page.waitForTimeout(200);
       const r = page.locator('[data-testid^="shop-"]', { has: page.locator('[data-testid^="uses-"]') }).first();
       const bb = await r.boundingBox();
-      check(bb && bb.height < 100 && (await page.locator('[data-testid^="details-"]').count()) === 0, `iPad ${name}: Einkaufskacheln kompakt (${bb && Math.round(bb.height)} px)`);
+      check(bb && bb.height < 190 && (await page.locator('[data-testid^="details-"]').count()) === 0, `iPad ${name}: Einkaufskacheln kompakt (${bb && Math.round(bb.height)} px)`);
       await shot(`20e-einkauf-ipad-${name}`);
     }
     await id('tab-rezepte').click();

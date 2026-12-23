@@ -14,7 +14,6 @@ import { PantryItem, ShopItem, Unit } from '../domain/types';
 import { fmtNum, fmtQty } from '../domain/units';
 import { useStore } from '../store/store';
 import { Button, Chip, Field, IconButton, Row, Sheet, Tag } from './components';
-import { FoodDot } from './FoodDot';
 import { C, F, FONT, R, S } from './theme';
 
 /** warmer Ton für Kaufempfehlungen (Kontrast auf Karten ≥ 4,5 : 1) */
@@ -48,58 +47,65 @@ const AISLE_ICON: Record<string, React.ComponentProps<typeof Ionicons>['name']> 
   Vorratsprodukte: 'file-tray-stacked-outline',
 };
 
+/** weicher Farbpunkt: Farbe des Lebensmittels, aufgehellt; eigene Artikel in zartem Blau */
+const soften = (hex: string) => {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const mix = (c: number) => Math.round(c + (255 - c) * 0.35);
+  return `rgb(${mix(n >> 16)}, ${mix((n >> 8) & 255)}, ${mix(n & 255)})`;
+};
+
 export function ItemIcon({ it }: { it: ShoppingItem }) {
   const food = FOOD_BY_ID[it.key];
-  if (food) return <FoodDot foodId={food.id} name={it.name} size={22} />;
+  const color = food?.color ? soften(food.color) : '#B8CBE0';
   return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: C.coast, alignItems: 'center', justifyContent: 'center' }}>
-      <Ionicons name={AISLE_ICON[it.aisle] ?? 'pricetag-outline'} size={13} color={C.navy} />
-    </View>
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      testID={food ? undefined : `aisle-icon-${AISLE_ICON[it.aisle] ?? 'pricetag-outline'}`}
+      style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: color }}
+    />
   );
 }
 
-/** „Für Mo. · Nudelsalat (3), Mi. · Bowl (2)“ – Rezeptnamen öffnen das Rezept */
+/** Je Verwendung eine Zeile: „Für Mo. · Nudelsalat (3)“ – der Rezeptname öffnet das Rezept */
 export function UsesLine({ it, uses, openRecipe, full }: { it: ShoppingItem; uses: ItemUse[]; openRecipe: (id: string) => void; full?: boolean }) {
   if (!uses.length) return null;
+  const MAX = 3;
+  const shown = full ? uses : uses.slice(0, MAX);
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 4 }} testID={`uses-${it.key}`}>
-      <Ionicons name="calendar-outline" size={12} color={C.navySoft} style={{ marginTop: 2 }} accessibilityElementsHidden />
-      <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 17, fontFamily: FONT[500], color: C.navySoft }} numberOfLines={full ? undefined : 2}>
-        Für{' '}
-        {uses.map((u, i) => (
-          <Text key={`${u.day}-${u.title}-${i}`}>
-            {i > 0 ? ', ' : ''}
-            {u.day !== undefined ? `${dayLabel(u.day)} · ` : ''}
+    <View style={{ gap: 3 }} testID={`uses-${it.key}`}>
+      {shown.map((u, i) => (
+        <View key={`${u.day}-${u.title}-${i}`} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
+          <Ionicons name="calendar-outline" size={14} color={C.navy} style={{ marginTop: 2 }} accessibilityElementsHidden />
+          <Text style={USE_TEXT} numberOfLines={full ? undefined : 1}>
+            Für {u.day !== undefined ? `${dayLabel(u.day)} · ` : ''}
             {u.kind === 'batch' ? 'Meal Prep ' : ''}
             {u.recipeId ? (
-              <Text
-                testID={`use-${it.key}-${i}`}
-                accessibilityRole="link"
-                accessibilityLabel={`Rezept ${u.title} öffnen`}
-                onPress={() => openRecipe(u.recipeId!)}
-                style={{ textDecorationLine: 'underline', textDecorationColor: C.coastStrong }}
-              >
+              <Text testID={`use-${it.key}-${i}`} accessibilityRole="link" accessibilityLabel={`Rezept ${u.title} öffnen`} onPress={() => openRecipe(u.recipeId!)}>
                 {u.title}
               </Text>
             ) : (
               u.title
             )}
-            {u.text ? (
-              <Text style={{ fontFamily: FONT[700], color: C.navy, backgroundColor: C.coast }}>{` (${u.text})`}</Text>
-            ) : null}
+            {u.text ? ` (${u.text})` : ''}
           </Text>
-        ))}
-      </Text>
+        </View>
+      ))}
+      {!full && uses.length > MAX && <Text style={[USE_TEXT, { marginLeft: 20, color: C.muted }]}>+ {uses.length - MAX} weitere</Text>}
     </View>
   );
 }
 
+const USE_TEXT = { flex: 1, fontSize: 14, lineHeight: 19, fontFamily: FONT[500], color: C.navy } as const;
+
 export function HintLine({ text, testID }: { text?: string; testID?: string }) {
   if (!text) return null;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }} testID={testID}>
-      <Ionicons name="time-outline" size={12} color={WARM} accessibilityElementsHidden />
-      <Text style={{ fontSize: 12.5, fontFamily: FONT[600], color: WARM }}>{text}</Text>
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }} testID={testID}>
+      <Ionicons name="time-outline" size={14} color={WARM} style={{ marginTop: 2 }} accessibilityElementsHidden />
+      <Text style={{ flex: 1, fontSize: 14, lineHeight: 19, fontFamily: FONT[500], color: WARM }}>{text}</Text>
     </View>
   );
 }
@@ -114,7 +120,9 @@ function Check({ testID, done, label, onPress, size = 26 }: { testID: string; do
       onPress={onPress}
       style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}
     >
-      <Ionicons name={done ? 'checkbox' : 'square-outline'} size={size} color={done ? C.navy : C.muted} />
+      <View style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 1.5, borderColor: done ? C.navy : C.line, backgroundColor: done ? C.navy : C.white, alignItems: 'center', justifyContent: 'center' }}>
+        {done && <Ionicons name="checkmark" size={size * 0.62} color={C.white} />}
+      </View>
     </Pressable>
   );
 }
@@ -195,8 +203,8 @@ export function ItemRow({
   const rounded = covered || (part && split) ? '' : roundedText(it);
   const tid = part && split ? part.key : it.key;
   return (
-    <View testID={`shop-${tid}`} style={{ backgroundColor: C.card, borderRadius: R.md, borderWidth: 1, borderColor: C.line, overflow: 'hidden' }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4, paddingRight: S.sm, paddingLeft: 2 }}>
+    <View testID={`shop-${tid}`} style={{ backgroundColor: C.card, borderRadius: 18, borderWidth: 1, borderColor: C.line, overflow: 'hidden' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, paddingRight: S.md, paddingLeft: 6 }}>
         {onToggle ? (
           <Check testID={`check-${tid}`} done={done} label={it.name} onPress={() => onToggle(parts)} />
         ) : (
@@ -211,22 +219,22 @@ export function ItemRow({
           accessibilityRole="button"
           aria-expanded={open}
           accessibilityLabel={`${it.name}: Details ${open ? 'zuklappen' : 'aufklappen'}`}
-          style={{ flex: 1, gap: 2, minHeight: 40, justifyContent: 'center', paddingVertical: 4 }}
+          style={{ flex: 1, gap: 6, minHeight: 40, justifyContent: 'center', paddingLeft: 4 }}
         >
-          <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }} gap={8}>
-            <Text style={[{ flex: 1, fontSize: 16, lineHeight: 21, fontFamily: FONT[700], color: C.navy }, done && !covered && { textDecorationLine: 'line-through', color: C.muted }]} numberOfLines={2}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+            <Text style={[{ flex: 1, fontSize: 18, lineHeight: 23, fontFamily: FONT[600], color: C.navy }, done && !covered && { textDecorationLine: 'line-through', color: C.muted }]} numberOfLines={2}>
               {it.name}
             </Text>
             {total ? (
-              <Text style={[F.num, { fontSize: 16, lineHeight: 21, fontFamily: FONT[800], color: C.navy }]} testID={`buy-${tid}`}>
+              <Text style={[F.num, { fontSize: 17, lineHeight: 23, fontFamily: FONT[600], color: C.navy, flexShrink: 0, textAlign: 'right' }]} numberOfLines={1} testID={`buy-${tid}`}>
                 {total}
               </Text>
             ) : null}
-          </Row>
+          </View>
           <UsesLine it={it} uses={uses} openRecipe={openRecipe} full={open} />
           <HintLine text={covered ? undefined : hint} testID={`hint-${tid}`} />
         </Pressable>
-        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={C.muted} />
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={20} color={C.navy} />
       </View>
       {open && (
         <View style={{ paddingHorizontal: S.md, paddingVertical: S.sm, gap: S.sm, backgroundColor: C.sand }} testID={`details-${tid}`}>

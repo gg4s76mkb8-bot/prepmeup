@@ -2,7 +2,7 @@ import { rulesOf } from '../../domain/rules';
 import { ITEMS_DOC, decodeItems, visibleIn } from '../../domain/shopItems';
 import { AddItemSheet, ItemRow, PantryApi, toNum, totalText } from '../ShopParts';
 import React, { useMemo, useState } from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { DAY_SHORT, weekLabel } from '../../domain/dates';
 import { eventSources, occurrencesInWeek } from '../../domain/events';
 import { familyMealSources } from '../../domain/familyPlan';
@@ -17,7 +17,7 @@ import { fmtNum } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { Button, Card, Chip, Empty, Field, IconButton, Notice, Row, SectionTitle, Segmented } from '../components';
 import { useLayout, useShoppingPlan } from '../hooks';
-import { C, F, R, S } from '../theme';
+import { C, F, FONT, R, S } from '../theme';
 import { shareText, useUi } from '../uiStore';
 
 const PANTRY_UNITS: Unit[] = ['g', 'kg', 'ml', 'l', 'Stück', 'Päckchen', 'Packung', 'Dose', 'Glas', 'Becher'];
@@ -190,13 +190,16 @@ export function ShoppingScreen() {
 
   return (
     <ScrollView contentContainerStyle={{ padding: tablet ? S.xl : S.lg, gap: S.lg, paddingBottom: 48, maxWidth: 980, width: '100%', alignSelf: 'center' }} keyboardShouldPersistTaps="handled">
-      <Row style={{ justifyContent: 'space-between' }}>
-        <View style={{ flexShrink: 1 }}>
-          <Text style={F.title} accessibilityRole="header">
-            Einkauf
-          </Text>
-          <Text style={F.small}>Woche {weekLabel(week)}</Text>
-        </View>
+      <View style={{ gap: S.sm }}>
+        <Row style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'nowrap' }}>
+          <View style={{ flexShrink: 1 }}>
+            <Text style={F.title} accessibilityRole="header">
+              Einkaufsliste
+            </Text>
+            <Text style={F.small}>Woche {weekLabel(week)}</Text>
+          </View>
+          {tab === 'list' && <Button testID="add-item" icon="add" label="Artikel" kind="primary" a11y="Eigenen Artikel zur Einkaufsliste hinzufügen" onPress={() => setEditing('new')} />}
+        </Row>
         {items.length > 0 && (
           <Row gap={6}>
             <Button testID="share-list" icon="share-outline" label="Liste teilen" kind="soft" small onPress={() => shareText('Einkaufsliste', listText())} />
@@ -219,7 +222,7 @@ export function ShoppingScreen() {
             <Button testID="print-open" icon="print-outline" label="Drucken" kind="soft" small a11y="Druckansicht DIN A4 öffnen" onPress={() => ui.open({ type: 'print' })} />
           </Row>
         )}
-      </Row>
+      </View>
       {fam.active && (
         <Segmented
           label="Liste"
@@ -261,18 +264,17 @@ export function ShoppingScreen() {
         <PantryEditor api={pantryApi} />
       ) : (
         <>
-          <Button testID="add-item" icon="add" label="Artikel hinzufügen" kind="soft" a11y="Eigenen Artikel zur Einkaufsliste hinzufügen" onPress={() => setEditing('new')} />
           {items.length === 0 ? (
             <Empty icon="cart-outline" title="Noch nichts zu kaufen" text="Plane Mahlzeiten in der Woche – die Einkaufsliste entsteht automatisch." action={<Button label="Zur Woche" onPress={() => ui.setTab('woche')} />} />
           ) : (
             <>
           <Row gap={S.lg} style={{ alignItems: 'flex-start' }}>
-            <Big n={toBuy.length - doneCount} label="noch zu kaufen" accent />
-            <Big n={doneCount} label="abgehakt" />
-            <Big n={covered.length} label="aus Vorrat gedeckt" />
+            <Big n={toBuy.length - doneCount} label="Noch zu kaufen" />
+            <Big n={doneCount} label="Abgehakt" />
+            <Big n={covered.length} label="Aus Vorrat" />
           </Row>
           <View testID="view-toggle">
-            <Segmented
+            <PillToggle
               label="Ansicht"
               value={view}
               onChange={(v) => { setView(v); setOpenKey(null); }}
@@ -348,11 +350,33 @@ export function ShoppingScreen() {
   );
 }
 
-function Big({ n, label, accent }: { n: number; label: string; accent?: boolean }) {
+function Big({ n, label }: { n: number; label: string }) {
   return (
-    <View style={{ flex: 1, minWidth: 90 }}>
-      <Text style={[F.title, F.num, accent && { color: C.navy, textDecorationLine: 'underline', textDecorationColor: C.pink }]}>{n}</Text>
-      <Text style={F.small}>{label}</Text>
+    <View style={{ flex: 1, minWidth: 90, gap: 2 }}>
+      <Text style={[F.title, F.num, { color: C.navy }]}>{n}</Text>
+      <Text style={[F.small, { color: C.navy }]}>{label}</Text>
+    </View>
+  );
+}
+
+/** Dezenter Umschalter: gewählt als helle Pille, sonst nur Text */
+function PillToggle<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void; label: string }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }} accessibilityRole="tablist" accessibilityLabel={label}>
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="tab"
+            aria-selected={on}
+            onPress={() => onChange(o.value)}
+            style={{ minHeight: 40, paddingHorizontal: 18, justifyContent: 'center', borderRadius: R.pill, backgroundColor: on ? C.card : 'transparent', borderWidth: on ? 1 : 0, borderColor: C.line }}
+          >
+            <Text style={{ fontFamily: on ? FONT[600] : FONT[500], fontSize: 15, color: on ? C.ink : C.muted }}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
