@@ -277,6 +277,14 @@ describe('Teilen', () => {
     expect(t).toContain('• 240 g Buchweizenmehl');
     expect(t).toContain('Quelle: https://www.instagram.com/p/ABC/');
   });
+  it('Rezepttext nur mit Titel, Zutaten, Zubereitung und Quelle', () => {
+    const t = recipeShareText({ ...byId.seed_crepes, sourceUrl: 'https://example.com/r' }, 4);
+    expect(t.split('\n')[0]).toBe('Glutenfreie vegane Crêpes');
+    expect(t).toContain('ZUTATEN (für 4 Portionen)');
+    expect(t).toContain('ZUBEREITUNG');
+    for (const no of ['kcal', 'Protein', 'Lagerung', 'Allergene', 'Histamin', 'Vegan, ', 'Geteilt mit', '🍽']) expect(t).not.toContain(no);
+    expect(t.trim().split('\n').pop()).toBe('Quelle: https://example.com/r');
+  });
   it('Wochenplan-Text listet jeden Tag mit Bilanz', () => {
     const plan = generateWeek({ recipes: SEED_RECIPES, profile, pantry: [], packs: {}, weekStart: '2026-12-14' });
     const t = weekShareText(plan, byId, profile);

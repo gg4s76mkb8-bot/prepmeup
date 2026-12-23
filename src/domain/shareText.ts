@@ -1,46 +1,36 @@
 import { DAY_LONG, addDays, cookDayLabel, fmtDate, weekLabel } from './dates';
 import { CAKE_LABEL, CAKE_PIECES, isCake, normalizeCake } from './cake';
-import { recipeNutrition, scaleIngredients } from './nutrition';
+import { scaleIngredients } from './nutrition';
 import { weekSummary } from './planner';
 import { storageText } from './mealprep';
-import { allergenText, checkRecipe, defaultRules, rulesOf } from './rules';
 import { Profile, Recipe, SLOTS, SLOT_LABEL, WeekPlan } from './types';
 import { fmtAmount, fmtNum } from './units';
 
-export function recipeShareText(r: Recipe, servings = r.servings, profile?: Profile): string {
+/**
+ * Rezept teilen: nur Titel, Zutaten, Zubereitung und Quelle – keine Nährwerte, Merkmale,
+ * Lagerungs-, Allergen- oder Histaminhinweise. Die Portionszahl steht bei den Zutaten,
+ * damit die Mengen verständlich bleiben.
+ */
+export function recipeShareText(r: Recipe, servings = r.servings, _profile?: Profile): string {
   const out: string[] = [];
-  out.push(`🍽 ${r.title}`);
+  out.push(r.title);
   const cake = isCake(r);
   if (cake) {
     r = normalizeCake(r);
     servings = CAKE_PIECES;
   }
-  const meta = [cake ? CAKE_LABEL : `${fmtNum(servings, 1)} Portion${servings === 1 ? '' : 'en'}`];
-  if (r.minutes) meta.push(`${r.minutes} Min.`);
-  if (r.tags.length) meta.push(r.tags.join(', '));
-  out.push(meta.join(' · '));
-  const n = recipeNutrition(r);
-  out.push(
-    `${cake ? 'Pro Stück' : 'Pro Portion'} (geschätzt): ${n.provisional ? 'ca. ' : ''}${fmtNum(n.perServing.protein)} g Protein · ${fmtNum(n.perServing.kcal)} kcal · ${fmtNum(n.perServing.fat)} g Fett · ${fmtNum(n.perServing.carbs)} g KH · ${fmtNum(n.perServing.fiber)} g Ballaststoffe${n.provisional ? ' (vorläufig, Werte fehlen)' : ''}`,
-  );
   out.push('');
-  out.push('ZUTATEN');
-  for (const i of scaleIngredients(r, servings)) out.push(`• ${fmtAmount(i.amount, i.unit)} ${i.name}`);
+  out.push(`ZUTATEN (${cake ? `für ${CAKE_LABEL}` : `für ${fmtNum(servings, 1)} Portion${servings === 1 ? '' : 'en'}`})`);
+  for (const i of scaleIngredients(r, servings)) out.push(`• ${i.amount !== undefined ? `${fmtAmount(i.amount, i.unit)} ` : ''}${i.name}`);
   if (r.steps.length) {
     out.push('');
     out.push('ZUBEREITUNG');
     r.steps.forEach((s, idx) => out.push(`${idx + 1}. ${s}`));
   }
-  out.push('');
-  out.push(`Lagerung: ${storageText(r, profile)}`);
-  const chk = checkRecipe(r, profile ? rulesOf(profile) : defaultRules());
-  out.push(`Allergene: ${allergenText(chk.allergens)}`);
   if (r.sourceUrl) {
     out.push('');
     out.push(`Quelle: ${r.sourceUrl}`);
   }
-  out.push('');
-  out.push('Geteilt mit Prepmeup');
   return out.join('\n');
 }
 

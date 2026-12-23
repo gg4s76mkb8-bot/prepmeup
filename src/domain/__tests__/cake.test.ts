@@ -89,10 +89,10 @@ describe('Kuchen: 1 Kuchen = 12 Stücke', () => {
     expect(r.servings).toBe(12);
   });
 
-  it('Teilen-Text: „1 Kuchen · 12 Stücke“ und „Pro Stück“', () => {
+  it('Teilen-Text: Zutaten „für 1 Kuchen · 12 Stücke“, ohne Nährwerte', () => {
     const t = recipeShareText(base({ servings: 8 }));
-    expect(t).toContain(CAKE_LABEL);
-    expect(t).toContain('Pro Stück (geschätzt): 5 g Protein · 200 kcal');
+    expect(t).toContain(`ZUTATEN (für ${CAKE_LABEL})`);
+    expect(t).not.toContain('kcal');
     expect(t).toContain('1.000 g Rührteig');
   });
 });
