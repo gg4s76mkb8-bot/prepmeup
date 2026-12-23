@@ -347,7 +347,9 @@ Fehlende Angaben werden markiert, nie erfunden. Ist ein Rezept schon vorhanden (
 Weitere Wege:
 - Deep Link: `prepmeup://import?url=<Link>` öffnet den Import und startet die Erkennung; `prepmeup://import?text=…` bereitet geteilten Text auf.
 - *„Teilen“ direkt aus Instagram/Pinterest* braucht eine iOS-Share-Extension bzw. einen Android-Share-Intent (z. B. `expo-share-intent`) und einen Development-Build statt Expo Go. Die App wertet geteilte Links und Texte aus, sobald sie als Deep Link ankommen.
-- Screenshots werden als Rezeptbild übernommen. Text aus Bildern liest die App nicht selbst – auf iPhone/iPad lässt sich der Text im Screenshot mit „Live Text“ markieren, kopieren und einfügen.
+- **Mehrere Screenshots pro Rezept** (bis zu 10, z. B. Zutaten und Zubereitung auf getrennten Bildern): auf einmal oder nach und nach wählen, nummeriert, einzeln entfernbar. In der Web-Version liest „Text aus N Screenshots lesen“ den Text in der gewählten Reihenfolge ins Textfeld (Texterkennung Tesseract, liegt mit deutschen Sprachdaten unter `public/ocr/` in der App – nichts geht an fremde Server). Danach prüfen und „Text aufbereiten“. In der iPhone-/iPad-App: Text im Screenshot mit „Live Text“ markieren, kopieren und einfügen. Screenshots werden nicht als Rezeptfoto verwendet.
+
+![Mehrere Screenshots](docs/screenshots/23a-import-mehrere-screenshots.png)
 
 ### Automatische Ernährungskategorien
 

@@ -7,7 +7,8 @@ import { keepImportedPhoto, savePhoto } from '../../media/photos';
 import { RecipePhoto } from '../RecipePhoto';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { OCR_AVAILABLE, recognizeImages } from '../ocr';
 import { applyAlternatives, profileVerdict } from '../../domain/alternatives';
 import { KINDS, KIND_LABEL, RecipeKind, classifyRecipe, confirmedCategories, openCategories, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { uid } from '../../domain/dates';
@@ -28,6 +29,7 @@ import { hintText, ingredientHints } from '../../domain/hints';
 import { C, F, FONT, R, S } from '../theme';
 import { SheetState, useUi } from '../uiStore';
 
+const MAX_SHOTS = 10;
 const IMPORT_PROXY = process.env.EXPO_PUBLIC_IMPORT_PROXY;
 const OEMBED_TOKEN = process.env.EXPO_PUBLIC_IG_OEMBED_TOKEN;
 
@@ -136,6 +138,8 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const [phase, setPhase] = useState<Phase>('link');
   const [fail, setFail] = useState<string | undefined>();
   const [failUrl, setFailUrl] = useState<string | undefined>();
+  const [shots, setShots] = useState<string[]>([]);
+  const [ocrStep, setOcrStep] = useState<number | undefined>();
   const [partial, setPartial] = useState<WebDraft | undefined>();
   const [draft, setDraft] = useState<WebDraft | undefined>();
   // stabile Schlüssel der Zubereitungsschritte (Verschieben per Ziehgriff)
@@ -235,6 +239,36 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
       } else ui.showToast('Kein Link in der Zwischenablage');
     } catch {
       ui.showToast('Zwischenablage nicht verfügbar – bitte manuell einfügen');
+    }
+  };
+
+  /** Mehrere Screenshots für ein Rezept (z. B. Zutaten und Zubereitung auf getrennten Bildern) */
+  const pickShots = async () => {
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9, allowsMultipleSelection: true, selectionLimit: MAX_SHOTS, orderedSelection: true });
+      if (res.canceled || !res.assets.length) return;
+      const room = MAX_SHOTS - shots.length;
+      if (res.assets.length > room) ui.showToast(`Höchstens ${MAX_SHOTS} Screenshots pro Rezept`);
+      const add = res.assets.slice(0, Math.max(0, room)).map((a) => a.uri);
+      setShots([...shots, ...add]);
+      // Screenshots dienen nur dem Text – das Rezeptfoto wird beim Prüfen gewählt
+    } catch {
+      ui.showToast('Bildauswahl nicht verfügbar');
+    }
+  };
+
+  const readShots = async () => {
+    if (!shots.length) return;
+    try {
+      setOcrStep(0);
+      const parts = await recognizeImages(shots, setOcrStep);
+      const got = parts.filter(Boolean);
+      if (!got.length) ui.showToast('In den Screenshots wurde kein Text erkannt – bitte Text einfügen');
+      else setText([text.trim(), ...got].filter(Boolean).join('\n\n'));
+    } catch (e) {
+      ui.showToast(e instanceof Error ? e.message : 'Texterkennung nicht verfügbar');
+    } finally {
+      setOcrStep(undefined);
     }
   };
 
@@ -377,10 +411,47 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
               />
               <Row>
                 <Button testID="import-draft" icon="sparkles-outline" label="Text aufbereiten" kind="accent" disabled={text.trim().length < 10} onPress={() => accept(draftFromText(text, url, partial?.photoCandidates[0]))} />
-                <Button testID="import-shot" icon="image-outline" label="Screenshot / Foto" kind="soft" onPress={pickPhoto} />
+                <Button testID="import-shot" icon="images-outline" label={shots.length ? 'Weitere Screenshots' : 'Screenshots / Fotos'} kind="soft" disabled={shots.length >= MAX_SHOTS || ocrStep !== undefined} onPress={pickShots} />
               </Row>
-              {!!partial?.photoCandidates.length && <RecipePhoto uri={partial.photoCandidates[0]} label="Gewähltes Bild" style={{ width: 72, height: 72, borderRadius: 12 }} fallback={null} />}
-              <Text style={F.tiny}>Tipp: Auf iPhone und iPad lässt sich Text in Screenshots direkt markieren und kopieren (Live Text). Fehlende Mengen werden markiert, nie erfunden.</Text>
+              {shots.length > 0 && (
+                <View style={{ gap: S.sm }} testID="import-shots">
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                    {shots.map((u, i) => (
+                      <View key={u + i} testID={`import-shot-${i}`}>
+                        <Image source={{ uri: u }} accessibilityLabel={`Screenshot ${i + 1}`} style={{ width: 64, height: 112, borderRadius: 10, backgroundColor: C.sandDeep }} resizeMode="cover" />
+                        <View style={{ position: 'absolute', left: 4, top: 4, minWidth: 20, height: 20, borderRadius: 10, backgroundColor: C.navy, alignItems: 'center', justifyContent: 'center' }}>
+                          <Text style={{ color: C.white, fontSize: 12, fontFamily: FONT[600] }}>{i + 1}</Text>
+                        </View>
+                        <Pressable
+                          testID={`import-shot-del-${i}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Screenshot ${i + 1} entfernen`}
+                          onPress={() => setShots(shots.filter((_, j) => j !== i))}
+                          style={{ position: 'absolute', right: 2, top: 2, width: 24, height: 24, borderRadius: 12, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' }}
+                        >
+                          <Ionicons name="close" size={16} color={C.navy} />
+                        </Pressable>
+                      </View>
+                    ))}
+                  </ScrollView>
+                  {OCR_AVAILABLE ? (
+                    <Button
+                      testID="import-read-shots"
+                      icon="scan-outline"
+                      label={ocrStep !== undefined ? `Lese Screenshot ${ocrStep + 1} von ${shots.length} …` : shots.length === 1 ? 'Text aus dem Screenshot lesen' : `Text aus ${shots.length} Screenshots lesen`}
+                      disabled={ocrStep !== undefined}
+                      onPress={readShots}
+                    />
+                  ) : null}
+                  <Text style={F.tiny}>
+                    {OCR_AVAILABLE
+                      ? 'Die Texte werden in der gewählten Reihenfolge unten ins Textfeld übernommen – prüfen, bei Bedarf korrigieren, dann „Text aufbereiten“. Die Erkennung läuft auf deinem Gerät.'
+                      : 'Tipp: Text in den Screenshots markieren und kopieren (Live Text) und oben einfügen – Bild für Bild.'}
+                  </Text>
+                </View>
+              )}
+              {!shots.length && !!partial?.photoCandidates.length && <RecipePhoto uri={partial.photoCandidates[0]} label="Gewähltes Bild" style={{ width: 72, height: 72, borderRadius: 12 }} fallback={null} />}
+              <Text style={F.tiny}>Mehrere Screenshots pro Rezept möglich (z. B. Zutaten und Zubereitung). Fehlende Mengen werden markiert, nie erfunden.</Text>
             </View>
           )}
           {url && fail && (

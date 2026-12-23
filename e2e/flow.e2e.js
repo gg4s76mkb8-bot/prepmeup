@@ -640,6 +640,49 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('sheet-close').click();
     await page.waitForTimeout(200);
   }
+  // ── Mehrere Screenshots für ein Rezept: Reihenfolge, Entfernen, Texterkennung auf dem Gerät ──
+  {
+    const mk = async (file, html) => {
+      const p2 = await ctx.newPage();
+      await p2.setViewportSize({ width: 390, height: 600 });
+      await p2.setContent(`<body style="font:22px/1.5 Arial;padding:28px;margin:0;background:#fff;color:#111">${html}</body>`);
+      await p2.screenshot({ path: file });
+      await p2.close();
+    };
+    const s1 = path.join(SHOTS, 'tmp-shot-zutaten.png');
+    const s2 = path.join(SHOTS, 'tmp-shot-schritte.png');
+    const s3 = path.join(SHOTS, 'tmp-shot-extra.png');
+    await mk(s1, '<b style="font-size:28px">Linsen-Bolognese</b><br>Zutaten für 2 Portionen<br>150 g rote Linsen<br>400 g Tomaten<br>1 Zwiebel<br>200 g Spaghetti');
+    await mk(s2, 'Zubereitung<br>1. Zwiebel würfeln und anbraten.<br>2. Linsen und Tomaten zugeben und 15 Minuten köcheln.<br>3. Mit den Spaghetti servieren.');
+    await mk(s3, 'Werbung');
+    await id('import-recipe').click();
+    await id('import-text-mode').click();
+    let [fc] = await Promise.all([page.waitForEvent('filechooser'), id('import-shot').click()]);
+    check(fc.isMultiple(), 'Bildauswahl erlaubt mehrere Screenshots auf einmal');
+    await fc.setFiles([s1, s2]);
+    await id('import-shot-1').waitFor();
+    [fc] = await Promise.all([page.waitForEvent('filechooser'), id('import-shot').click()]);
+    await fc.setFiles([s3]);
+    await id('import-shot-2').waitFor();
+    check((await page.locator('[data-testid^="import-shot-del-"]').count()) === 3 && (await id('import-shot').innerText()).includes('Weitere Screenshots'), 'Drei Screenshots nummeriert, weitere hinzufügbar');
+    await id('import-shot-del-2').click();
+    check((await page.locator('[data-testid^="import-shot-del-"]').count()) === 2, 'Screenshot entfernen');
+    check((await id('import-read-shots').innerText()).includes('Text aus 2 Screenshots lesen'), 'Knopf „Text aus 2 Screenshots lesen“');
+    await shot('23a-import-mehrere-screenshots');
+    await id('import-read-shots').click();
+    await page.waitForFunction(() => /Linsen/.test(document.querySelector('[data-testid="import-caption"]')?.value ?? '') && /servieren/.test(document.querySelector('[data-testid="import-caption"]')?.value ?? ''), null, { timeout: 120000 });
+    const ocr = await id('import-caption').inputValue();
+    check(ocr.indexOf('rote Linsen') >= 0 && ocr.indexOf('rote Linsen') < ocr.indexOf('Zubereitung'), `Text aus beiden Screenshots in Reihenfolge übernommen (${ocr.replace(/\n/g, ' / ').slice(0, 90)}…)`);
+    await id('import-draft').click();
+    await id('import-review').waitFor();
+    const ing = await id('import-ingredients').innerText();
+    check(/Linsen/.test(ing) && /Spaghetti/.test(ing) && /Tomaten/.test(ing), 'Zutaten aus Screenshot 1 erkannt');
+    check(/servieren/.test(await id('import-review').innerText()), 'Schritte aus Screenshot 2 erkannt');
+    await shot('23b-import-screenshots-pruefen');
+    await id('sheet-close').click();
+    await page.waitForTimeout(200);
+    for (const f of [s1, s2, s3]) fs.rmSync(f, { force: true });
+  }
   await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Spinat-Pfannkuchen' }).first().click();
   await id('recipe-detail').waitFor();
   check((await id('profile-status').count()) === 0 && (await id('suitability-card').count()) === 0, 'Detail: keine große Verträglichkeitsabfrage mehr');
