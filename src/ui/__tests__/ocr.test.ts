@@ -24,3 +24,7 @@ it('korrigiert typische Lesefehler bei Mengen', () => {
   expect(fixOcr('Weißer Balsamico 15 9')).toBe('Weißer Balsamico 15 g');
   expect(fixOcr('— 4APortionen +')).toBe('— 4 Portionen +');
 });
+
+test('Zeichensalat ohne Vokal fällt weg, echte Zutaten bleiben', () => {
+  expect(cleanOcr('TTTN\nPfeffer\nBackpulver')).toBe('Pfeffer\nBackpulver');
+});

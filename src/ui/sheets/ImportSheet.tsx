@@ -15,8 +15,8 @@ import { KINDS, KIND_LABEL, RecipeKind, classifyRecipe, confirmedCategories, ope
 import { uid } from '../../domain/dates';
 import { fetchInstagramOEmbed, ideaFromLink } from '../../domain/instagram';
 import { computeNeeds } from '../../domain/needs';
-import { Recipe } from '../../domain/types';
-import { fmtAmount } from '../../domain/units';
+import { Recipe, Unit } from '../../domain/types';
+import { fmtAmount, fmtNum, parseAmount } from '../../domain/units';
 import { ImportError, ImportFailure, WebDraft, detectSource, draftFromText, extractUrl, importFromUrl, siteName } from '../../domain/webImport';
 import { useFamily } from '../../store/family';
 import { useStore } from '../../store/store';
@@ -143,6 +143,9 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const [ocrStep, setOcrStep] = useState<number | undefined>();
   const [partial, setPartial] = useState<WebDraft | undefined>();
   const [draft, setDraft] = useState<WebDraft | undefined>();
+  // Zutat, deren Menge gerade in der Prüfansicht ergänzt/korrigiert wird
+  const [editIng, setEditIng] = useState<string | undefined>();
+  const draftIng = (id: string) => draft?.ingredients.find((x) => x.id === id);
   // stabile Schlüssel der Zubereitungsschritte (Verschieben per Ziehgriff)
   const [stepKeys, setStepKeys] = useState<string[]>([]);
   useEffect(() => {
@@ -572,7 +575,24 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
               return (
                 <View key={i.id} testID={`import-ing-${i.id}`} style={{ gap: S.sm, borderBottomWidth: 1, borderBottomColor: C.line, paddingBottom: 6 }}>
                   <Row style={{ flexWrap: 'nowrap', alignItems: 'center' }}>
-                    <Text style={[F.body, F.num, { fontFamily: FONT[700], width: 92 }]}>{i.amount !== undefined ? fmtAmount(i.amount, i.unit) : '–'}</Text>
+                    {/* Menge direkt hier ergänzen oder korrigieren (z. B. „Menge fehlt“ aus Bring!-Screenshots) */}
+                    <Pressable
+                      testID={`import-amount-${i.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={i.amount !== undefined ? `Menge von ${i.name} ändern: ${fmtAmount(i.amount, i.unit)}` : `Menge für ${i.name} ergänzen`}
+                      onPress={() => setEditIng(editIng === i.id ? undefined : i.id)}
+                      hitSlop={6}
+                      style={{ width: 92 }}
+                    >
+                      {i.amount !== undefined ? (
+                        <Text style={[F.body, F.num, { fontFamily: FONT[700], textDecorationLine: 'underline', textDecorationStyle: 'dotted' }]}>{fmtAmount(i.amount, i.unit)}</Text>
+                      ) : (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 2, paddingHorizontal: 8, paddingVertical: 4, borderRadius: R.pill, borderWidth: 1.5, borderColor: C.navy }}>
+                          <Ionicons name="add" size={14} color={C.navy} />
+                          <Text style={{ fontFamily: FONT[700], fontSize: 13, color: C.navy }}>Menge</Text>
+                        </View>
+                      )}
+                    </Pressable>
                     <Text style={[F.body, { flex: 1 }]}>
                       {i.name}
                       {hints.length > 0 && <Text style={[F.small, { color: C.muted }]}>{'  '}{hintText(hints)}</Text>}
@@ -582,6 +602,21 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                       <IconButton testID={`import-alt-${i.id}`} icon={picked ? 'swap-horizontal' : 'swap-horizontal-outline'} bg={picked ? C.coast : undefined} label={`Alternative für ${alt.from} wählen${picked ? `, ersetzt durch ${picked.name}` : ''}`} onPress={() => setOpenAlt(openAlt === i.id ? undefined : i.id)} />
                     )}
                   </Row>
+                  {editIng === i.id && draftIng(i.id) && (
+                    <AmountEditor
+                      key={i.id}
+                      ing={draftIng(i.id)!}
+                      onSave={(amount, unit) => {
+                        setDraft((d) => (d ? { ...d, ingredients: d.ingredients.map((x) => (x.id === i.id ? { ...x, amount, unit, issues: x.issues.filter((t) => !/menge|mengenangabe/i.test(t)) } : x)) } : d));
+                        setEditIng(undefined);
+                      }}
+                      onRemove={() => {
+                        setDraft((d) => (d ? { ...d, ingredients: d.ingredients.filter((x) => x.id !== i.id) } : d));
+                        setEditIng(undefined);
+                      }}
+                      onCancel={() => setEditIng(undefined)}
+                    />
+                  )}
                   {alt && openAlt === i.id && (
                     <AltWheel
                       s={alt}
@@ -687,5 +722,50 @@ export function ShareSheet({ s }: { s: Extract<SheetState, { type: 'share' }> })
         </Text>
       </View>
     </Sheet>
+  );
+}
+
+/** Häufige Einheiten für die schnelle Korrektur beim Import */
+const QUICK_UNITS: Unit[] = ['Stück', 'g', 'ml', 'EL', 'TL', 'Prise', 'kg', 'l'];
+
+/** Menge und Einheit einer importierten Zutat ergänzen oder korrigieren – direkt in der Prüfansicht. */
+function AmountEditor({ ing, onSave, onRemove, onCancel }: { ing: { name: string; amount?: number; unit: Unit }; onSave: (amount: number, unit: Unit) => void; onRemove: () => void; onCancel: () => void }) {
+  const [text, setText] = useState(ing.amount !== undefined ? fmtNum(ing.amount, 2) : '');
+  // Eier & Co. ohne Menge meist „Stück“ – vorhandene Einheit bleibt
+  const [unit, setUnit] = useState<Unit>(ing.amount === undefined && ing.unit === 'g' && /\bei(er)?\b|zwiebel|knoblauch|zitrone|apfel|banane|paprika|tomate|karotte|möhre/i.test(ing.name) ? 'Stück' : ing.unit);
+  const value = parseAmount(text.replace(',', '.'));
+  const valid = value !== undefined && value > 0;
+  const units = QUICK_UNITS.includes(unit) ? QUICK_UNITS : [unit, ...QUICK_UNITS];
+  return (
+    <View testID="import-amount-editor" style={{ gap: S.sm, padding: S.md, borderRadius: R.md, backgroundColor: C.white }}>
+      <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Menge für „{ing.name}“</Text>
+      <Row style={{ flexWrap: 'nowrap', alignItems: 'center' }} gap={8}>
+        <TextInput
+          testID="import-amount-input"
+          value={text}
+          onChangeText={setText}
+          autoFocus
+          keyboardType="decimal-pad"
+          placeholder="z. B. 4"
+          placeholderTextColor={C.placeholder}
+          accessibilityLabel={`Menge für ${ing.name}`}
+          onSubmitEditing={() => valid && onSave(value!, unit)}
+          style={{ width: 96, minHeight: 44, borderRadius: R.sm, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 12, fontSize: 17, color: C.navy, fontFamily: FONT[700] }}
+        />
+        <Text style={[F.body, { color: C.navy, fontFamily: FONT[600] }]}>{unit}</Text>
+      </Row>
+      <Row gap={6}>
+        {units.map((u) => (
+          <Chip key={u} testID={`import-amount-unit-${u}`} label={u} selected={unit === u} onPress={() => setUnit(u)} />
+        ))}
+      </Row>
+      <Row gap={8} style={{ justifyContent: 'space-between' }}>
+        <Row gap={8}>
+          <Button testID="import-amount-save" icon="checkmark" label="Übernehmen" small disabled={!valid} onPress={() => onSave(value!, unit)} />
+          <Button testID="import-amount-cancel" label="Abbrechen" kind="ghost" small onPress={onCancel} />
+        </Row>
+        <Button testID="import-amount-remove" icon="trash-outline" label="Zutat entfernen" kind="ghost" small onPress={onRemove} />
+      </Row>
+    </View>
   );
 }

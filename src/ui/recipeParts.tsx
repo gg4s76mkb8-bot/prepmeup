@@ -311,7 +311,7 @@ function profileHead(v: ProfileVerdict, picked: number): { icon: IconName; title
         line: `${list} durch ${n > 1 ? 'geeignete Alternativen' : 'eine geeignete Alternative'} ersetzen.`,
       };
     case 'check':
-      return { icon: 'ellipsis-horizontal-circle-outline', title: 'Noch nicht bestätigt', sub: 'Einzelne Angaben sind nicht eindeutig – unter „Bearbeiten“ im Abschnitt „Ernährung & Verträglichkeit“ prüfen.' };
+      return { icon: 'ellipsis-horizontal-circle-outline', title: 'Noch nicht bestätigt', sub: 'Einzelne Angaben sind nicht eindeutig – bitte die markierten Zutaten prüfen (Produktangaben).' };
     default:
       return { icon: 'close-circle-outline', title: 'Nicht geeignet', sub: n ? `${n} Zutatenalternative${n > 1 ? 'n' : ''} verfügbar` : 'Für einzelne Zutaten gibt es keine passende Alternative' };
   }

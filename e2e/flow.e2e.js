@@ -1650,6 +1650,53 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('tab-rezepte').click();
   }
 
+  // ── Import prüfen: fehlende Menge direkt ergänzen, falsch erkannte Zeile entfernen ──
+  {
+    await id('tab-rezepte').click();
+    await id('import-recipe').click();
+    await id('import-text-mode').click();
+    await id('import-caption').fill('Frühstückstaschen Mengentest\nFür 4 Portionen\n\nZutaten:\n- 100 g Mehl\n- Eier\n- Xqzt\n- 1 Prise Salz\n\nZubereitung:\n1. Teig kneten.\n2. Backen.');
+    await id('import-draft').click();
+    await id('import-review').waitFor();
+    const row = (name) => page.locator('[data-testid^="import-ing-"]', { hasText: name }).first();
+    const eid = (await row('Eier').getAttribute('data-testid')).replace('import-ing-', '');
+    check(/Menge fehlt/.test(await row('Eier').innerText()) && /Menge/.test(await id(`import-amount-${eid}`).innerText()), 'Prüfansicht: „Menge fehlt“ mit Knopf „+ Menge“');
+    await id(`import-amount-${eid}`).click();
+    await id('import-amount-editor').waitFor();
+    check((await id('import-amount-unit-Stück').getAttribute('aria-checked')) === 'true', 'Eier: Einheit „Stück“ vorgeschlagen');
+    check((await id('import-amount-save').getAttribute('aria-disabled')) === 'true', 'Ohne Menge kein Übernehmen');
+    await id('import-amount-input').fill('4');
+    await shot('31a-import-menge');
+    await id('import-amount-save').click();
+    await page.waitForTimeout(200);
+    const eTxt = await row('Eier').innerText();
+    check(/4 Stück/.test(eTxt) && !/Menge fehlt/.test(eTxt), `Menge übernommen (${eTxt.replace(/\n/g, ' ')})`);
+    // vorhandene Menge korrigieren
+    const mid = (await row('Mehl').getAttribute('data-testid')).replace('import-ing-', '');
+    await id(`import-amount-${mid}`).click();
+    await id('import-amount-input').fill('120');
+    await id('import-amount-save').click();
+    await page.waitForTimeout(200);
+    check(/120 g/.test(await row('Mehl').innerText()), 'Vorhandene Menge korrigiert (120 g)');
+    // falsch erkannte Zeile entfernen
+    const xid = (await row('Xqzt').getAttribute('data-testid')).replace('import-ing-', '');
+    await id(`import-amount-${xid}`).click();
+    await id('import-amount-remove').click();
+    await page.waitForTimeout(200);
+    check((await row('Xqzt').count()) === 0, 'Falsch erkannte Zeile entfernt');
+    if (await id('import-servings-ok').count()) await id('import-servings-ok').click();
+    if ((await id('import-kind-breakfast').getAttribute('aria-checked')) !== 'true') await id('import-kind-breakfast').click();
+    await id('import-save').click();
+    await id('toast').waitFor();
+    const saved = await page.evaluate(() => {
+      const r = Object.values(JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes).find((x) => x.title.startsWith('Frühstückstaschen Mengentest'));
+      return r && r.ingredients.map((i) => `${i.amount ?? '-'} ${i.unit} ${i.name}`).join('; ');
+    });
+    check(!!saved && saved.includes('4 Stück Eier') && saved.includes('120 g Mehl') && !saved.includes('Xqzt'), `Gespeichert mit ergänzten Mengen (${saved})`);
+    await id('back').click();
+    await page.waitForTimeout(200);
+  }
+
   // ── Ernährungs-Badges: manuell gewählt = gleiches Badge wie automatisch erkannt ──
   {
     await page.evaluate(() => {

@@ -139,7 +139,7 @@ export function parseIngredientLine(line: string): DraftIngredient {
   return { id: uid('i'), name: name.charAt(0).toUpperCase() + name.slice(1), amount, unit, foodId: food?.id, issues, raw };
 }
 
-const ING_HEAD = /^(zutaten|zutate\w*|ingredients|du brauchst|ihr braucht|für den teig|für das topping|für die sauce|einkaufsliste|das hast du (?:vermutlich|wahrscheinlich)(?: schon)?(?: zu ?hause)?)\b/i;
+const ING_HEAD = /^(zutaten|zutate\w*|ingredients|du brauchst|ihr braucht|für den teig|für das topping|für die sauce|einkaufsliste|das hast du (?:vermutlich|wahrscheinlich|\p{L}{5,12})(?: schon)?(?: zu ?hause)?)\b/iu;
 const STEP_HEAD = /^(zubereitung|anleitung|so geht'?s|so gehts|instructions|method|directions|schritte|steps|und so geht'?s)\b/i;
 
 const looksLikeIngredient = (l: string) =>

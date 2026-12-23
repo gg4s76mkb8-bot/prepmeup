@@ -165,6 +165,8 @@ function isTextLine(l: string): boolean {
   const letters = (chars.match(/[\p{L}\d½¼¾]/gu) ?? []).length;
   if (letters / Math.max(1, chars.length) < 0.75) return false;
   if (/^\d{5,}$/.test(chars)) return false;
+  // Zeichensalat: einzelnes Wort ohne Vokal („TTTN“, „HRMBL“)
+  if (/^\p{L}{3,}$/u.test(chars) && !/[aeiouyäöü]/i.test(chars)) return false;
   // mindestens ein Wort mit 4+ Buchstaben (oder eine kurze Zutat wie „Öl“, „Ei“ allein)
   return /\p{L}{4,}/u.test(l) || /^(ei|öl|eis|tee|kiwi)$/i.test(l.trim());
 }

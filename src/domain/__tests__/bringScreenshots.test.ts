@@ -52,3 +52,12 @@ describe('pflanzliche Varianten', () => {
     expect(porkOf({ name: 'Vegane Salami' })).toBe('no');
   });
 });
+
+describe('Erkennungsfehler in der Überschrift', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { parseCaption } = require('../instagram');
+  it('„Das hast du veruuilich“ ist eine Überschrift, keine Zutat', () => {
+    const d = parseCaption('Test\nZutaten\nMehl\n100 g\nDas hast du veruuilich\nSalz\n1 Prise');
+    expect(d.ingredients.map((i: { name: string }) => i.name)).not.toContain('Das hast du veruuilich');
+  });
+});
