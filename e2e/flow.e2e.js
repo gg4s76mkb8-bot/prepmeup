@@ -400,6 +400,40 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await shot('20c-einkauf-nach-tag');
     await id('view-toggle').locator('text=Nach Kategorie').click();
     await page.waitForTimeout(200);
+    // ── Meal Prep: Einkauf am Vortag des Meal-Prep-Tags, wochenübergreifend ──
+    if (await id('prep-in-prev-week').count()) {
+      check(/Meal Prep am So\. steht in der Liste der Vorwoche/.test(await id('prep-in-prev-week').innerText()), 'Meal Prep So.: Einkauf steht in der Liste der Vorwoche (Hinweis)');
+      await id('go-prev-week').click();
+      await page.waitForTimeout(400);
+      const prep = page.locator('[data-testid^="prep-"]:not([data-testid^="prep-shop"]):not([data-testid="prep-in-prev-week"])').first();
+      const pt = (await prep.innerText()).replace(/^[^A-Za-z]+/, '').trim();
+      check((await prep.count()) === 1 && pt === 'Meal Prep: So. · Einkauf: Sa.', `Vorwoche: Artikel mit „Meal Prep: So. · Einkauf: Sa.“ (${pt})`);
+      const card = page.locator('[data-testid^="shop-"]', { has: prep }).first();
+      check((await card.locator('[data-testid^="prep-"]').count()) === 1 && /Für (Mo|Di|Mi|Do|Fr|Sa|So)\. · /.test(await card.innerText()) && !/nächsten/.test(await card.innerText()), 'Hinweis einmal je Artikel, Zuordnung zum Verzehrtag (Für Mo. · …)');
+      await card.scrollIntoViewIfNeeded();
+      await card.screenshot({ path: path.join(SHOTS, '22a-mealprep-kachel.png') });
+      await id('view-toggle').locator('text=Nach Einkaufstag').click();
+      await page.waitForTimeout(300);
+      check(/Samstag – Wocheneinkauf/.test(await id('trip-5').innerText()) && /Für das Meal Prep am Sonntag/.test(await id('trip-sub-5').innerText()), 'Nach Einkaufstag: „Samstag – Wocheneinkauf · Für das Meal Prep am Sonntag“');
+      await id('trip-5').scrollIntoViewIfNeeded();
+      await shot('22b-mealprep-samstag');
+      // Einkaufstag manuell ändern und zurücksetzen
+      await id('prep-shop-change-5').click();
+      await id('prep-shop-6-4').click();
+      await page.waitForTimeout(300);
+      check((await id('trip-4').count()) === 1 && (await id('trip-5').count()) === 0 && /Freitag – Wocheneinkauf/.test(await id('trip-4').innerText()), 'Einkaufstag fürs Meal Prep manuell auf Freitag geändert');
+      await id('prep-shop-change-4').click();
+      await id('prep-shop-6-5').click();
+      await page.waitForTimeout(300);
+      check((await id('trip-5').count()) === 1, 'Zurück auf automatisch (Vortag: Samstag)');
+      await id('view-toggle').locator('text=Nach Kategorie').click();
+      await id('tab-woche').click();
+      await page.locator('[aria-label="Nächste Woche"]').first().click();
+      await page.waitForTimeout(300);
+      await id('tab-einkauf').click();
+      await page.waitForTimeout(300);
+      check((await id('prep-in-prev-week').count()) === 1, 'Zurück in der aktuellen Woche: keine doppelten Meal-Prep-Zutaten');
+    }
     const hinted = page.locator('[data-testid^="shop-"]', { has: page.locator('[data-testid^="hint-"]') }).first();
     if (await hinted.count()) {
       await hinted.scrollIntoViewIfNeeded();
@@ -1188,8 +1222,15 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(400);
     if (await page.locator('text=Meine Liste').count()) await page.locator('text=Meine Liste').first().click();
     await page.waitForTimeout(300);
+    // Meal Prep am Sonntag vor der Woche → Einkauf am Samstag in der Liste der Vorwoche
+    check(!/Sojajoghurt/.test(await page.evaluate(() => document.body.innerText)) && (await id('prep-in-prev-week').count()) === 1, 'Meal Prep So.: Zutaten nicht in der laufenden Woche, Hinweis auf die Vorwoche');
+    await id('go-prev-week').click();
+    await page.waitForTimeout(400);
     const shop = await page.evaluate(() => document.body.innerText);
-    check(/Sojajoghurt/.test(shop), 'Einkaufsliste enthält die Alternative (Sojajoghurt)');
+    check(/Sojajoghurt/.test(shop) && /Meal Prep: So\. · Einkauf: Sa\./.test(shop), 'Einkaufsliste (Samstag vor dem Meal Prep) enthält die Alternative (Sojajoghurt)');
+    await id('tab-woche').click();
+    await page.locator('[aria-label="Nächste Woche"]').first().click();
+    await page.waitForTimeout(300);
     await id('tab-woche').click();
     await page.waitForTimeout(300);
     check((await page.evaluate(() => document.body.innerText)).includes('Joghurt-Bowl'), 'Wochenplan/Meal Prep nutzt das Rezept mit Alternative');

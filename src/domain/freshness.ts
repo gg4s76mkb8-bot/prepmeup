@@ -46,8 +46,8 @@ export function freshClass(food: Food | undefined, name = ''): FreshClass | unde
 
 export const leadDays = (cls: FreshClass, histamine: boolean) => (histamine ? (LEAD_HISTAMINE[cls] ?? LEAD[cls]) : LEAD[cls]);
 
-/** „Mo.“ … „So.“; Meal Prep am Sonntag der Vorwoche: „So. (Vorwoche)“ */
-export const dayLabel = (d: number) => (d < 0 ? 'So. (Vorwoche)' : `${DAY_SHORT[d]}.`);
+/** „Mo.“ … „So.“; Vorwoche: „So. (Vorwoche)“; Folgewoche: „nächsten Mo.“ */
+export const dayLabel = (d: number) => (d < 0 ? `${DAY_SHORT[(d + 7) % 7]}. (Vorwoche)` : d > 6 ? `nächsten ${DAY_SHORT[d % 7]}.` : `${DAY_SHORT[d]}.`);
 
 export interface FreshUse {
   day: number;

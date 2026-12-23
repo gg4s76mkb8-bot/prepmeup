@@ -302,6 +302,17 @@ Hinweis: Die Referenzwerte für Kinder (Energie, Protein, Portionsgrößen nach 
 - **Neue Kategorien:** Vorratsprodukte, Haushalt, Drogerie & Hygiene, Tierbedarf (bestehende bleiben).
 - **Drucken/PDF:** kompakt mit Haken, Gesamtmenge, Rezeptzuordnung, Kaufhinweis und eigenen Artikeln – ohne Vorrats- und Packungsdetails.
 
+### Einkauf vor dem Meal Prep
+
+![Meal Prep: Einkauf am Vortag](docs/screenshots/22b-mealprep-samstag.png)
+
+- Für die Einkaufsplanung zählt der **Zubereitungstag**, nicht der Verzehrtag: Zutaten für ein Meal Prep stehen automatisch im Einkauf am **Vortag** (Meal Prep So. → Einkauf Sa., Mi. → Di., Fr. → Do.).
+- Die Rezeptzuordnung nennt weiter die Verzehrtage („Für Mo. · Zucchinipasta (1)“); dazu erscheint einmal je Artikel „Meal Prep: So. · Einkauf: Sa.“.
+- „Nach Einkaufstag“: z. B. „Samstag – Wocheneinkauf · Für das Meal Prep am Sonntag“. Über „Einkaufstag ändern“ lässt sich der Tag je Meal Prep manuell wählen (persönlich bzw. in der Familie synchronisiert).
+- **Wochenübergreifend:** Fällt der Einkauf in die Vorwoche (Einkauf Sa., Meal Prep So. vor Wochenbeginn), stehen die Zutaten in der Liste der Vorwoche; die laufende Woche zeigt einen kurzen Hinweis mit „Zur Vorwoche“. So fehlt nichts und nichts steht doppelt.
+- **Frische und Lagerung:** Frischer Fisch und Hackfleisch fürs Meal Prep werden am Kochtag selbst empfohlen (oder tiefgekühlt am Vortag); Portionen, die länger als 2 Tage (histaminarm: 1 Tag) nach dem Kochtag gegessen werden, bekommen den Hinweis „nach dem Abkühlen einfrieren“. Bei Histaminintoleranz: Fisch- und Fleischgerichte möglichst nicht auf Vorrat kochen.
+- Gilt auch für Teilen, Druckansicht und PDF (gegliedert nach Einkaufstag).
+
 ### Aus Bring! importieren
 
 Bring! bietet keine öffentliche Schnittstelle, um Rezepte eines Kontos auszulesen. Prepmeup fragt deshalb keine Bring!-Zugangsdaten ab und nutzt keine inoffiziellen Schnittstellen. Über „Aus Bring! importieren“ im Import:

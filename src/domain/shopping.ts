@@ -1,5 +1,5 @@
 import { AISLES, Aisle, FOOD_BY_ID, Food, foodKeyOf, matchFood } from './foods';
-import { FreshClass, Trip, buyHint, dayLabel, freshClass, freshNotes, planTrips } from './freshness';
+import { FreshClass, Trip, buyHint, dayLabel, freshClass, freshNotes, leadDays, planTrips } from './freshness';
 import { isAisle } from './shopItems';
 import { toBase, fmtQty, unitConversion } from './units';
 import { Ingredient, PackSize, PantryItem, Recipe, ShopItem, Unit, WeekPlan } from './types';
@@ -77,8 +77,12 @@ export interface IngredientSource {
   eventId?: string;
   recipeTitle?: string;
   recipeId?: string;
-  /** Tag der Zubereitung (0 = Mo … 6 = So, -1 = Sonntag der Vorwoche); Meal Prep: Kochtag */
+  /** Verzehrtag (0 = Mo … 6 = So; -1 = Vorwoche, ≥ 7 = Folgewoche) */
   day?: number;
+  /** Meal Prep: Tag der Zubereitung (Kochtag der Charge) */
+  prepDay?: number;
+  /** Meal Prep: empfohlener Einkaufstag (Vortag des Meal Preps oder eigene Wahl) */
+  shopDay?: number;
 }
 
 export interface SourceRef {
@@ -90,18 +94,35 @@ export interface SourceRef {
   recipeId?: string;
   recipeTitle?: string;
   day?: number;
+  prepDay?: number;
+  shopDay?: number;
   /** Anteil dieser Quelle am Bedarf (Basiseinheiten) */
   qty?: Qty;
 }
 
-/** Quellen aus einem Wochenplan (Standard: proportionale Portionen; Chargen einmal mit voller Kochmenge). */
-export function planSources(plan: WeekPlan, recipes: Record<string, Recipe>, people = 1): IngredientSource[] {
+export interface SourceOptions {
+  /** eigener Einkaufstag je Meal-Prep-Tag (Kochtag → Einkaufstag); sonst der Vortag */
+  prepShop?: Record<number, number>;
+  /** nur Mahlzeiten ohne Personenzuordnung (Familienplan: Personen kommen aus der Anpassung) */
+  onlyUnassigned?: boolean;
+}
+
+/** Empfohlener Einkaufstag für ein Meal Prep: Vortag – oder die eigene Wahl. */
+export const prepShopDay = (cookDay: number, prepShop?: Record<number, number>) => prepShop?.[cookDay] ?? cookDay - 1;
+
+/**
+ * Quellen aus einem Wochenplan (Standard: proportionale Portionen).
+ * Meal-Prep-Chargen zählen einmal mit der gesamten Kochmenge; sie werden auf die Verzehrtage verteilt
+ * (für die Rezeptzuordnung), gekauft wird aber vor dem Kochtag.
+ */
+export function planSources(plan: WeekPlan, recipes: Record<string, Recipe>, people = 1, opts: SourceOptions = {}): IngredientSource[] {
   const out: IngredientSource[] = [];
   const batchIds = new Set(plan.batches.map((b) => b.id));
   const DAY = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
   const SL: Record<string, string> = { breakfast: 'Frühstück', lunch: 'Mittagessen', dinner: 'Abendessen', snack: 'Snack' };
   for (const e of plan.entries) {
     if (e.batchId && batchIds.has(e.batchId)) continue;
+    if (opts.onlyUnassigned && e.people?.length) continue;
     const r = recipes[e.recipeId];
     if (!r) continue;
     const k = (e.servings * Math.max(1, people)) / Math.max(1, r.servings);
@@ -119,18 +140,59 @@ export function planSources(plan: WeekPlan, recipes: Record<string, Recipe>, peo
   for (const b of plan.batches) {
     const r = recipes[b.recipeId];
     if (!r) continue;
-    const k = (b.totalServings * Math.max(1, people)) / Math.max(1, r.servings);
-    const ppl = [...new Set(plan.entries.filter((e) => e.batchId === b.id).flatMap((e) => (e.people?.length ? e.people : ['me'])))];
-    out.push({
-      id: b.id,
-      kind: 'batch',
-      label: `Meal Prep · ${r.title}`,
-      recipeTitle: r.title,
-      recipeId: r.id,
-      day: b.cookDay,
-      ingredients: r.ingredients.map((i) => ({ ...i, amount: i.amount === undefined ? undefined : i.amount * k })),
-      people: ppl.length ? ppl : ['me'],
-    });
+    const total = (b.totalServings * Math.max(1, people)) / Math.max(1, r.servings);
+    const shopDay = prepShopDay(b.cookDay, opts.prepShop);
+    const cook = b.cookDay < 0 ? 'So. (Vorwoche)' : DAY[b.cookDay];
+    const entries = plan.entries.filter((e) => e.batchId === b.id);
+    const sum = entries.reduce((a, e) => a + e.servings, 0);
+    const parts = entries.length && sum > 0 ? entries.map((e) => ({ e, share: e.servings / sum })) : [{ e: undefined, share: 1 }];
+    for (const { e, share } of parts) {
+      const k = total * share;
+      out.push({
+        id: e ? `${b.id}:${e.id}` : b.id,
+        kind: 'batch',
+        label: `Meal Prep ${cook} · ${r.title}${e ? ` (für ${DAY[e.day]})` : ''}`,
+        recipeTitle: r.title,
+        recipeId: r.id,
+        day: e ? e.day : b.cookDay,
+        prepDay: b.cookDay,
+        shopDay,
+        ingredients: r.ingredients.map((i) => ({ ...i, amount: i.amount === undefined ? undefined : i.amount * k })),
+        people: e?.people?.length ? e.people : ['me'],
+      });
+    }
+  }
+  return out;
+}
+
+/** Tage einer Quelle verschieben (Folgewoche → aktuelle Woche: +7) */
+export const shiftSource = (s: IngredientSource, by: number): IngredientSource => ({
+  ...s,
+  day: s.day === undefined ? undefined : s.day + by,
+  prepDay: s.prepDay === undefined ? undefined : s.prepDay + by,
+  shopDay: s.shopDay === undefined ? undefined : s.shopDay + by,
+});
+
+/**
+ * Quellen der Einkaufsliste einer Woche – wochenübergreifend: Meal Preps der Folgewoche, deren Einkauf noch
+ * in diese Woche fällt (z. B. Einkauf Sa., Meal Prep So.), kommen hierher; die eigenen, deren Einkauf in die
+ * Vorwoche fällt, stehen dort (`movedToPrev`). So fehlt nichts und nichts steht doppelt.
+ */
+export function weekShoppingSources(own: IngredientSource[], next: IngredientSource[]): { sources: IngredientSource[]; movedToPrev: IngredientSource[]; fromNext: IngredientSource[] } {
+  const early = (s: IngredientSource) => s.shopDay !== undefined && s.shopDay < 0;
+  const fromNext = next.filter(early).map((s) => shiftSource(s, 7));
+  return { sources: [...own.filter((s) => !early(s)), ...fromNext], movedToPrev: own.filter(early), fromNext };
+}
+
+/** Eigene Einkaufstage je Meal-Prep-Tag aus dem Haken-Bereich lesen („_prepshop:<Kochtag>“ → Tag) */
+export const PREP_SHOP_KEY = '_prepshop:';
+export function prepShopOverrides(checked: Record<string, string> | undefined): Record<number, number> {
+  const out: Record<number, number> = {};
+  for (const [k, v] of Object.entries(checked ?? {})) {
+    if (!k.startsWith(PREP_SHOP_KEY)) continue;
+    const day = Number(k.slice(PREP_SHOP_KEY.length));
+    const shop = Number(v);
+    if (Number.isFinite(day) && Number.isFinite(shop) && shop <= day) out[day] = shop;
   }
   return out;
 }
@@ -152,7 +214,7 @@ export function requirementsFromSources(sources: IngredientSource[]): Requiremen
       const title = src.recipeTitle ?? src.label;
       if (!req.usedIn.includes(title)) req.usedIn.push(title);
       if (!req.sources!.some((x) => x.id === src.id))
-        req.sources!.push({ id: src.id, kind: src.kind, label: src.label, people: src.people, eventId: src.eventId, recipeId: src.recipeId, recipeTitle: src.recipeTitle, day: src.day });
+        req.sources!.push({ id: src.id, kind: src.kind, label: src.label, people: src.people, eventId: src.eventId, recipeId: src.recipeId, recipeTitle: src.recipeTitle, day: src.day, prepDay: src.prepDay, shopDay: src.shopDay });
       if (ing.amount === undefined) {
         req.amountMissing = true;
         continue;
@@ -237,6 +299,9 @@ export interface ItemUse {
   recipeId?: string;
   title: string;
   kind: IngredientSource['kind'];
+  /** Meal Prep: Kochtag und Einkaufstag */
+  prepDay?: number;
+  shopDay?: number;
   /** Menge in der Haupteinheit des Artikels */
   qty?: number;
   /** Teilmenge als Text: bei Stück nur die Zahl, sonst mit Einheit */
@@ -255,6 +320,8 @@ export interface ItemPart {
   qty?: number;
   /** Menge dieses Einkaufs als Text */
   text: string;
+  /** Meal-Prep-Tage, für die hier eingekauft wird */
+  prep?: number[];
 }
 
 export interface ShoppingItem {
@@ -279,6 +346,8 @@ export interface ShoppingItem {
   fresh?: FreshClass;
   /** kurzer Kaufhinweis (z. B. „Am Mi. frisch kaufen“) */
   hint?: string;
+  /** Meal Prep: „Meal Prep: So. · Einkauf: Sa.“ (einmal je Artikel) */
+  prepHint?: string;
   /** ausführlichere Hinweise für die aufgeklappte Ansicht */
   notes: string[];
   /** eigene Artikel, die in diesem Eintrag enthalten sind */
@@ -295,7 +364,7 @@ export const partQtyText = (v: number, unit: string) => (unit === 'Stück' ? fmt
 
 /** Tag des Wocheneinkaufs: gewählter Einkaufstag, spätestens vor der ersten Zubereitung. */
 export function mainShopDay(sources: IngredientSource[], shopDay?: number): number {
-  const days = sources.map((s) => s.day).filter((d): d is number => d !== undefined);
+  const days = sources.map((s) => s.shopDay ?? s.day).filter((d): d is number => d !== undefined);
   const first = days.length ? Math.min(...days) : 0;
   return Math.min(shopDay ?? 0, first);
 }
@@ -307,6 +376,8 @@ export interface ShoppingOptions {
   histamine?: boolean;
   /** eigene Artikel (bereits auf die Woche gefiltert) */
   manual?: ShopItem[];
+  /** wie lange vorgekochte Portionen im Kühlschrank bleiben dürfen (Tage nach dem Kochtag) */
+  keepDays?: number;
 }
 
 function qtyIn(q: Qty, unit: string, food?: Food, conv?: Requirement['conv']): number | undefined {
@@ -418,8 +489,8 @@ export function buildShoppingList(
     const useMap = new Map<string, ItemUse & { q?: Qty; missing?: boolean }>();
     for (const ref of req.sources ?? []) {
       const title = ref.recipeTitle ?? ref.label;
-      const id = `${ref.day ?? ''}|${ref.recipeId ?? title}|${ref.kind === 'batch' ? 'b' : ''}`;
-      const u = useMap.get(id) ?? { day: ref.day, recipeId: ref.recipeId, title, kind: ref.kind, text: '', q: {} };
+      const id = `${ref.day ?? ''}|${ref.recipeId ?? title}|${ref.prepDay ?? ''}`;
+      const u = useMap.get(id) ?? { day: ref.day, recipeId: ref.recipeId, title, kind: ref.kind, prepDay: ref.prepDay, shopDay: ref.shopDay, text: '', q: {} };
       if (ref.qty) for (const [k, v] of Object.entries(ref.qty)) addQty(u.q!, k, v);
       else u.missing = true;
       useMap.set(id, u);
@@ -436,33 +507,52 @@ export function buildShoppingList(
     const fresh = basic ? undefined : freshClass(food, req.name);
     let parts: ItemPart[] = [];
     let hint: string | undefined;
+    let prepHint: string | undefined;
+    const prepNotes: string[] = [];
     if (needsPurchase) {
       let have = lines[0]?.have ?? 0;
       const freshUses: { day: number; qty?: number }[] = [];
-      for (const u of uses) {
-        if (u.qty === undefined) {
-          freshUses.push({ day: u.day ?? mainDay, qty: undefined });
-          continue;
+      const fixed: (Trip & { prep?: number[] })[] = [];
+      const addFixed = (day: number, qty: number | undefined, prep?: number) => {
+        const t = fixed.find((x) => x.day === day);
+        if (t) {
+          t.qty = t.qty !== undefined && qty !== undefined ? t.qty + qty : undefined;
+          if (prep !== undefined && !t.prep!.includes(prep)) t.prep!.push(prep);
+        } else fixed.push({ day, from: day, to: day, qty, main: false, prep: prep !== undefined ? [prep] : [] });
+      };
+      // Meal Prep: gekauft wird vor dem Kochtag; empfindliche Ware ggf. am Kochtag selbst
+      const L = fresh ? leadDays(fresh, histamine) : Infinity;
+      const prepPairs = new Map<number, { shop: number; buy: number }>();
+      const byCook = [...uses].sort((a, b) => (a.prepDay ?? a.day ?? 99) - (b.prepDay ?? b.day ?? 99));
+      for (const u of byCook) {
+        let q = u.qty;
+        if (q !== undefined) {
+          const take = Math.min(have, q);
+          have -= take;
+          q -= take;
+          if (q <= 1e-6) continue;
         }
-        const take = Math.min(have, u.qty);
-        have -= take;
-        if (u.qty - take > 1e-6) freshUses.push({ day: u.day ?? mainDay, qty: u.qty - take });
+        if (u.prepDay !== undefined) {
+          const shop = u.shopDay ?? u.prepDay - 1;
+          const buy = u.prepDay - shop > L ? u.prepDay : shop;
+          prepPairs.set(u.prepDay, { shop, buy });
+          addFixed(buy, q, u.prepDay);
+        } else freshUses.push({ day: u.day ?? mainDay, qty: q });
       }
-      const fixed: Trip[] = [];
       for (const m of manual) {
         const q = manualQty.get(m.id);
         const inUnit = q && q.unit === unit ? q.v : undefined;
-        if (m.day !== undefined && m.day !== mainDay) {
-          const t = fixed.find((x) => x.day === m.day);
-          if (t) t.qty = t.qty !== undefined && inUnit !== undefined ? t.qty + inUnit : undefined;
-          else fixed.push({ day: m.day, from: m.day, to: m.day, qty: inUnit, main: false });
-        } else freshUses.push({ day: mainDay, qty: m.amount === undefined ? undefined : inUnit });
+        if (m.day !== undefined && m.day !== mainDay) addFixed(m.day, inUnit);
+        else freshUses.push({ day: mainDay, qty: m.amount === undefined ? undefined : inUnit });
       }
-      let trips = freshUses.length ? planTrips(freshUses, fresh, mainDay, histamine) : [];
+      const planned = freshUses.length ? planTrips(freshUses, fresh, mainDay, histamine) : [];
+      let trips: (Trip & { prep?: number[] })[] = planned.map((t) => ({ ...t }));
       for (const t of fixed) {
         const same = trips.find((x) => x.day === t.day);
-        if (same) same.qty = same.qty !== undefined && t.qty !== undefined ? same.qty + t.qty : undefined;
-        else trips.push(t);
+        if (same) {
+          same.qty = same.qty !== undefined && t.qty !== undefined ? same.qty + t.qty : undefined;
+          same.prep = [...(same.prep ?? []), ...(t.prep ?? [])];
+        } else trips.push(t);
       }
       trips = trips.sort((a, b) => a.day - b.day);
       if (!trips.length) trips = [{ day: mainDay, from: mainDay, to: mainDay, main: true }];
@@ -477,9 +567,36 @@ export function buildShoppingList(
         main: t.day === mainDay,
         qty: t.qty,
         text: t.qty !== undefined && unit ? fmtQty(t.qty, unit) : '',
+        prep: t.prep?.length ? [...new Set(t.prep)].sort((a, b) => a - b) : undefined,
       }));
-      hint = buyHint(trips, fresh, fmt);
-      if (!hint && trips.length === 1 && trips[0].day !== mainDay) hint = `Am ${dayLabel(trips[0].day)} kaufen`;
+      // Kaufhinweis für frisch gekochte Mahlzeiten (Meal Prep hat einen eigenen Hinweis)
+      const nonPrep = planned.length + fixed.filter((t) => !t.prep?.length).length;
+      if (nonPrep) {
+        const pt = trips.filter((t) => !t.prep?.length || planned.some((x) => x.day === t.day));
+        hint = buyHint(pt.length ? pt : trips, fresh, fmt);
+        if (!hint && pt.length === 1 && pt[0].day !== mainDay) hint = `Am ${dayLabel(pt[0].day)} kaufen`;
+      }
+      if (prepPairs.size) {
+        prepHint = [...prepPairs.entries()]
+          .sort((a, b) => a[0] - b[0])
+          .map(([cook, p]) => `Meal Prep: ${dayLabel(cook)} · ${p.buy === cook ? `am ${dayLabel(cook)} frisch kaufen` : `Einkauf: ${dayLabel(p.buy)}`}`)
+          .join('; ');
+        for (const [cook, p] of prepPairs) {
+          if (p.buy === cook && p.shop !== cook)
+            prepNotes.push(
+              `Fürs Meal Prep am ${dayLabel(cook)} frisch am selben Tag kaufen – oder tiefgekühlt schon am ${dayLabel(p.shop)} kaufen und im Kühlschrank auftauen.`,
+            );
+        }
+        if (histamine && (fresh === 'fish' || fresh === 'mince' || fresh === 'meat'))
+          prepNotes.push('Histamin: Fisch- und Fleischgerichte möglichst nicht auf Vorrat kochen – lieber später frisch zubereiten oder direkt nach dem Abkühlen einfrieren.');
+      }
+    }
+    // Lagerung vorgekochter Portionen bis zum Verzehr
+    const keep = opts.keepDays ?? (histamine ? 1 : 2);
+    for (const u of uses) {
+      if (u.prepDay === undefined || u.day === undefined || u.day - u.prepDay <= keep) continue;
+      const n = `Meal Prep ${dayLabel(u.prepDay)}: ${u.title} für ${dayLabel(u.day)} nach dem Abkühlen einfrieren – länger als ${keep === 1 ? 'einen Tag' : `${keep} Tage`} im Kühlschrank ist nicht sicher genug.`;
+      if (!prepNotes.includes(n)) prepNotes.push(n);
     }
     const firstAisle = manual.find((m) => isAisle(m.aisle))?.aisle;
     items.push({
@@ -498,7 +615,8 @@ export function buildShoppingList(
       parts,
       fresh,
       hint,
-      notes: needsPurchase ? freshNotes(fresh, histamine) : [],
+      prepHint,
+      notes: needsPurchase ? [...prepNotes, ...freshNotes(fresh, histamine)] : prepNotes,
       manual,
     });
   }
@@ -589,23 +707,27 @@ export function bringExportText(items: ShoppingItem[], opts: { rounded?: boolean
   return lines.join('\n');
 }
 
+/** Verzehrtag einer Verwendung; bei Meal Prep genügt der Wochentag (der Meal-Prep-Hinweis nennt den Bezug) */
+export const useDayLabel = (u: ItemUse) => (u.day === undefined ? '' : u.prepDay !== undefined && u.day > 6 ? `${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][u.day % 7]}.` : dayLabel(u.day));
+
 /** Rezeptzuordnung als Text: „Für Mo. · Nudelsalat (3), Mi. · Bowl (2)“ */
 export function usesText(uses: ItemUse[]): string {
   if (!uses.length) return '';
   return (
     'Für ' +
-    uses.map((u) => `${u.day !== undefined ? `${dayLabel(u.day)} · ` : ''}${u.kind === 'batch' ? 'Meal Prep ' : ''}${u.title}${u.text ? ` (${u.text})` : ''}`).join(', ')
+    uses.map((u) => `${u.day !== undefined ? `${useDayLabel(u)} · ` : ''}${u.title}${u.text ? ` (${u.text})` : ''}`).join(', ')
   );
 }
 
 /** Überschrift eines Einkaufstags: „Montag – Wocheneinkauf“, „Mittwoch – Frischeinkauf“ */
+const LONG = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+export const longDay = (d: number) => (d < 0 ? `${LONG[(d + 7) % 7]} (Vorwoche)` : d > 6 ? `${LONG[d % 7]} (Folgewoche)` : LONG[d]);
 export function tripTitle(day: number, main: boolean, fresh: boolean): string {
-  const name = day < 0 ? 'Sonntag (Vorwoche)' : ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'][day];
-  return `${name} – ${main ? 'Wocheneinkauf' : fresh ? 'Frischeinkauf' : 'Einkauf'}`;
+  return `${longDay(day)} – ${main ? 'Wocheneinkauf' : fresh ? 'Frischeinkauf' : 'Einkauf'}`;
 }
 
 /** Einkäufe nach Tag gruppiert (Ansicht „Nach Einkaufstag“) – jeder Teil-Einkauf genau einmal. */
-export function groupByTrip(items: ShoppingItem[]): { day: number; title: string; rows: { it: ShoppingItem; part: ItemPart }[] }[] {
+export function groupByTrip(items: ShoppingItem[]): { day: number; title: string; sub?: string; prep: number[]; rows: { it: ShoppingItem; part: ItemPart }[] }[] {
   const map = new Map<number, { it: ShoppingItem; part: ItemPart }[]>();
   for (const it of items) for (const part of it.parts) map.set(part.day, [...(map.get(part.day) ?? []), { it, part }]);
   return [...map.entries()]
@@ -613,9 +735,13 @@ export function groupByTrip(items: ShoppingItem[]): { day: number; title: string
     .map(([day, rows]) => {
       const main = rows.some((r) => r.part.main);
       const fresh = rows.some((r) => r.it.fresh && r.it.fresh !== 'stable' && r.it.fresh !== 'frozen');
+      const prep = [...new Set(rows.flatMap((r) => r.part.prep ?? []))].sort((a, b) => a - b);
       return {
         day,
-        title: tripTitle(day, main, fresh),
+        // Einkauf fürs Meal Prep ist der große Wocheneinkauf
+        title: tripTitle(day, main || prep.length > 0, fresh),
+        prep,
+        sub: prep.length ? `Für das Meal Prep am ${prep.map(longDay).join(' und ')}` : undefined,
         rows: rows.sort((a, b) => AISLES.indexOf(a.it.aisle) - AISLES.indexOf(b.it.aisle) || a.it.name.localeCompare(b.it.name, 'de')),
       };
     });

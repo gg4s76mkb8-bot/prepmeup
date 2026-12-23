@@ -1,7 +1,7 @@
 /** Einkaufsliste: Rezeptzuordnung, Frischeplanung, eigene Artikel, Kategorien. */
 import { buyHint, freshClass, freshNotes, planTrips } from '../freshness';
 import { FOOD_BY_ID } from '../foods';
-import { buildShoppingList, mainShopDay } from '../shopping';
+import { buildShoppingList, groupByTrip, mainShopDay, planSources, prepShopOverrides, usesText, weekShoppingSources } from '../shopping';
 import { guessAisle, suggestItems, visibleIn, encodeItems, decodeItems } from '../shopItems';
 import { Recipe, ShopItem, WeekPlan } from '../types';
 
@@ -43,13 +43,13 @@ describe('Rezeptzuordnung', () => {
     expect(nudeln.uses[0].text).toBe('300 g');
   });
 
-  it('Meal Prep zählt am Kochtag', () => {
-    const p = plan([{ day: 3, recipeId: 'salad', batchId: 'b1' }, { day: 4, recipeId: 'salad', batchId: 'b1' }], [{ id: 'b1', recipeId: 'salad', cookDay: -1, totalServings: 2 }]);
+  it('Meal Prep: Zuordnung zum Verzehrtag, Einkauf vor dem Kochtag', () => {
+    const p = plan([{ day: 3, recipeId: 'salad', batchId: 'b1' }, { day: 4, recipeId: 'salad', batchId: 'b1' }], [{ id: 'b1', recipeId: 'salad', cookDay: 2, totalServings: 2 }]);
     const gurke = buildShoppingList(p, all, [], {}).find((i) => i.key === 'gurke')!;
-    expect(gurke.uses).toHaveLength(1);
-    expect(gurke.uses[0].day).toBe(-1);
-    expect(gurke.uses[0].text).toBe('2');
-    expect(mainShopDay([{ id: 'x', kind: 'batch', label: '', ingredients: [], people: [], day: -1 }], 0)).toBe(-1);
+    expect(gurke.uses.map((u) => [u.day, u.text, u.prepDay])).toEqual([[3, '1', 2], [4, '1', 2]]);
+    expect(gurke.prepHint).toBe('Meal Prep: Mi. · Einkauf: Di.');
+    expect(gurke.parts.map((x) => x.day)).toEqual([1]);
+    expect(mainShopDay([{ id: 'x', kind: 'batch', label: '', ingredients: [], people: [], day: 3, shopDay: -2 }], 0)).toBe(-2);
   });
 
   it('Vorrat deckt die frühesten Verwendungen, oben steht die zu kaufende Gesamtmenge', () => {
@@ -199,5 +199,106 @@ describe('Bring!-Import', () => {
     expect(findDuplicate(rs, 'Anderer Titel', 'http://www.example.org/rezept/nudelsalat?utm=1')?.id).toBe('a');
     expect(findDuplicate(rs, 'linsen dal')?.id).toBe('b');
     expect(findDuplicate(rs, 'Neu')).toBeUndefined();
+  });
+});
+
+describe('Meal-Prep-Tag und Einkauf', () => {
+  const zpasta = recipe('zp', 'Zucchinipasta', [{ id: '1', name: 'Zucchini', foodId: 'zucchini', amount: 1, unit: 'Stück' }]);
+  const curry = recipe('curry', 'Gemüse-Curry', [
+    { id: '1', name: 'Zucchini', foodId: 'zucchini', amount: 3, unit: 'Stück' },
+    { id: '2', name: 'Reis', foodId: 'reis', amount: 150, unit: 'g' },
+  ]);
+  const bowl2 = recipe('hrb', 'Hähnchen-Reis-Bowl', [
+    { id: '1', name: 'Reis', foodId: 'reis', amount: 200, unit: 'g' },
+    { id: '2', name: 'Hähnchen', foodId: 'haehnchen', amount: 150, unit: 'g' },
+  ]);
+  const rs = { ...all, zp: zpasta, curry, hrb: bowl2 };
+  // Sonntag (Vorwoche) Meal Prep für Mo./Di./Mi.
+  const prepWeek = (cookDay: number) =>
+    plan(
+      [
+        { id: 'a', day: 0, recipeId: 'zp', batchId: 'b1' },
+        { id: 'b', day: 1, recipeId: 'hrb', batchId: 'b2' },
+        { id: 'c', day: 2, recipeId: 'curry', batchId: 'b3' },
+      ],
+      [
+        { id: 'b1', recipeId: 'zp', cookDay, totalServings: 1 },
+        { id: 'b2', recipeId: 'hrb', cookDay, totalServings: 1 },
+        { id: 'b3', recipeId: 'curry', cookDay, totalServings: 1 },
+      ],
+    );
+
+  it('Einkauf am Samstag fürs Meal Prep am Sonntag, Hinweis einmal je Artikel', () => {
+    const items = buildShoppingList(prepWeek(-1), rs, [], {});
+    const z = items.find((i) => i.key === 'zucchini')!;
+    expect(z.lines[0].toBuy).toBe(4);
+    expect(usesText(z.uses)).toBe('Für Mo. · Zucchinipasta (1), Mi. · Gemüse-Curry (3)');
+    expect(z.prepHint).toBe('Meal Prep: So. (Vorwoche) · Einkauf: Sa. (Vorwoche)');
+    expect(z.parts.map((p) => p.day)).toEqual([-2]);
+    expect(z.hint).toBeUndefined();
+    const groups = groupByTrip(items.filter((i) => i.needsPurchase));
+    expect(groups.map((g) => g.title)).toEqual(['Samstag (Vorwoche) – Wocheneinkauf']);
+    expect(groups[0].sub).toBe('Für das Meal Prep am Sonntag (Vorwoche)');
+  });
+
+  it('wochenübergreifend: Meal Prep der Folgewoche steht im Samstagseinkauf dieser Woche – ohne Dubletten', () => {
+    const next = planSources(prepWeek(-1), rs);
+    const own = planSources(plan([{ id: 'x', day: 4, recipeId: 'salad' }]), rs);
+    const thisWeek = weekShoppingSources(own, next);
+    const items = buildShoppingList(undefined, rs, [], {}, 1, thisWeek.sources);
+    const z = items.find((i) => i.key === 'zucchini')!;
+    expect(z.lines[0].toBuy).toBe(4);
+    expect(z.prepHint).toBe('Meal Prep: So. · Einkauf: Sa.');
+    expect(usesText(z.uses)).toBe('Für Mo. · Zucchinipasta (1), Mi. · Gemüse-Curry (3)');
+    expect(groupByTrip(items).find((g) => g.day === 5)!.title).toBe('Samstag – Wocheneinkauf');
+    // die Folgewoche führt diese Quellen nicht noch einmal
+    const nextWeek = weekShoppingSources(next, []);
+    expect(nextWeek.sources).toHaveLength(0);
+    expect(nextWeek.movedToPrev).toHaveLength(3);
+  });
+
+  it('dynamisch: Meal Prep Mi. → Einkauf Di., Fr. → Do.; eigener Einkaufstag', () => {
+    const z = (cook: number, ov?: Record<number, number>) =>
+      buildShoppingList(undefined, rs, [], {}, 1, planSources(prepWeek(cook), rs, 1, { prepShop: ov })).find((i) => i.key === 'reis')!;
+    // Verzehr vor dem Kochtag ergibt keinen Sinn – hier nur die Einkaufslogik
+    expect(z(2).prepHint).toBe('Meal Prep: Mi. · Einkauf: Di.');
+    expect(z(4).prepHint).toBe('Meal Prep: Fr. · Einkauf: Do.');
+    expect(z(4, { 4: 2 }).prepHint).toBe('Meal Prep: Fr. · Einkauf: Mi.');
+    expect(prepShopOverrides({ '_prepshop:6': '4', x: 'y', '_prepshop:2': '5' })).toEqual({ 6: 4 });
+  });
+
+  it('empfindliche Ware: am Kochtag frisch oder tiefgekühlt; Lagerung bis zum Verzehr geprüft', () => {
+    const fishPrep = plan(
+      [
+        { id: 'a', day: 0, recipeId: 'fish', batchId: 'b1' },
+        { id: 'b', day: 3, recipeId: 'fish', batchId: 'b1' },
+      ],
+      [{ id: 'b1', recipeId: 'fish', cookDay: -1, totalServings: 2 }],
+    );
+    const l = buildShoppingList(fishPrep, rs, [], {}).find((i) => i.key === 'lachs')!;
+    expect(l.prepHint).toBe('Meal Prep: So. (Vorwoche) · am So. (Vorwoche) frisch kaufen');
+    expect(l.notes.join(' ')).toMatch(/tiefgekühlt schon am Sa\. \(Vorwoche\) kaufen/);
+    expect(l.notes.join(' ')).toMatch(/Lachs mit Reis für Do\. nach dem Abkühlen einfrieren/);
+    expect(l.notes.join(' ')).not.toMatch(/für Mo\. nach dem Abkühlen/);
+    const h = buildShoppingList(fishPrep, rs, [], {}, 1, undefined, { histamine: true }).find((i) => i.key === 'lachs')!;
+    expect(h.notes.join(' ')).toMatch(/nicht auf Vorrat kochen/);
+    // Geflügel: einen Tag vorher ist in Ordnung
+    const chickenPrep = plan([{ id: 'a', day: 1, recipeId: 'chicken', batchId: 'b1' }], [{ id: 'b1', recipeId: 'chicken', cookDay: 0, totalServings: 1 }]);
+    expect(buildShoppingList(chickenPrep, rs, [], {}).find((i) => i.key === 'haehnchen')!.prepHint).toBe('Meal Prep: Mo. · Einkauf: So. (Vorwoche)');
+  });
+});
+
+describe('Druckansicht mit Meal Prep', () => {
+  it('gliedert nach Einkaufstag mit Meal-Prep-Hinweis', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { shoppingPage } = require('../print');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { defaultProfile } = require('../../store/store');
+    const p = plan([{ id: 'a', day: 0, recipeId: 'salad', batchId: 'b1' }, { id: 'f', day: 2, recipeId: 'fish' }], [{ id: 'b1', recipeId: 'salad', cookDay: -1, totalServings: 1 }]);
+    const html: string = shoppingPage(p, buildShoppingList(p, all, [], {}), { ...defaultProfile, people: 1 });
+    expect(html).toContain('Samstag (Vorwoche) – Wocheneinkauf');
+    expect(html).toContain('Für das Meal Prep am Sonntag (Vorwoche)');
+    expect(html).toContain('Meal Prep · So. (Vorwoche) · Einkauf: Sa. (Vorwoche)');
+    expect(html).toContain('Mittwoch – Frischeinkauf');
   });
 });

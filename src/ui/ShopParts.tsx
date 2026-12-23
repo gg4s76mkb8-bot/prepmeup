@@ -2,13 +2,13 @@
  * Bausteine der Einkaufsliste: kompakte Artikelkachel (aufklappbar), Rezeptzuordnung,
  * Kaufhinweis und das Blatt „Artikel hinzufügen“.
  */
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { DAY_SHORT } from '../domain/dates';
 import { AISLES, FOOD_BY_ID } from '../domain/foods';
 import { dayLabel } from '../domain/freshness';
-import { ItemPart, ItemUse, ShoppingItem, effectivePack, itemQtyText } from '../domain/shopping';
+import { ItemPart, ItemUse, ShoppingItem, effectivePack, itemQtyText, useDayLabel } from '../domain/shopping';
 import { guessAisle, suggestItems } from '../domain/shopItems';
 import { PantryItem, ShopItem, Unit } from '../domain/types';
 import { fmtNum, fmtQty } from '../domain/units';
@@ -80,8 +80,7 @@ export function UsesLine({ it, uses, openRecipe, full }: { it: ShoppingItem; use
         <View key={`${u.day}-${u.title}-${i}`} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
           <Ionicons name="calendar-outline" size={14} color={C.navy} style={{ marginTop: 2 }} accessibilityElementsHidden />
           <Text style={USE_TEXT} numberOfLines={full ? undefined : 1}>
-            Für {u.day !== undefined ? `${dayLabel(u.day)} · ` : ''}
-            {u.kind === 'batch' ? 'Meal Prep ' : ''}
+            Für {u.day !== undefined ? `${useDayLabel(u)} · ` : ''}
             {u.recipeId ? (
               <Text testID={`use-${it.key}-${i}`} accessibilityRole="link" accessibilityLabel={`Rezept ${u.title} öffnen`} onPress={() => openRecipe(u.recipeId!)}>
                 {u.title}
@@ -196,7 +195,8 @@ export function ItemRow({
     const idx = it.parts.indexOf(part);
     const lo = idx <= 0 ? -Infinity : part.day;
     const hi = idx + 1 < it.parts.length ? it.parts[idx + 1].day : Infinity;
-    return it.uses.filter((u) => (u.day ?? -Infinity) >= lo && (u.day ?? -Infinity) < hi);
+    // Meal Prep: nach Kochtag zuordnen; sonst nach Verzehrtag zwischen diesem und dem nächsten Einkauf
+    return it.uses.filter((u) => (u.prepDay !== undefined ? !!part.prep?.includes(u.prepDay) : (u.day ?? -Infinity) >= lo && (u.day ?? -Infinity) < hi));
   }, [it, part, split]);
   const total = covered ? 'vorhanden' : part && split ? part.text : totalText(it);
   const hint = part ? (split || part.day !== it.parts[0]?.day ? undefined : it.hint) : it.hint;
@@ -232,6 +232,12 @@ export function ItemRow({
             ) : null}
           </View>
           <UsesLine it={it} uses={uses} openRecipe={openRecipe} full={open} />
+          {!covered && it.prepHint && (!part || part.prep?.length) ? (
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }} testID={`prep-${tid}`}>
+              <MaterialCommunityIcons name="pot-steam-outline" size={15} color={WARM} style={{ marginTop: 2 }} accessibilityElementsHidden />
+              <Text style={{ flex: 1, fontSize: 14, lineHeight: 19, fontFamily: FONT[500], color: WARM }}>{it.prepHint}</Text>
+            </View>
+          ) : null}
           <HintLine text={covered ? undefined : hint} testID={`hint-${tid}`} />
         </Pressable>
         <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={20} color={C.navy} />

@@ -1,18 +1,21 @@
 import { rulesOf } from '../../domain/rules';
 import { ITEMS_DOC, decodeItems, visibleIn } from '../../domain/shopItems';
-import { AddItemSheet, ItemRow, PantryApi, toNum, totalText } from '../ShopParts';
+import { AddItemSheet, ItemRow, PantryApi, WARM, toNum, totalText } from '../ShopParts';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { DAY_SHORT, weekLabel } from '../../domain/dates';
+import { DAY_SHORT, addDays, weekLabel, weekStartOf } from '../../domain/dates';
+import { dayLabel } from '../../domain/freshness';
 import { eventSources, occurrencesInWeek } from '../../domain/events';
 import { familyMealSources } from '../../domain/familyPlan';
 import { useFamily } from '../../store/family';
 import { useAllRecipes, useFamilyCtx } from '../people';
 import { useWeekData } from '../weekData';
 import { AISLES, FOODS, FOOD_BY_ID, normalizeName } from '../../domain/foods';
-import { IngredientSource, ItemPart, ShoppingItem, bringExportText, filterSources, groupByTrip, usesText, planSources, buildShoppingList, leftoverHints } from '../../domain/shopping';
+import { IngredientSource, ItemPart, PREP_SHOP_KEY, ShoppingItem, bringExportText, filterSources, groupByTrip, prepShopOverrides, usesText, planSources, buildShoppingList, leftoverHints, weekShoppingSources } from '../../domain/shopping';
+import { fridgeDays } from '../../domain/mealprep';
 import { GLUTEN_NOTE, CELIAC_NOTE } from '../../domain/rules';
-import { PantryItem, ShopItem, Unit } from '../../domain/types';
+import { PantryItem, ShopItem, Unit, WeekPlan } from '../../domain/types';
 import { fmtNum } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { Button, Card, Chip, Empty, Field, IconButton, Notice, Row, SectionTitle, Segmented } from '../components';
@@ -74,20 +77,40 @@ export function ShoppingScreen() {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [filter, setFilter] = useState<SourceFilter>({ kind: 'all' });
   const [view, setView] = useState<'aisle' | 'day'>('aisle');
+  const [shopEdit, setShopEdit] = useState<number | null>(null);
   const [editing, setEditing] = useState<ShopItem | 'new' | null>(null);
   const shopItems = useShopItems(family);
   const manual = useMemo(() => shopItems.all.filter((m) => visibleIn(m, week)), [shopItems.all, week]);
   const people = store.profile.people ?? 1;
 
   // Alle Quellen der Woche: Mahlzeiten, Meal-Prep-Chargen, Events, Brotdosen
+  // Meal Prep: Einkauf am Vortag (oder eigener Tag); Meal Preps der Folgewoche, deren Einkauf in diese Woche fällt, kommen hierher
+  const nextWeek = weekStartOf(addDays(week, 7));
+  const prevWeek = weekStartOf(addDays(week, -7));
+  const nextData = useWeekData(nextWeek);
+  const famCheckedNext = useFamily((s) => s.checked[nextWeek]);
+  const myCheckedNext = useStore((s) => s.checked[nextWeek]);
+  const checkedNow = (family ? famChecked : store.checked[week]) ?? {};
+  const checkedNext = (family ? famCheckedNext : myCheckedNext) ?? {};
+  const overNow = useMemo(() => prepShopOverrides(checkedNow), [checkedNow]);
+  const overNext = useMemo(() => prepShopOverrides(checkedNext), [checkedNext]);
+  const planPart = useMemo(() => {
+    const of = (p: WeekPlan | undefined, fp: WeekPlan | undefined, prepShop: Record<number, number>): IngredientSource[] => {
+      if (family && fp) return [...familyMealSources(fp, recipes, fam.diners), ...planSources(fp, recipes, people, { prepShop, onlyUnassigned: true })];
+      if (!family && p) return planSources(p, recipes, people, { prepShop }).map((src) => ({ ...src, people: src.people.length ? src.people : [fam.myId] }));
+      return [];
+    };
+    return weekShoppingSources(of(personalPlan, famPlan, overNow), of(nextData.personalPlan, nextData.familyPlan, overNext));
+  }, [family, famPlan, personalPlan, nextData, recipes, fam, people, overNow, overNext]);
+  /** Einkaufstag für ein Meal Prep ändern (Tag in dieser Woche; undefined = automatisch Vortag) */
+  const setPrepShop = (prepDay: number, shopDay?: number) => {
+    const set = family ? setFamChecked : store.setChecked;
+    set(week, PREP_SHOP_KEY + prepDay, shopDay === undefined ? undefined : String(shopDay));
+    set(nextWeek, PREP_SHOP_KEY + (prepDay - 7), shopDay === undefined ? undefined : String(shopDay - 7));
+  };
+
   const allSources = useMemo(() => {
-    const out: IngredientSource[] = [];
-    if (family && famPlan) {
-      out.push(...familyMealSources(famPlan, recipes, fam.diners));
-      out.push(...planSources({ ...famPlan, entries: famPlan.entries.filter((e) => !e.people?.length) }, recipes, people));
-    } else if (personalPlan) {
-      out.push(...planSources(personalPlan, recipes, people).map((src) => ({ ...src, people: src.people.length ? src.people : [fam.myId] })));
-    }
+    const out: IngredientSource[] = [...planPart.sources];
     for (const ev of data.events) {
       const mine = ev.responsible === fam.myId || ev.responsible === 'me' || !ev.responsible;
       if (!family && !mine) continue;
@@ -109,7 +132,7 @@ export function ShoppingScreen() {
       }
     }
     return out;
-  }, [family, famPlan, personalPlan, recipes, fam, people, data, week]);
+  }, [family, planPart, recipes, fam, data, week]);
 
   const sources = useMemo(
     () => (filter.kind === 'person' ? filterSources(allSources, { personId: filter.id }) : filter.kind === 'event' ? filterSources(allSources, { eventId: filter.id }) : allSources),
@@ -120,10 +143,10 @@ export function ShoppingScreen() {
   const histamine = rules.histamine !== 'off';
   const shopManual = filter.kind === 'all' ? manual : [];
   const items = useMemo(
-    () => (sources.length || shopManual.length ? buildShoppingList(undefined, recipes, pantryApi.items, store.packs, people, sources, { shopDay: plan?.shopDay, histamine, manual: shopManual }) : []),
+    () => (sources.length || shopManual.length ? buildShoppingList(undefined, recipes, pantryApi.items, store.packs, people, sources, { shopDay: plan?.shopDay, histamine, manual: shopManual, keepDays: fridgeDays(store.profile) }) : []),
     [sources, recipes, pantryApi.items, store.packs, people, plan?.shopDay, histamine, shopManual],
   );
-  const checked = (family ? famChecked : store.checked[week]) ?? {};
+  const checked = checkedNow;
   const setChecked = family ? setFamChecked : store.setChecked;
   const isDone = (parts: ItemPart[]) => parts.length > 0 && parts.every((p) => checked[p.key] === p.sig);
   const itemDone = (it: ShoppingItem) => isDone(it.parts);
@@ -179,6 +202,7 @@ export function ShoppingScreen() {
         out.push(`${itemDone(i) ? '☑' : '☐'} ${i.name}${t ? `: ${t}` : ''}`);
         const u = usesText(i.uses);
         if (u) out.push(`   ${u}`);
+        if (i.prepHint) out.push(`   🍲 ${i.prepHint}`);
         if (i.hint) out.push(`   ⏱ ${i.hint}`);
       }
       out.push('');
@@ -264,6 +288,15 @@ export function ShoppingScreen() {
         <PantryEditor api={pantryApi} />
       ) : (
         <>
+          {planPart.movedToPrev.length > 0 && (
+            <Row gap={8} testID="prep-in-prev-week" style={{ alignItems: 'center' }}>
+              <MaterialCommunityIcons name="pot-steam-outline" size={18} color={WARM} accessibilityElementsHidden />
+              <Text style={[F.small, { flex: 1, color: C.navy }]}>
+                Einkauf fürs Meal Prep am {[...new Set(planPart.movedToPrev.map((x) => x.prepDay ?? -1))].map((d) => `${DAY_SHORT[(d + 7) % 7]}.`).join(', ')} steht in der Liste der Vorwoche.
+              </Text>
+              <Button testID="go-prev-week" small kind="soft" label="Zur Vorwoche" onPress={() => ui.setWeek(prevWeek)} />
+            </Row>
+          )}
           {items.length === 0 ? (
             <Empty icon="cart-outline" title="Noch nichts zu kaufen" text="Plane Mahlzeiten in der Woche – die Einkaufsliste entsteht automatisch." action={<Button label="Zur Woche" onPress={() => ui.setTab('woche')} />} />
           ) : (
@@ -301,9 +334,32 @@ export function ShoppingScreen() {
               })
             : groupByTrip(toBuy).map((g) => (
                 <View key={g.day} style={{ gap: 6 }} testID={`trip-${g.day}`}>
-                  <Text style={F.h3} accessibilityRole="header">
-                    {g.title}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Ionicons name="cart-outline" size={20} color={C.navy} accessibilityElementsHidden />
+                    <Text style={[F.h3, { flex: 1 }]} accessibilityRole="header">
+                      {g.title}
+                    </Text>
+                  </View>
+                  {g.sub && (
+                    <View style={{ gap: 4 }}>
+                      <Text style={[F.small, { color: C.navy }]} testID={`trip-sub-${g.day}`}>
+                        {g.sub}
+                        {'  '}
+                        <Text testID={`prep-shop-change-${g.day}`} accessibilityRole="button" onPress={() => setShopEdit(shopEdit === g.day ? null : g.day)} style={{ color: C.navy, textDecorationLine: 'underline', fontFamily: FONT[600] }}>
+                          Einkaufstag ändern
+                        </Text>
+                      </Text>
+                      {shopEdit === g.day &&
+                        g.prep.map((pd) => (
+                          <Row key={pd} gap={6} testID={`prep-shop-days-${pd}`}>
+                            {g.prep.length > 1 && <Text style={[F.small, { color: C.navy }]}>Meal Prep {dayLabel(pd)}:</Text>}
+                            {[6, 5, 4, 3, 2, 1, 0].map((back) => pd - back).map((d) => (
+                              <Chip key={d} testID={`prep-shop-${pd}-${d}`} label={dayLabel(d)} selected={g.day === d} onPress={() => { setPrepShop(pd, d === pd - 1 ? undefined : d); setShopEdit(null); }} />
+                            ))}
+                          </Row>
+                        ))}
+                    </View>
+                  )}
                   {g.rows.map(({ it, part }) => (
                     <ItemRow key={part.key} {...rowProps(it)} part={part} open={openKey === part.key} onOpen={() => setOpenKey(openKey === part.key ? null : part.key)} />
                   ))}

@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { Text } from 'react-native';
 import { PRINT_PAGES, PrintPage, printHtml } from '../../domain/print';
-import { buildShoppingList } from '../../domain/shopping';
+import { buildShoppingList, planSources, prepShopOverrides, weekShoppingSources } from '../../domain/shopping';
+import { addDays, weekStartOf } from '../../domain/dates';
+import { fridgeDays } from '../../domain/mealprep';
 import { ITEMS_DOC, decodeItems, visibleIn } from '../../domain/shopItems';
 import { rulesOf } from '../../domain/rules';
-import { useStore } from '../../store/store';
+import { activePlan, useStore } from '../../store/store';
 import { Button, Chip, Notice, Row, Sheet } from '../components';
 import { useShoppingPlan } from '../hooks';
 import { F } from '../theme';
@@ -32,7 +34,16 @@ export function PrintSheet() {
           onPress={async () => {
             if (!plan) return;
             const manual = decodeItems(store.checked[ITEMS_DOC]).filter((m) => visibleIn(m, plan.weekStart) && !m.done);
-            const items = buildShoppingList(plan, store.recipes, store.pantry, store.packs, store.profile.people ?? 1, undefined, {
+            // wie in der App: Meal Prep wird vor dem Kochtag eingekauft, auch wochenübergreifend
+            const people = store.profile.people ?? 1;
+            const next = weekStartOf(addDays(plan.weekStart, 7));
+            const nextPlan = activePlan(store.weeks[next]);
+            const { sources } = weekShoppingSources(
+              planSources(plan, store.recipes, people, { prepShop: prepShopOverrides(store.checked[plan.weekStart]) }),
+              nextPlan ? planSources(nextPlan, store.recipes, people, { prepShop: prepShopOverrides(store.checked[next]) }) : [],
+            );
+            const items = buildShoppingList(undefined, store.recipes, store.pantry, store.packs, people, sources, {
+              keepDays: fridgeDays(store.profile),
               shopDay: plan.shopDay,
               histamine: rulesOf(store.profile).histamine !== 'off',
               manual,

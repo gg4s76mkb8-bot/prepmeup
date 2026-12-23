@@ -7,7 +7,7 @@ import { mealPrepPlan, storageText } from './mealprep';
 import { recipeNutrition, scaleIngredients } from './nutrition';
 import { weekSummary } from './planner';
 import { allergenText, checkRecipe, CELIAC_NOTE, GLUTEN_NOTE, HISTAMINE_DISCLAIMER, rulesOf } from './rules';
-import { ShoppingItem, itemQtyText, usesText } from './shopping';
+import { ItemPart, ShoppingItem, groupByTrip, itemQtyText, usesText } from './shopping';
 import { Profile, Recipe, SLOTS, SLOT_LABEL, WeekPlan } from './types';
 import { fmtAmount, fmtNum } from './units';
 
@@ -51,6 +51,7 @@ ol { margin: 1mm 0 1mm 5mm; padding: 0; }
 .item { break-inside: avoid; padding: 0.8mm 0; border-bottom: 1px dotted #CDBFB6; }
 .shop .item { font-size: 9.5pt; padding: 0.6mm 0; }
 .shop .qty { float: right; }
+.shop h4 { font-size: 9.5pt; margin: 2mm 0 0.5mm; }
 .shop .use { font-size: 8pt; color: #214669; margin-left: 5.4mm; }
 .shop .hint { font-size: 8pt; color: #9C4F1C; margin-left: 5.4mm; }
 .recipe { break-inside: avoid-page; }
@@ -110,29 +111,39 @@ function recipesPage(plan: WeekPlan, recipes: Record<string, Recipe>, profile: P
 }
 
 /** Kompakte Einkaufsliste: Haken, Name, Gesamtmenge, Rezeptzuordnung, Kaufempfehlung – ohne Vorrats- und Packungsdetails. */
+const itemHtml = (it: ShoppingItem, part?: ItemPart) => {
+  const split = !!part && it.parts.length > 1;
+  const total = split ? part!.text : itemQtyText(it, 'toBuy');
+  const uses = usesText(split && part!.prep?.length ? it.uses.filter((u) => u.prepDay !== undefined && part!.prep!.includes(u.prepDay)) : it.uses);
+  const prep = it.prepHint && (!part || part.prep?.length) ? it.prepHint : '';
+  const hint = !part || !split ? it.hint : '';
+  return `<div class="item"><span class="cb"></span><b>${esc(it.name)}</b>${total ? ` <b class="qty">${esc(total)}</b>` : ''}${uses ? `<div class="use">${esc(uses)}</div>` : ''}${prep ? `<div class="hint">Meal Prep · ${esc(prep.replace(/^Meal Prep: /, ''))}</div>` : ''}${hint ? `<div class="hint">⏱ ${esc(hint)}</div>` : ''}</div>`;
+};
+
+/**
+ * Kompakte Einkaufsliste: Haken, Name, Gesamtmenge, Rezeptzuordnung, Kaufempfehlung – ohne Vorrats- und Packungsdetails.
+ * Mehrere Einkaufstage (z. B. Samstag fürs Meal Prep, Mittwoch frisch): nach Einkaufstag gegliedert.
+ */
 export function shoppingPage(plan: WeekPlan, items: ShoppingItem[], profile: Profile) {
-  const groups = new Map<string, ShoppingItem[]>();
-  const basics: string[] = [];
-  for (const it of items) {
-    if (it.basic) {
-      basics.push(it.name);
-      continue;
-    }
-    if (!it.needsPurchase) continue;
-    groups.set(it.aisle, [...(groups.get(it.aisle) ?? []), it]);
+  const basics = items.filter((i) => i.basic).map((i) => i.name);
+  const buy = items.filter((i) => !i.basic && i.needsPurchase);
+  const trips = groupByTrip(buy);
+  let body: string;
+  if (trips.length > 1) {
+    body = trips
+      .map(
+        (g) =>
+          `<h3>${esc(g.title)}</h3>${g.sub ? `<div class="muted">${esc(g.sub)}</div>` : ''}${g.rows
+            .map((r, i) => (i === 0 || g.rows[i - 1].it.aisle !== r.it.aisle ? `<h4>${esc(r.it.aisle)}</h4>` : '') + itemHtml(r.it, r.part))
+            .join('')}`,
+      )
+      .join('');
+  } else {
+    const groups = new Map<string, ShoppingItem[]>();
+    for (const it of buy) groups.set(it.aisle, [...(groups.get(it.aisle) ?? []), it]);
+    body = (trips[0] ? `<h3>${esc(trips[0].title)}</h3>${trips[0].sub ? `<div class="muted">${esc(trips[0].sub)}</div>` : ''}` : '') +
+      [...groups.entries()].map(([g, list]) => `<h4>${esc(g)}</h4>${list.map((it) => itemHtml(it)).join('')}`).join('');
   }
-  const body = [...groups.entries()]
-    .map(
-      ([g, list]) =>
-        `<h3>${esc(g)}</h3>${list
-          .map((it) => {
-            const total = itemQtyText(it, 'toBuy');
-            const uses = usesText(it.uses);
-            return `<div class="item"><span class="cb"></span><b>${esc(it.name)}</b>${total ? ` <b class="qty">${esc(total)}</b>` : ''}${uses ? `<div class="use">${esc(uses)}</div>` : ''}${it.hint ? `<div class="hint">⏱ ${esc(it.hint)}</div>` : ''}</div>`;
-          })
-          .join('')}`,
-    )
-    .join('');
   const rules = rulesOf(profile);
   return `<section class="page">${header('Einkaufsliste', plan)}${profile.people > 1 ? `<p class="muted">Für ${profile.people} Personen.</p>` : ''}<div class="cols shop">${body || '<p>Nichts zu kaufen.</p>'}</div>
 ${basics.length ? `<p class="muted">Vorrat prüfen: ${basics.map(esc).join(', ')}</p>` : ''}${rules.strictGluten ? `<div class="note">${esc(GLUTEN_NOTE)}</div>` : ''}</section>`;
