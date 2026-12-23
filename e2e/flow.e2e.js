@@ -683,6 +683,76 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(200);
     for (const f of [s1, s2, s3]) fs.rmSync(f, { force: true });
   }
+  // ── Screenshot-Import einer Bring!-Vorlage (nachgestellter App-Screenshot, neutrale Gestaltung) ──
+  {
+    const appShot = async (file, body) => {
+      const p2 = await ctx.newPage();
+      await p2.setViewportSize({ width: 390, height: 844 });
+      await p2.setContent(`<body style="margin:0;font-family:-apple-system,Helvetica,Arial;background:#f4f4f4;color:#1d1d1f">
+        <div style="display:flex;justify-content:space-between;padding:14px 26px;font-weight:600;font-size:16px"><span>13:13</span><span>LTE 80 %</span></div>
+        <div style="padding:6px 18px;font-size:17px;color:#2b6cb0">‹ Zurück</div>${body}</body>`);
+      await p2.screenshot({ path: file });
+      await p2.close();
+    };
+    const row = (n, a) => `<div style="background:#fff;border-radius:12px;margin:8px 16px;padding:12px 16px"><div style="font-size:18px;font-weight:600">${n}</div><div style="font-size:15px;color:#6b6b6b;margin-top:2px">${a}</div></div>`;
+    const row2 = (n, a) => `<div style="display:flex;justify-content:space-between;background:#fff;border-radius:12px;margin:8px 16px;padding:14px 16px;font-size:18px"><span style="font-weight:600">${n}</span><span style="color:#6b6b6b">${a}</span></div>`;
+    const b1 = path.join(SHOTS, 'tmp-bring-1.png');
+    const b2 = path.join(SHOTS, 'tmp-bring-2.png');
+    await appShot(b1, `<div style="font-size:28px;font-weight:700;padding:10px 18px">Brokkolisalat</div>
+      <div style="display:flex;gap:18px;align-items:center;padding:4px 18px 10px;font-size:18px"><span style="font-size:26px">−</span><span>4 Portionen</span><span style="font-size:26px">+</span></div>
+      ${row('Brokkoli', '250 g')}${row('Paprika', '1 Stück, rot')}${row('Äpfel', '1')}${row('Pinienkerne', '30 g')}${row('Olivenöl', '25 g')}`);
+    await appShot(b2, `${row2('Weißer Balsamico', '15 g')}${row2('Honig', '1 TL')}${row2('Senf', '1,5 TL')}${row2('Pfeffer', '½ TL')}
+      <div style="margin:22px 16px;background:#3c4d5c;color:#fff;border-radius:12px;padding:16px;text-align:center;font-size:18px;font-weight:600">Zur Liste hinzufügen</div>`);
+    await id('import-recipe').click();
+    await id('import-text-mode').click();
+    const [fc] = await Promise.all([page.waitForEvent('filechooser'), id('import-shot').click()]);
+    await fc.setFiles([b1, b2]);
+    await id('import-shot-1').waitFor();
+    await id('import-read-shots').click();
+    await page.waitForFunction(() => /Pfeffer/.test(document.querySelector('[data-testid="import-caption"]')?.value ?? ''), null, { timeout: 120000 });
+    const raw = await id('import-caption').inputValue();
+    check(raw.split('\n')[0] !== '' && /Brokkoli/.test(raw), 'Bring!-Screenshots gelesen');
+    await id('import-draft').click();
+    await id('import-review').waitFor();
+    check((await id('import-title').inputValue()) === 'Brokkolisalat', 'Bring!-Screenshot: Titel erkannt');
+    const ingTxt = await id('import-ingredients').innerText();
+    const want = [/250\s*g[\s\S]{0,20}Brokkoli/, /Paprika/, /Äpfel|Apfel/, /30\s*g[\s\S]{0,20}Pinienkerne/, /25\s*g[\s\S]{0,20}Olivenöl/, /15\s*g[\s\S]{0,20}Balsamico/, /1\s*TL[\s\S]{0,20}Honig/, /1½\s*TL[\s\S]{0,20}Senf/, /½\s*TL[\s\S]{0,20}Pfeffer/];
+    const hit = want.filter((r) => r.test(ingTxt)).length;
+    check(hit === want.length, `Bring!-Screenshot: ${hit}/${want.length} Zutaten mit Menge erkannt`);
+    check(!/Zurück|Liste hinzufügen|Portionen\s*$|13:13|LTE/m.test(ingTxt), 'Bring!-Screenshot: keine Bedienelemente oder Statusleiste als Zutat');
+    check(/4 Portionen/.test(await id('import-review').innerText()), 'Bring!-Screenshot: 4 Portionen übernommen');
+    await id('import-ingredients').scrollIntoViewIfNeeded();
+    await shot('23c-bring-screenshot-zutaten');
+    await id('sheet-close').click();
+    await page.waitForTimeout(200);
+    fs.copyFileSync(b1, path.join(SHOTS, '23d-bring-vorlage-nachgestellt.png'));
+    // Dunkelmodus
+    const b3 = path.join(SHOTS, 'tmp-bring-dark.png');
+    {
+      const p2 = await ctx.newPage();
+      await p2.setViewportSize({ width: 390, height: 600 });
+      const dr = (n, a2) => `<div style="background:#2c2c2e;border-radius:12px;margin:8px 16px;padding:12px 16px"><div style="font-size:18px;font-weight:600">${n}</div><div style="font-size:15px;color:#9a9a9f;margin-top:2px">${a2}</div></div>`;
+      await p2.setContent(`<body style="margin:0;font-family:-apple-system,Helvetica,Arial;background:#000;color:#f2f2f7"><div style="font-size:28px;font-weight:700;padding:18px">Ofengemüse</div>${dr('Karotten', '300 g')}${dr('Zucchini', '1 Stück')}${dr('Olivenöl', '2 EL')}${dr('Rosmarin', '1 Zweig')}</body>`);
+      await p2.screenshot({ path: b3 });
+      await p2.close();
+    }
+    await id('import-recipe').click();
+    await id('import-text-mode').click();
+    const [fc3] = await Promise.all([page.waitForEvent('filechooser'), id('import-shot').click()]);
+    await fc3.setFiles([b3]);
+    await id('import-shot-0').waitFor();
+    await id('import-read-shots').click();
+    await page.waitForFunction(() => /Rosmarin/.test(document.querySelector('[data-testid="import-caption"]')?.value ?? ''), null, { timeout: 60000 }).catch(() => undefined);
+    await id('import-draft').click();
+    await id('import-review').waitFor();
+    const darkIng = await id('import-ingredients').innerText();
+    const dw = [/300\s*g[\s\S]{0,20}Karotten/, /1\s*Stück[\s\S]{0,20}Zucchini/, /2\s*EL[\s\S]{0,20}Olivenöl/, /1\s*Zweig[\s\S]{0,20}Rosmarin/];
+    check((await id('import-title').inputValue()) === 'Ofengemüse' && dw.every((r) => r.test(darkIng)), `Bring!-Screenshot im Dunkelmodus: Titel und ${dw.filter((r) => r.test(darkIng)).length}/4 Zutaten mit Menge`);
+    await id('sheet-close').click();
+    await page.waitForTimeout(200);
+    fs.rmSync(b3, { force: true });
+    for (const f of [b1, b2]) fs.rmSync(f, { force: true });
+  }
   await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Spinat-Pfannkuchen' }).first().click();
   await id('recipe-detail').waitFor();
   check((await id('profile-status').count()) === 0 && (await id('suitability-card').count()) === 0, 'Detail: keine große Verträglichkeitsabfrage mehr');

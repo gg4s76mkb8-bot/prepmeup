@@ -165,6 +165,11 @@ export function parseCaption(text: string, sourceUrl?: string): RecipeDraft {
     if (/^#/.test(line) || /^(#\w+\s*)+$/.test(line)) continue; // Hashtag-Zeilen
     const sv = line.match(/(?:für|for|ergibt|makes|serves)\s+(\d+)\s*(portionen|personen|servings|portions|stück)/i) ?? line.match(/(\d+)\s*(portionen|servings)/i);
     if (sv && servings === undefined) servings = Number(sv[1]);
+    // reine Portionszeile („4 Portionen“, „Zutaten für 4 Personen“) ist keine Zutat
+    if (sv && /^[-−–]?\s*(?:zutaten\s+)?(?:für\s+)?\d+\s*(portionen|portion|personen|person|servings)\s*[+:]?$/i.test(line)) {
+      if (/^zutaten/i.test(line)) mode = 'ing';
+      continue;
+    }
     const tm = line.match(/(\d+)\s*(min|minuten|minutes)\b/i);
     if (tm && minutes === undefined && mode !== 'steps') minutes = Number(tm[1]);
     if (ING_HEAD.test(line)) {

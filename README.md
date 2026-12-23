@@ -351,6 +351,12 @@ Weitere Wege:
 
 ![Mehrere Screenshots](docs/screenshots/23a-import-mehrere-screenshots.png)
 
+**Screenshots aus Apps (z. B. Bring!-Vorlagen):** Zutat und Menge dürfen in getrennten Zeilen stehen („Brokkoli“ / „250 g“) oder nebeneinander. Bedienelemente („Zurück“, „Zur Liste hinzufügen“, Portionsregler) werden entfernt, „4 Portionen“ wird zur Portionszahl. Vor der Erkennung wird das Bild vergrößert, in Graustufen umgewandelt und im Kontrast verstärkt (Dunkelmodus wird erkannt); typische Lesefehler bei Mengen werden korrigiert (z. B. „%“ → „½“, „250 9“ → „250 g“). Getestet mit nachgestellten Vorlagen-Screenshots (hell und dunkel): Titel, Portionen und alle Zutaten mit Mengen erkannt.
+
+| Vorlage (nachgestellt) | Ergebnis |
+|---|---|
+| ![Vorlage](docs/screenshots/23d-bring-vorlage-nachgestellt.png) | ![Ergebnis](docs/screenshots/23c-bring-screenshot-zutaten.png) |
+
 ### Automatische Ernährungskategorien
 
 `src/domain/classify.ts` – nur aus Zutaten, Mengen und Nährwerten, nie aus dem Rezeptnamen. Jede Kategorie ist *ja*, *nein* oder *nicht eindeutig überprüfbar* (gestrichelter Tag mit „?“), jeweils mit Begründung hinter dem Info-Symbol. Korrektur je Kategorie möglich (mit ✎ markiert).

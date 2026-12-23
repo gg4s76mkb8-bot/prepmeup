@@ -40,6 +40,37 @@ export const siteName = (url: string) => {
 const EMOJI = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{1F1E6}-\u{1F1FF}]/gu;
 const CTA =
   /(link in (der )?bio|folg(e|t) (mir|uns)|follow|speicher(e|t)? (dir|euch)|save (this|for later)|teil(e|t) (das|dieses|mit)|tag (a|deine?n?)|markier(e|t)|kommentier|comment|like (this|für)|werbung|anzeige|\bad\b|sponsored|in kooperation|rabatt(code)?|code\s+[A-Z0-9]{3,}|gutschein|shop now|jetzt (kaufen|bestellen)|newsletter|abonnier|subscribe|mehr rezepte|more recipes|verlinkt|affiliate|\*werbung)/i;
+/** Bedienelemente aus App-Screenshots (z. B. Bring!, Rezept-Apps) – keine Rezeptinhalte */
+const APP_UI =
+  /^(alle )?(zutaten |artikel )?(zur|auf die) (einkaufs)?liste( hinzufügen| setzen)?$|^(alle )?(zutaten |artikel )?hinzufügen$|^(teilen|bearbeiten|speichern|fertig|zurück|abbrechen|mehr|vorlage|rezept|rezepte|inspirationen?|listen?|profil|suche|einstellungen|portionen?)$|^[<>‹›+\-−×✕]+$/i;
+const UNIT_WORDS = 'g|gr|kg|mg|ml|l|cl|dl|el|tl|msp|stück|stk|st|prise|prisen|bund|dose|dosen|packung|packungen|päckchen|pck|pkg|becher|zehe|zehen|scheibe|scheiben|handvoll|tasse|tassen|glas|gläser|würfel|blatt|blätter|zweig|zweige|stange|stangen|knolle|kopf|köpfe|beutel|flasche|esslöffel|teelöffel';
+/** nur eine Menge (ggf. mit Einheit und kurzem Zusatz) – in App-Screenshots oft unter dem Zutatennamen */
+const AMOUNT_ONLY = new RegExp(`^((?:ca\\.?\\s*)?(?:\\d+(?:[.,]\\d+)?(?:\\s*[½¼¾⅓⅔])?|[½¼¾⅓⅔])(?:\\s*[-–]\\s*\\d+(?:[.,]\\d+)?)?\\s*(?:${UNIT_WORDS})?\\.?)(?:\\s*,\\s*(.{1,30}))?$`, 'i');
+const HAS_AMOUNT = new RegExp(`(^|\\s)(\\d+(?:[.,]\\d+)?|[½¼¾⅓⅔])\\s*(${UNIT_WORDS})?(\\s|$)`, 'i');
+const SERVINGS_LINE = /^[-−–]?\s*(?:zutaten\s+)?(?:für\s+)?(\d+)\s*(portionen|portion|personen|person|servings)\s*[+]?$/i;
+
+/**
+ * Screenshot-Text: Name in einer Zeile, Menge darunter („Brokkoli“ / „250 g“) → „250 g Brokkoli“;
+ * Bedienelemente entfernen; „4 Portionen“ als Portionsangabe stehen lassen (nicht als Zutat).
+ */
+export function joinSplitIngredients(lines: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (APP_UI.test(l) || APP_UI.test(l.replace(/^[^\p{L}\d½¼¾]+/u, '').trim())) continue;
+    const next = lines[i + 1];
+    const m = next?.match(AMOUNT_ONLY);
+    const nameLike = l.length <= 40 && /\p{L}{2,}/u.test(l) && !HAS_AMOUNT.test(l) && !/[:.]$/.test(l) && !ING_HEAD.test(l) && !/^(zubereitung|anleitung|schritte|steps)/i.test(l) && !SERVINGS_LINE.test(l);
+    if (m && nameLike) {
+      out.push(`${m[1].trim()} ${l}${m[2] ? `, ${m[2].trim()}` : ''}`);
+      i++;
+      continue;
+    }
+    out.push(l);
+  }
+  return out;
+}
+
 const INTRO = /\b(ich|mein|meine|meinen|wir|unser|heute|endlich|ihr habt|habt ihr|leute|hey|hallo|hi\b|omg|i\b|my\b|we\b|today)\b/i;
 const ING_HEAD = /^(zutaten|ingredients|du brauchst|ihr braucht|für den teig|für das topping|für die sauce|einkaufsliste)\b/i;
 
@@ -70,7 +101,7 @@ export function cleanRecipeText(text: string): string {
     if (firstIng > 0 && i < firstIng && l.length > 40 && INTRO.test(l)) return;
     out.push(l);
   });
-  return out.join('\n');
+  return joinSplitIngredients(out).join('\n');
 }
 
 // ---------- HTML ----------
