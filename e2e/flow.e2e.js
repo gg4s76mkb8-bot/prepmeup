@@ -1621,6 +1621,19 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('back').click();
     await page.waitForTimeout(300);
     check((await page.locator('[data-testid="card-labels-r_badge"] [data-testid="label-glutenFree"]').count()) === 1, 'Rezeptübersicht: Glutenfrei-Badge auf der Karte');
+    {
+      const chips = await page.locator('[data-testid^="filter-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+      check(['filter-Glutenfrei', 'filter-Laktosefrei', 'filter-Vegan'].every((t) => chips.filter((c) => c === t).length === 1), 'Filter Glutenfrei, Laktosefrei und Vegan je einmal vorhanden');
+      await id('recipe-search').fill('');
+      await id('filter-Laktosefrei').click();
+      await page.waitForTimeout(300);
+      const ids = await page.locator('[data-testid^="recipe-r_"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid').replace('recipe-', '')));
+      const ok = await page.evaluate((ids) => ids.length > 0 && ids.every((r) => !!document.querySelector(`[data-testid="card-labels-${r}"] [data-testid="label-lactoseFree"]`)), ids);
+      check(ok, `Filter „Laktosefrei“: nur Rezepte mit Laktosefrei-Badge (${ids.length})`);
+      await id('filter-Laktosefrei').click();
+      await id('recipe-search').fill('Brokkolisalat Badge');
+      await page.waitForTimeout(300);
+    }
     // Bearbeiten: Kennzeichnung entfernen ⇒ bleibt entfernt
     await page.locator('[data-testid="recipe-r_badge"]').click();
     await id('recipe-edit').click();

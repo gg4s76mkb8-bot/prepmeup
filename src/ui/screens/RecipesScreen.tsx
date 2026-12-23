@@ -3,7 +3,7 @@ import { useRules } from '../people';
 import { CAKE_LABEL, CAKE_PIECES, isCake,} from '../../domain/cake';
 import { AltOption, applyAlternatives, profileVerdict } from '../../domain/alternatives';
 import { swapSuggestions, withSwap, withSwaps } from '../../domain/swaps';
-import { KINDS, KIND_LABEL, classifyRecipe, confirmedCategories, confirmedLabels, dietOfTag, kindsOf } from '../../domain/classify';
+import { CAT_LABEL, DIET_CATS, KINDS, KIND_LABEL, classifyRecipe, confirmedCategories, confirmedLabels, dietOfTag, kindsOf } from '../../domain/classify';
 import { profileFit } from '../../domain/fit';
 import { uid, weekStartOf } from '../../domain/dates';
 import { computeNeeds } from '../../domain/needs';
@@ -172,7 +172,8 @@ export function RecipeList() {
         {KINDS.filter((k) => Object.values(recipes).some((r) => kindsOf(r).includes(k))).map((k) => (
           <Chip key={k} testID={`filter-kind-${k}`} label={KIND_LABEL[k]} selected={kind === k} onPress={() => setQuery({ kind: kind === k ? undefined : k })} />
         ))}
-        {tags.map((t) => (
+        {/* Ernährungsfilter immer vollständig (Glutenfrei, Laktosefrei, Vegan) – folgen den Badges; danach eigene Merkmale */}
+        {[...DIET_CATS.map((id) => CAT_LABEL[id]), ...tags.filter((t) => !dietOfTag(t))].map((t) => (
           <Chip key={t} testID={`filter-${t}`} label={t} selected={filters.includes(t)} onPress={() => setQuery({ tags: filters.includes(t) ? filters.filter((x) => x !== t) : [...filters, t] })} />
         ))}
       </ScrollView>
