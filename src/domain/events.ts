@@ -324,11 +324,12 @@ export function eventSources(ev: PlanEvent, date: string, day: number, recipes: 
       kind: 'event',
       label: `${ev.title} (${date.slice(8, 10)}.${date.slice(5, 7)}.) · ${r.title}`,
       recipeTitle: r.title,
+      recipeId: r.id,
+      day,
       ingredients: r.ingredients.map((i) => ({ ...i, amount: i.amount === undefined ? undefined : i.amount * k })),
       people: ev.participants.length ? ev.participants : [ev.responsible ?? 'me'],
       eventId: ev.id,
     });
-    void day;
   }
   return out;
 }

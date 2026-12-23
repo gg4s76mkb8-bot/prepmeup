@@ -87,6 +87,8 @@ export interface AppState {
   removePantry: (foodKey: string) => void;
   setPack: (key: string, pack: PackSize | null | undefined) => void;
   toggleChecked: (w: string, key: string, sig: string) => void;
+  /** Feld im Haken-Bereich setzen oder löschen (eigene Einkaufsartikel) */
+  setChecked: (w: string, key: string, value?: string) => void;
   /** Planeintrag teilweise ändern (Personen, Portionen, Koch, gegessen, …) */
   patchEntry: (w: string, kind: PlanKind, id: string, patch: Partial<PlanEntry>) => void;
   /** Wochenplan-Metadaten (Abwesenheiten, Einkäufer, Personen) */
@@ -414,6 +416,13 @@ export const useStore = create<AppState>()(
             if (pack === undefined) delete packs[key];
             else packs[key] = pack;
             return { packs };
+          }),
+        setChecked: (w, key, value) =>
+          set((s) => {
+            const cur = { ...(s.checked[w] ?? {}) };
+            if (value === undefined) delete cur[key];
+            else cur[key] = value;
+            return { checked: { ...s.checked, [w]: cur } };
           }),
         toggleChecked: (w, key, sig) =>
           set((s) => {

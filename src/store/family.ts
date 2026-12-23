@@ -65,6 +65,8 @@ export interface FamilyState {
   setWeek: (w: string, plan: WeekPlan | undefined) => void;
   patchEntry: (w: string, id: string, patch: Partial<PlanEntry>) => void;
   toggleChecked: (w: string, key: string, sig: string) => void;
+  /** Feld im Haken-Bereich setzen oder löschen (eigene Einkaufsartikel) */
+  setChecked: (w: string, key: string, value?: string) => void;
   upsertTask: (t: FamilyTask) => void;
   setTasks: (ts: FamilyTask[]) => void;
   completeTask: (id: string, by: string, done?: boolean) => void;
@@ -238,6 +240,13 @@ export const useFamily = create<FamilyState>()(
           const p = s.weeks[w];
           if (!p) return {};
           return { weeks: { ...s.weeks, [w]: { ...p, entries: p.entries.map((e) => (e.id === id ? { ...e, ...patch } : e)) } } };
+        }),
+      setChecked: (w, key, value) =>
+        set((s) => {
+          const cur = { ...(s.checked[w] ?? {}) };
+          if (value === undefined) delete cur[key];
+          else cur[key] = value;
+          return { checked: { ...s.checked, [w]: cur } };
         }),
       toggleChecked: (w, key, sig) =>
         set((s) => {

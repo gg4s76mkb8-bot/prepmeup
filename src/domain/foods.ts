@@ -23,6 +23,10 @@ export const AISLES = [
   'Öle, Saucen & Gewürze',
   'Tiefkühl',
   'Getränke & Pflanzendrinks',
+  'Vorratsprodukte',
+  'Haushalt',
+  'Drogerie & Hygiene',
+  'Tierbedarf',
   'Sonstiges',
 ] as const;
 export type Aisle = (typeof AISLES)[number];

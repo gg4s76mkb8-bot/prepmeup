@@ -103,7 +103,7 @@ export interface Recipe {
   /** Rezeptidee aus reinem Link – Zutaten/Schritte noch nicht ergänzt */
   isIdea?: boolean;
   /** Welche Felder aus der Quelle übernommen wurden */
-  importInfo?: { from: 'instagram' | 'generator' | 'web' | 'pinterest' | 'text'; taken: string[]; missing: string[]; site?: string };
+  importInfo?: { from: 'instagram' | 'generator' | 'web' | 'pinterest' | 'text' | 'bring'; taken: string[]; missing: string[]; site?: string };
   /** Rezeptarten (Mehrfachauswahl) – bestimmen die Mahlzeiten im Wochenplan */
   kinds?: import('./classify').RecipeKind[];
   /** Nutzerkorrektur der automatisch erkannten Ernährungskategorien */
@@ -338,6 +338,24 @@ export interface Profile {
   dietFilters: string[];
   rules: DietRules;
   onboarded: boolean;
+}
+
+/** Eigener Artikel auf der Einkaufsliste (unabhängig von Rezepten und Wochenplan). */
+export interface ShopItem {
+  id: string;
+  name: string;
+  amount?: number;
+  unit?: Unit;
+  /** Kategorie (automatisch vorgeschlagen, änderbar) */
+  aisle?: string;
+  /** gewünschter Einkaufstag (0 = Mo … 6 = So) */
+  day?: number;
+  /** Woche, in der der Artikel hinzugefügt wurde – nicht erledigte Artikel bleiben in Folgewochen stehen */
+  week: string;
+  done?: boolean;
+  doneWeek?: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface PantryItem {

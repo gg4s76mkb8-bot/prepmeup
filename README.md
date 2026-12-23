@@ -291,6 +291,26 @@ Die Web-App ist zusätzlich mit `noindex` markiert und erscheint nicht in Suchma
 
 Hinweis: Die Referenzwerte für Kinder (Energie, Protein, Portionsgrößen nach Altersgruppen) sind Orientierungswerte und sollten fachlich (Kinderärztin/-arzt bzw. Ernährungsfachkraft) validiert werden. Für Kinder gibt es bewusst keine Erwachsenenformeln, kein Kaloriendefizit und keine Diäten.
 
+## Einkaufsliste: kompakt, mit Rezeptzuordnung und Frischeplanung
+
+![Einkaufsliste kompakt](docs/screenshots/20b-einkauf-kompakt.png)
+
+- **Kompakte Kacheln:** Haken, Symbol, Name und Gesamtmenge; darunter klein in Navy die Rezeptzuordnung mit Kalender-Symbol („Für Mo. · Nudelsalat (3)“ – bei Stück nur die Zahl, sonst mit Einheit). Rezeptnamen öffnen das Rezept. Bedarf exakt, Vorrat, Kaufen, gerundete Packungen, Herkunft und Packungsgröße stehen in der aufgeklappten Ansicht.
+- **Frischeplanung** (`src/domain/freshness.ts`): Fisch, Hackfleisch, Fleisch/Geflügel, Aufschnitt, frische Milchprodukte, empfindliches und haltbareres Obst & Gemüse, Tiefkühl- und Vorratsware. Aus dem tatsächlichen Kochtag (Meal Prep: Kochtag der Charge) entsteht ein Kaufhinweis mit Uhr-Symbol im warmen Ton, z. B. „Am Mi. frisch kaufen“, „Am Do. oder Fr. kaufen“ oder „Frisch kaufen: Mi. (300 g), Fr. (600 g)“. Haltbares und Tiefkühlware bekommen keinen Hinweis. Bei Histaminintoleranz gelten kürzere Zeiten; die Hinweise empfehlen frische oder tiefgekühlte Ware, rasches Kühlen und Auftauen im Kühlschrank – Einfrieren baut vorhandenes Histamin nicht ab, keine Garantie. Alle Zeiten sind Richtwerte; Verbrauchsdatum und Kühlung des Produkts gehen vor.
+- **Ansicht umschalten:** „Nach Kategorie“ oder „Nach Einkaufstag“ („Montag – Wocheneinkauf“, „Mittwoch – Frischeinkauf“). Aufgeteilte Einkäufe werden einzeln abgehakt, ohne doppelte Artikel oder Mengen.
+- **Eigene Artikel** („+ Artikel hinzufügen“): Name, optional Menge, Einheit, Kategorie (automatisch erkannt, z. B. Toilettenpapier → Haushalt, Zahnpasta → Drogerie & Hygiene) und Wunsch-Einkaufstag, mit Vorschlägen beim Tippen. Gleiche Artikel werden zusammengeführt, eigene Mengen kommen zum Rezeptbedarf hinzu und bleiben intern unterscheidbar. Eigene Artikel bleiben bei Planänderungen und in Folgewochen stehen, bis sie abgehakt sind, und werden persönlich bzw. in der Familienliste synchronisiert (je Artikel ein Feld – gleichzeitiges Bearbeiten überschreibt nichts).
+- **Neue Kategorien:** Vorratsprodukte, Haushalt, Drogerie & Hygiene, Tierbedarf (bestehende bleiben).
+- **Drucken/PDF:** kompakt mit Haken, Gesamtmenge, Rezeptzuordnung, Kaufhinweis und eigenen Artikeln – ohne Vorrats- und Packungsdetails.
+
+### Aus Bring! importieren
+
+Bring! bietet keine öffentliche Schnittstelle, um Rezepte eines Kontos auszulesen. Prepmeup fragt deshalb keine Bring!-Zugangsdaten ab und nutzt keine inoffiziellen Schnittstellen. Über „Aus Bring! importieren“ im Import:
+
+1. **Teilen-Link:** In Bring! Rezept öffnen → Teilen → Link einfügen (oder direkt an Prepmeup teilen). Enthält der Link die Originalseite (Parameter `url`), lädt Prepmeup diese wie jeden Weblink – mit Foto (dauerhaft im Medienspeicher), Zutaten, Mengen, Portionen, Schritten und Zeit. Nährwerte, Badges, Hinweise und Alternativen werden automatisch berechnet.
+2. **Eigene Bring!-Rezepte:** Text kopieren oder Screenshot wählen – über den vorhandenen Text-/Screenshot-Import.
+
+Fehlende Angaben werden markiert, nie erfunden. Ist ein Rezept schon vorhanden (gleiche Originalseite oder gleicher Titel), weist der Import darauf hin. Mehrere Rezepte werden nacheinander übernommen. Der Export Prepmeup → Bring! bleibt unverändert.
+
 ## Rezeptimport, Kategorien, Nährwerte und Alternativen
 
 | Link einfügen | Prüfen | Alternative per Rädchen | Nährwerte |

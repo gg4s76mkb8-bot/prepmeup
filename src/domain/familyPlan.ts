@@ -227,6 +227,8 @@ export function familyMealSources(plan: WeekPlan, recipes: Record<string, Recipe
         kind: 'meal',
         label: `${DAY[e.day]} · ${SLOT_LABEL[e.slot]} · ${r.title} (${p.diner.name})`,
         recipeTitle: r.title,
+        recipeId: r.id,
+        day: e.day,
         ingredients: p.ingredients,
         people: [p.diner.id],
       });

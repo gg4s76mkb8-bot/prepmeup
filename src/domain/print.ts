@@ -7,7 +7,7 @@ import { mealPrepPlan, storageText } from './mealprep';
 import { recipeNutrition, scaleIngredients } from './nutrition';
 import { weekSummary } from './planner';
 import { allergenText, checkRecipe, CELIAC_NOTE, GLUTEN_NOTE, HISTAMINE_DISCLAIMER, rulesOf } from './rules';
-import { ShoppingItem, itemQtyText } from './shopping';
+import { ShoppingItem, itemQtyText, usesText } from './shopping';
 import { Profile, Recipe, SLOTS, SLOT_LABEL, WeekPlan } from './types';
 import { fmtAmount, fmtNum } from './units';
 
@@ -49,6 +49,10 @@ ol { margin: 1mm 0 1mm 5mm; padding: 0; }
 .cols { columns: 2; column-gap: 8mm; }
 .cb { display: inline-block; width: 3.4mm; height: 3.4mm; border: 1.2px solid #214669; border-radius: 0.8mm; margin-right: 2mm; vertical-align: -0.5mm; }
 .item { break-inside: avoid; padding: 0.8mm 0; border-bottom: 1px dotted #CDBFB6; }
+.shop .item { font-size: 9.5pt; padding: 0.6mm 0; }
+.shop .qty { float: right; }
+.shop .use { font-size: 8pt; color: #214669; margin-left: 5.4mm; }
+.shop .hint { font-size: 8pt; color: #9C4F1C; margin-left: 5.4mm; }
 .recipe { break-inside: avoid-page; }
 .label { display: inline-block; width: 48%; border: 1.5px dashed #214669; border-radius: 2mm; padding: 2mm; margin: 1mm 1% 1mm 0; font-size: 9pt; break-inside: avoid; }
 `;
@@ -105,28 +109,33 @@ function recipesPage(plan: WeekPlan, recipes: Record<string, Recipe>, profile: P
   return `<section class="page">${header('Rezepte', plan)}${blocks.join('') || '<p>Keine Rezepte geplant.</p>'}</section>`;
 }
 
-function shoppingPage(plan: WeekPlan, items: ShoppingItem[], profile: Profile) {
+/** Kompakte Einkaufsliste: Haken, Name, Gesamtmenge, Rezeptzuordnung, Kaufempfehlung – ohne Vorrats- und Packungsdetails. */
+export function shoppingPage(plan: WeekPlan, items: ShoppingItem[], profile: Profile) {
   const groups = new Map<string, ShoppingItem[]>();
+  const basics: string[] = [];
   for (const it of items) {
-    if (!it.needsPurchase && !it.basic) continue;
-    const g = it.basic ? 'Vorrat prüfen' : it.aisle;
-    groups.set(g, [...(groups.get(g) ?? []), it]);
+    if (it.basic) {
+      basics.push(it.name);
+      continue;
+    }
+    if (!it.needsPurchase) continue;
+    groups.set(it.aisle, [...(groups.get(it.aisle) ?? []), it]);
   }
   const body = [...groups.entries()]
     .map(
       ([g, list]) =>
         `<h3>${esc(g)}</h3>${list
           .map((it) => {
-            const exact = itemQtyText(it, 'toBuy');
-            const rounded = it.lines.some((l) => l.buy !== undefined && Math.abs(l.buy - l.toBuy) > 1e-6) ? itemQtyText(it, 'buy') : '';
-            return `<div class="item"><span class="cb"></span><b>${esc(it.name)}</b> ${it.basic ? '' : esc(exact)}${rounded ? ` <span class="muted">(Einkauf gerundet: ${esc(rounded)})</span>` : ''}</div>`;
+            const total = itemQtyText(it, 'toBuy');
+            const uses = usesText(it.uses);
+            return `<div class="item"><span class="cb"></span><b>${esc(it.name)}</b>${total ? ` <b class="qty">${esc(total)}</b>` : ''}${uses ? `<div class="use">${esc(uses)}</div>` : ''}${it.hint ? `<div class="hint">⏱ ${esc(it.hint)}</div>` : ''}</div>`;
           })
           .join('')}`,
     )
     .join('');
   const rules = rulesOf(profile);
-  return `<section class="page">${header('Einkaufsliste', plan)}${profile.people > 1 ? `<p class="muted">Für ${profile.people} Personen.</p>` : ''}<div class="cols">${body || '<p>Nichts zu kaufen.</p>'}</div>
-${rules.strictGluten ? `<div class="note">${esc(GLUTEN_NOTE)}</div>` : ''}</section>`;
+  return `<section class="page">${header('Einkaufsliste', plan)}${profile.people > 1 ? `<p class="muted">Für ${profile.people} Personen.</p>` : ''}<div class="cols shop">${body || '<p>Nichts zu kaufen.</p>'}</div>
+${basics.length ? `<p class="muted">Vorrat prüfen: ${basics.map(esc).join(', ')}</p>` : ''}${rules.strictGluten ? `<div class="note">${esc(GLUTEN_NOTE)}</div>` : ''}</section>`;
 }
 
 function mealPrepPage(plan: WeekPlan, recipes: Record<string, Recipe>, profile: Profile) {

@@ -20,7 +20,8 @@ import { useFamily } from '../../store/family';
 import { useStore } from '../../store/store';
 import { Button, IconButton, Chip, Field, Notice, Row, Sheet, Stepper, Tag } from '../components';
 import { FoodThumb } from '../FoodThumb';
-import { useFamilyCtx, useRules } from '../people';
+import { useAllRecipes, useFamilyCtx, useRules } from '../people';
+import { bringOriginalUrl, findDuplicate, isBringLink } from '../../domain/bring';
 import { AltToggle, AltWheel, ConfirmedCats, NutritionFocus, Picks, ProfileCard, mergeHints, optKey } from '../recipeParts';
 import { swapSuggestions, withSwaps } from '../../domain/swaps';
 import { hintText, ingredientHints } from '../../domain/hints';
@@ -31,6 +32,14 @@ const IMPORT_PROXY = process.env.EXPO_PUBLIC_IMPORT_PROXY;
 const OEMBED_TOKEN = process.env.EXPO_PUBLIC_IG_OEMBED_TOKEN;
 
 type Phase = 'link' | 'loading' | 'review';
+
+const BRING_HELP = [
+  'Bring! bietet keine öffentliche Schnittstelle für Rezepte. Prepmeup fragt keine Bring!-Zugangsdaten ab und liest nichts aus deinem Konto.',
+  '1. In Bring! das Rezept öffnen → Teilen → Link kopieren (oder direkt an Prepmeup teilen) und oben einfügen. Stammt es von einer Website, lädt Prepmeup die Originalseite mit Foto, Zutaten und Schritten.',
+  '2. Eigene Bring!-Rezepte: Zutaten und Schritte als Text kopieren und unten einfügen – oder einen Screenshot wählen.',
+  'Mehrere Rezepte bitte nacheinander übernehmen. Fehlende Angaben werden markiert, nie erfunden.',
+];
+const BRING_NO_URL = 'Dieser Bring!-Link enthält keine Originalseite. Bitte Zutaten und Schritte in Bring! als Text kopieren und hier einfügen – oder einen Screenshot wählen.';
 
 const FAIL_TEXT: Record<ImportError | 'instagram', string> = {
   blocked: 'Die Seite gibt ihre Inhalte nicht frei. Füge den Rezepttext ein – den Rest erledigt Prepmeup.',
@@ -134,6 +143,9 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const [altMode, setAltMode] = useState(false);
   const [openAlt, setOpenAlt] = useState<string | undefined>();
   const [toFamily, setToFamily] = useState(false);
+  const [bringMode, setBringMode] = useState(false);
+  const [viaBring, setViaBring] = useState(false);
+  const allRecipes = useAllRecipes();
   const url = extractUrl(link);
   const busy = useRef(0);
 
@@ -152,8 +164,22 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     setPhase('review');
   };
 
-  const analyze = async (u = url) => {
-    if (!u) return;
+  const analyze = async (link0 = url) => {
+    if (!link0) return;
+    let u = link0;
+    // Bring!-Link: nur die darin enthaltene Originalseite wird geladen (keine Bring!-Schnittstelle, keine Zugangsdaten)
+    if (isBringLink(link0)) {
+      setBringMode(true);
+      const orig = bringOriginalUrl(link0);
+      if (!orig) {
+        setFail(BRING_NO_URL);
+        setTextMode(true);
+        setPhase('link');
+        return;
+      }
+      u = orig;
+      setViaBring(true);
+    } else setViaBring(false);
     const run = ++busy.current;
     setPhase('loading');
     setFail(undefined);
@@ -232,13 +258,15 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const altSuggestions = useMemo(() => (base ? swapSuggestions(base, rules) : []), [base, rules]);
   const altFor = Object.fromEntries(altSuggestions.map((x) => [x.ingredientId, x]));
   const famOk = fam.active && fam.can('editRecipes');
+  const dup = useMemo(() => (draft ? findDuplicate(Object.values(allRecipes), title || draft.title, draft.sourceUrl) : undefined), [draft, title, allRecipes]);
 
   const save = async () => {
     if (!base || !draft) return;
     // gewähltes Webfoto möglichst in den eigenen Medienspeicher übernehmen (sonst bleibt die https-Adresse)
     const kept = await keepImportedPhoto(base.photoUri).catch(() => base.photoUri);
     // gewählte Alternativen direkt übernehmen – das Original bleibt im Rezept erhalten (jederzeit zurückwechselbar)
-    const r = withSwaps({ ...base, photoUri: kept, title: title.trim() || base.title }, Object.fromEntries(pickList.map((p) => [p.ingredientId, p.opt.foodId])));
+    const info = base.importInfo && (viaBring || bringMode) ? { ...base.importInfo, from: 'bring' as const } : base.importInfo;
+    const r = withSwaps({ ...base, importInfo: info, photoUri: kept, title: title.trim() || base.title }, Object.fromEntries(pickList.map((p) => [p.ingredientId, p.opt.foodId])));
     if (toFamily && famOk) upsertFam({ ...r, familyId: fam.family?.id });
     else store.upsertRecipe(r);
     const msg = 'Rezept gespeichert';
@@ -291,13 +319,25 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
           />
           {link.length > 0 && (
             <Text testID="import-link-status" style={[F.tiny, { fontFamily: FONT[700], color: url ? C.navy : C.ink }]}>
-              {url ? `${detectSource(url) === 'instagram' ? 'Instagram' : detectSource(url) === 'pinterest' ? 'Pinterest' : siteName(url)}-Link erkannt` : 'Kein gültiger Link'}
+              {url ? `${isBringLink(url) ? 'Bring!' : detectSource(url) === 'instagram' ? 'Instagram' : detectSource(url) === 'pinterest' ? 'Pinterest' : siteName(url)}-Link erkannt` : 'Kein gültiger Link'}
             </Text>
           )}
           <Row>
             <Button testID="import-paste" icon="clipboard-outline" label="Einfügen" kind="soft" onPress={paste} />
             <Button testID="import-analyze" icon="sparkles-outline" label={phase === 'loading' ? 'Wird erkannt …' : 'Rezept erkennen'} kind="accent" disabled={!url || phase === 'loading'} onPress={() => void analyze()} />
           </Row>
+          {!bringMode ? (
+            <Button testID="import-bring" icon="basket-outline" label="Aus Bring! importieren" kind="ghost" small onPress={() => { setBringMode(true); setTextMode(true); }} />
+          ) : (
+            <View testID="import-bring-help" style={{ gap: 4, borderLeftWidth: 3, borderLeftColor: C.pink, paddingLeft: S.sm }}>
+              <Text style={[F.small, { fontFamily: FONT[700], color: C.navy }]}>Aus Bring! importieren</Text>
+              {BRING_HELP.map((t) => (
+                <Text key={t} style={F.tiny}>
+                  {t}
+                </Text>
+              ))}
+            </View>
+          )}
           {phase === 'loading' && (
             <Row gap={8} testID="import-loading">
               <ActivityIndicator color={C.navy} />
@@ -335,6 +375,13 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
 
       {phase === 'review' && draft && base && adapted && verdict && (
         <View style={{ gap: S.lg }} testID="import-review">
+          {dup && (
+            <Row testID="import-duplicate" gap={6} style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <Ionicons name="copy-outline" size={15} color={C.mark} accessibilityElementsHidden />
+              <Text style={[F.small, { flex: 1, color: C.ink }]}>Schon vorhanden: „{dup.title}“. Speichern legt ein zweites Rezept an.</Text>
+              <Button testID="import-open-duplicate" small kind="soft" label="Vorhandenes öffnen" onPress={() => { ui.close(); ui.openRecipe(dup.id, { force: true }); }} />
+            </Row>
+          )}
           {/* Foto (mit Quelle) + alternative Bildauswahl */}
           <View style={{ gap: S.sm }}>
             <View>

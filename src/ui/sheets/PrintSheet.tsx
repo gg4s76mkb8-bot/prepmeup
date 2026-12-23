@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Text } from 'react-native';
 import { PRINT_PAGES, PrintPage, printHtml } from '../../domain/print';
 import { buildShoppingList } from '../../domain/shopping';
+import { ITEMS_DOC, decodeItems, visibleIn } from '../../domain/shopItems';
+import { rulesOf } from '../../domain/rules';
 import { useStore } from '../../store/store';
 import { Button, Chip, Notice, Row, Sheet } from '../components';
 import { useShoppingPlan } from '../hooks';
@@ -29,7 +31,12 @@ export function PrintSheet() {
           disabled={!plan || pages.length === 0}
           onPress={async () => {
             if (!plan) return;
-            const items = buildShoppingList(plan, store.recipes, store.pantry, store.packs, store.profile.people ?? 1);
+            const manual = decodeItems(store.checked[ITEMS_DOC]).filter((m) => visibleIn(m, plan.weekStart) && !m.done);
+            const items = buildShoppingList(plan, store.recipes, store.pantry, store.packs, store.profile.people ?? 1, undefined, {
+              shopDay: plan.shopDay,
+              histamine: rulesOf(store.profile).histamine !== 'off',
+              manual,
+            });
             const order = PRINT_PAGES.map((p) => p.id).filter((p) => pages.includes(p));
             const ok = await printDocument(printHtml(order, plan, store.recipes, store.profile, items));
             ui.showToast(ok ? 'Druckdialog geöffnet – auch „Als PDF sichern“ ist möglich' : 'Drucken ist auf diesem Gerät nicht verfügbar');

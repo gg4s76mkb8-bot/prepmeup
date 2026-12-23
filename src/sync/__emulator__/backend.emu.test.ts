@@ -441,6 +441,25 @@ describe('Familie: Rollen, Einladungen, Datenschutz, Live-Sync', () => {
     await until(() => fb.getState().checked[w]?.['food:reis'] === undefined);
   });
 
+  test('Einkaufsliste: eigene Artikel – hinzufügen, bearbeiten, abhaken und löschen auf zwei Geräten', async () => {
+    const D = '_items';
+    const item = (o: Record<string, unknown>) => JSON.stringify({ week: '2026-12-14', createdAt: 1, updatedAt: 1, ...o });
+    fa.setState({ checked: { ...fa.getState().checked, [D]: { ...(fa.getState().checked[D] ?? {}), k1: item({ id: 'k1', name: 'Klopapier', aisle: 'Haushalt' }) } } });
+    fb.setState({ checked: { ...fb.getState().checked, [D]: { ...(fb.getState().checked[D] ?? {}), z1: item({ id: 'z1', name: 'Zahnpasta', aisle: 'Drogerie & Hygiene' }) } } });
+    await Promise.all([ea.flush(), eb.flush()]);
+    await until(() => !!fa.getState().checked[D]?.z1 && !!fb.getState().checked[D]?.k1);
+    // Bearbeiten (Menge) und Abhaken auf dem anderen Gerät
+    fb.setState({ checked: { ...fb.getState().checked, [D]: { ...fb.getState().checked[D], k1: item({ id: 'k1', name: 'Klopapier', aisle: 'Haushalt', amount: 2, unit: 'Packung', done: true, doneWeek: '2026-12-14' }) } } });
+    await eb.flush();
+    await until(() => JSON.parse(fa.getState().checked[D]?.k1 ?? '{}').amount === 2);
+    expect(JSON.parse(fa.getState().checked[D].k1).done).toBe(true);
+    // Löschen
+    const { z1: _z, ...rest } = fa.getState().checked[D];
+    fa.setState({ checked: { ...fa.getState().checked, [D]: rest } });
+    await ea.flush();
+    await until(() => fb.getState().checked[D]?.z1 === undefined);
+  });
+
   test('Rechte: Wochenplan nur mit Planungsrecht; Aufgaben erledigen dürfen alle', async () => {
     const tom = partner.auth.currentUser!.uid;
     // Admin entzieht Tom das Planungsrecht

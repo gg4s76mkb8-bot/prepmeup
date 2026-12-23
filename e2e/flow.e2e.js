@@ -319,7 +319,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await firstCheck.click();
   check((await firstCheck.getAttribute('aria-checked')) === 'true', 'Einkaufsposition abgehakt');
   const firstRow = page.locator('[data-testid^="shop-"]:not([data-testid="shop-filter"])').first();
-  await firstRow.locator('[role="button"]').first().click();
+  await shot('06-einkauf-vorher');
+  await firstRow.locator('[data-testid^="open-"]').first().click({ position: { x: 8, y: 8 } });
   check((await page.locator('[data-testid^="sources-"]').first().innerText()).includes('Herkunft'), 'Einkauf zeigt Herkunft je Artikel');
   await id('bring-export').click();
   await id('share-sheet').waitFor();
@@ -327,6 +328,85 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   check(lines.length > 3 && new Set(lines).size === lines.length, `Bring!-Export: eine Zeile je Artikel, keine Dubletten (${lines.length})`);
   await id('sheet-close').click();
   await shot('06-einkauf');
+
+  // ── Einkaufsliste: kompakte Kacheln, Rezeptzuordnung, eigene Artikel, Ansicht nach Einkaufstag ──
+  {
+    const use = page.locator('[data-testid^="uses-"]').first();
+    const ut = (await use.innerText()).replace(/[^\p{L}\p{N}().,·: ]/gu, '').trim();
+    check(/^Für (Mo|Di|Mi|Do|Fr|Sa|So)\. · /.test(ut), `Kachel zeigt Rezeptzuordnung mit Wochentag („${ut.slice(0, 40)}…“)`);
+    const row = page.locator('[data-testid^="shop-"]', { has: page.locator('[data-testid^="uses-"]') }).first();
+    const rowId = await row.getAttribute('data-testid');
+    const k = rowId.slice(5);
+    if (await id(`details-${k}`).count()) await id(`open-${k}`).click({ position: { x: 8, y: 8 } });
+    check((await id(`details-${k}`).count()) === 0 && !/Bedarf exakt/.test(await row.innerText()), 'Zugeklappt: keine Details (Bedarf/Vorrat/gerundet)');
+    const h = (await row.boundingBox()).height;
+    check(h < 110, `Kachel kompakt (${Math.round(h)} px hoch)`);
+    await id(`open-${k}`).click({ position: { x: 8, y: 8 } });
+    check(/Bedarf exakt/.test(await id(`details-${k}`).innerText()), 'Aufgeklappt: Bedarf exakt, Vorrat, Kaufen');
+    await id(`open-${k}`).click({ position: { x: 8, y: 8 } });
+    // Rezeptname öffnet das Rezept
+    const link = page.locator('[data-testid^="use-"]').first();
+    const lt = await link.innerText();
+    await link.click();
+    await id('recipe-detail').waitFor();
+    check((await page.evaluate(() => document.body.innerText)).includes(lt), `Rezeptname in der Zuordnung öffnet das Rezept (${lt})`);
+    await id('tab-einkauf').click();
+    await page.waitForTimeout(300);
+    // eigener Artikel
+    await id('add-item').click();
+    await id('item-sheet').waitFor();
+    await id('item-name').fill('Toil');
+    check((await id('item-suggestions').innerText()).includes('Toilettenpapier'), 'Vorschläge beim Tippen (Toilettenpapier)');
+    await page.locator('[data-testid="item-suggestions"] >> text=Toilettenpapier').first().click();
+    check((await id('item-aisles').locator('[aria-checked="true"], [aria-selected="true"]').first().innerText()).includes('Haushalt'), 'Kategorie automatisch: Toilettenpapier → Haushalt');
+    await id('item-amount').fill('1');
+    await page.locator('[data-testid="item-sheet"] >> text=Packung').first().click();
+    await shot('20a-artikel-hinzufuegen');
+    await id('item-save').click();
+    await page.waitForTimeout(300);
+    const tp = page.locator('[data-testid^="shop-"]', { hasText: 'Toilettenpapier' }).first();
+    check((await tp.count()) === 1 && (await tp.locator('[data-testid^="uses-"]').count()) === 0, 'Eigener Artikel ohne leere Rezeptzuordnung');
+    const body = await page.evaluate(() => document.body.innerText);
+    check(body.indexOf('Haushalt') > -1 && body.indexOf('Toilettenpapier') > body.indexOf('Haushalt'), 'Eigener Artikel in Kategorie „Haushalt“');
+    // schnell hinzufügen per Eingabetaste
+    await id('add-item').click();
+    await id('item-name').fill('Zahnpasta');
+    await id('item-name').press('Enter');
+    await page.waitForTimeout(300);
+    check((await page.locator('[data-testid^="shop-"]', { hasText: 'Zahnpasta' }).count()) === 1 && (await page.evaluate(() => document.body.innerText)).includes('Drogerie & Hygiene'), 'Schnell hinzufügen: Zahnpasta → Drogerie & Hygiene');
+    // bearbeiten, abhaken, löschen
+    const zp = page.locator('[data-testid^="shop-"]', { hasText: 'Zahnpasta' }).first();
+    const zk = (await zp.getAttribute('data-testid')).slice(5);
+    await id(`open-${zk}`).click({ position: { x: 8, y: 8 } });
+    await page.locator(`[data-testid="details-${zk}"] [data-testid^="edit-item-"]`).click();
+    await id('item-amount').fill('2');
+    await id('item-save').click();
+    await page.waitForTimeout(300);
+    check(/2 Stück/.test(await id(`buy-${zk}`).innerText()), 'Eigener Artikel bearbeitet (2 Stück)');
+    await id(`check-${zk}`).click();
+    check((await id(`check-${zk}`).getAttribute('aria-checked')) === 'true', 'Eigener Artikel abgehakt');
+    await id(`check-${zk}`).click();
+    await page.locator(`[data-testid="details-${zk}"] [data-testid^="del-item-"]`).click();
+    await page.waitForTimeout(300);
+    check((await page.locator('[data-testid^="shop-"]', { hasText: 'Zahnpasta' }).count()) === 0, 'Eigener Artikel gelöscht');
+    await shot('20b-einkauf-kompakt');
+    // Ansicht nach Einkaufstag
+    await id('view-toggle').locator('text=Nach Einkaufstag').click();
+    await page.waitForTimeout(300);
+    const trips = page.locator('[data-testid^="trip-"]');
+    check((await trips.count()) >= 1 && /– Wocheneinkauf/.test(await trips.first().innerText()), 'Ansicht nach Einkaufstag: „… – Wocheneinkauf“');
+    const keys = await page.locator('[data-testid^="trip-"] [data-testid^="check-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+    check(keys.length > 0 && new Set(keys).size === keys.length, `Nach Einkaufstag: keine doppelten Einträge (${keys.length})`);
+    await shot('20c-einkauf-nach-tag');
+    await id('view-toggle').locator('text=Nach Kategorie').click();
+    await page.waitForTimeout(200);
+    const hinted = page.locator('[data-testid^="shop-"]', { has: page.locator('[data-testid^="hint-"]') }).first();
+    if (await hinted.count()) {
+      await hinted.scrollIntoViewIfNeeded();
+      await hinted.screenshot({ path: path.join(SHOTS, '20d-kaufhinweis.png') });
+      check(/kaufen/.test(await hinted.locator('[data-testid^="hint-"]').innerText()), `Kaufhinweis mit Uhr-Symbol („${(await hinted.locator('[data-testid^="hint-"]').innerText()).trim()}“)`);
+    }
+  }
 
   // ── Design-Modus wechseln ──
   await id('tab-profil').click();
@@ -481,6 +561,31 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     const card = await page.locator('[data-testid^="recipe-r_"]').first().innerText();
     check(/\d+ kcal · [\d,]+ g Protein pro Portion/.test(card) && !card.includes('?') && !card.includes('Verträglichkeit prüfen'), 'Rezeptkarte: kcal und Protein pro Portion, keine offenen Merkmale');
   }
+  // ── Aus Bring! importieren: Teilen-Link mit Originalseite, klare Grenzen, Dublettenprüfung ──
+  {
+    await id('import-recipe').click();
+    await id('import-bring').click();
+    const help = await id('import-bring-help').innerText();
+    check(/keine öffentliche Schnittstelle/.test(help) && /keine Bring!-Zugangsdaten/.test(help) && (await id('import-caption').count()) === 1, 'Bring!: Wege und Grenzen erklärt (Link, Text, Screenshot), keine Zugangsdaten');
+    await id('import-link').fill('https://api.getbring.com/rest/bringrecipes/deeplink?url=https%3A%2F%2Frezepte.example%2Fspinat-pfannkuchen&source=web&baseQuantity=4');
+    check((await id('import-link-status').innerText()) === 'Bring!-Link erkannt', 'Bring!-Link erkannt');
+    await shot('21a-bring-import');
+    await id('import-analyze').click();
+    await id('import-review').waitFor();
+    check((await id('import-title').inputValue()) === 'Spinat-Pfannkuchen' && (await id('import-source-badge').innerText()).includes('rezepte.example'), 'Bring!: Originalseite geladen (Titel, Foto, Quelle)');
+    check((await id('import-ingredients').innerText()).includes('Weizenmehl'), 'Bring!: Zutaten mit Mengen übernommen');
+    check((await id('import-duplicate').innerText()).includes('Schon vorhanden'), 'Bring!: Dublette erkannt („Schon vorhanden“)');
+    await shot('21b-bring-dublette');
+    await id('sheet-close').click();
+    await page.waitForTimeout(200);
+    await id('import-recipe').click();
+    await id('import-link').fill('https://api.getbring.com/rest/bringrecipes/deeplink?source=app');
+    await id('import-analyze').click();
+    await page.waitForTimeout(300);
+    check((await page.evaluate(() => document.body.innerText)).includes('enthält keine Originalseite') && (await id('import-caption').count()) === 1, 'Bring!-Link ohne Originalseite: Hinweis auf Text/Screenshot');
+    await id('sheet-close').click();
+    await page.waitForTimeout(200);
+  }
   await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Spinat-Pfannkuchen' }).first().click();
   await id('recipe-detail').waitFor();
   check((await id('profile-status').count()) === 0 && (await id('suitability-card').count()) === 0, 'Detail: keine große Verträglichkeitsabfrage mehr');
@@ -576,6 +681,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('recipe-search').fill('');
   await id('tab-einkauf').click();
   check((await page.locator('[data-testid^="check-"]').first().getAttribute('aria-checked')) === 'true', 'Nach Neustart: Haken erhalten');
+  check((await page.locator('[data-testid^="shop-"]', { hasText: 'Toilettenpapier' }).count()) === 1, 'Nach Neustart: eigener Artikel bleibt erhalten');
 
   // Single-User: keine Familien-Elemente
   check((await id('tab-familie').count()) === 0, 'Ohne Familie kein Familien-Tab (keine Überladung)');
@@ -1202,6 +1308,16 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('tab-woche').click();
     await page.waitForTimeout(300);
     if (name === 'quer') await shot('11-ipad-quer');
+    {
+      await id('tab-einkauf').click();
+      await page.waitForTimeout(300);
+      if (await page.locator('text=Meine Liste').count()) await page.locator('text=Meine Liste').first().click();
+      await page.waitForTimeout(200);
+      const r = page.locator('[data-testid^="shop-"]', { has: page.locator('[data-testid^="uses-"]') }).first();
+      const bb = await r.boundingBox();
+      check(bb && bb.height < 100 && (await page.locator('[data-testid^="details-"]').count()) === 0, `iPad ${name}: Einkaufskacheln kompakt (${bb && Math.round(bb.height)} px)`);
+      await shot(`20e-einkauf-ipad-${name}`);
+    }
     await id('tab-rezepte').click();
     await id('recipe-grid').waitFor();
     await id('recipe-search').fill('');
