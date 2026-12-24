@@ -1247,6 +1247,28 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     let n = await page.locator('[data-testid^="steps-item-"]').count();
     const extra = ['Ofen auf 180 °C vorheizen.', 'Form einfetten.', 'Abkühlen lassen und in 12 Stücke schneiden.'];
     for (const t of extra) { await id('add-step').click(); await id(`step-${n}`).fill(t); n++; }
+    // Tippen in einen Schritt am Ende des Blatts: Ansicht springt nicht nach oben, Feld bleibt sichtbar, Cursor bleibt
+    {
+      const last = id(`step-${n - 1}`);
+      await id('editor-sheet').evaluate((el) => { const s = [...el.querySelectorAll('div')].find((d) => /(auto|scroll)/.test(getComputedStyle(d).overflowY) && d.scrollHeight > d.clientHeight); if (s) s.scrollTop = s.scrollHeight; });
+      await page.waitForTimeout(200);
+      await last.click();
+      await page.keyboard.press('End');
+      const s0 = await sheetScroll();
+      let minS = s0;
+      let visible = true;
+      const words = ' Danach noch zehn Minuten ruhen lassen, damit die Brownies saftig bleiben und sich gut schneiden lassen.';
+      for (const ch of words) {
+        await page.keyboard.type(ch);
+        minS = Math.min(minS, await sheetScroll());
+        const b = await last.boundingBox();
+        visible = visible && b && b.y + b.height > 0 && b.y < 844;
+      }
+      const caret = await last.evaluate((e) => e.selectionStart === e.value.length);
+      check(minS >= s0 - 2, `Zubereitung: kein Scrollsprung beim Tippen (Scrollposition ${Math.round(s0)} → min. ${Math.round(minS)})`);
+      check(visible && caret && (await last.inputValue()).endsWith('schneiden lassen.'), 'Zubereitung: Feld bleibt sichtbar, Cursor bleibt am Textende, Text vollständig');
+      await last.fill('Abkühlen lassen und in 12 Stücke schneiden.');
+    }
     // Textfelder wachsen mit dem Inhalt – nichts abgeschnitten
     const fits = (t) => id(t).evaluate((e) => e.scrollHeight <= e.clientHeight + 1);
     const hOf = async (t) => (await id(t).boundingBox()).height;
@@ -1366,6 +1388,18 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('add-ingredient').click();
     await id('ing-amount-1').fill('100');
     await id('ing-name-1').fill('Heidelbeeren');
+    // Editor: fehlende Menge → kompakter Vorschlag, alle Einheiten mit passenden zuerst
+    await id('add-ingredient').click();
+    await id('ing-name-2').fill('Zimt');
+    await page.waitForTimeout(150);
+    check(/Menge fehlt · Vorschlag: 1 TL/.test(await id('ing-suggest-2').innerText()), `Editor: Vorschlag unter der Zutat („${(await id('ing-suggest-2').innerText()).replace(/\n/g, ' ')}“)`);
+    await shot('32c-editor-vorschlag');
+    await id('ing-suggest-2-accept').click();
+    check((await id('ing-amount-2').inputValue()) === '1' && /TL/.test(await id('ing-unit-2').innerText()) && (await id('ing-suggest-2').count()) === 0, 'Editor: Vorschlag übernommen (1 TL), Hinweis verschwindet');
+    await id('ing-unit-2').click();
+    const em = await id('unit-menu-2').innerText();
+    check(em.trim().startsWith('Passend') && ['Zehe', 'nach Geschmack', 'Handvoll', 'Schuss'].every((u) => em.includes(u)), 'Editor: gleiche vollständige Einheitenliste wie beim Import');
+    await id('unit-2-TL').click();
     await id('add-step').click();
     await id('step-0').fill('Joghurt in eine Schale geben.');
     await id('add-step').click();
@@ -1549,6 +1583,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('recipe-search').fill('');
     await id('tab-woche').click();
     await page.waitForTimeout(800);
+    await id('day-2').click(); // Meal Prep der Brownies liegt auf Mittwoch – unabhängig vom heutigen Datum
+    await page.waitForTimeout(500);
     const weekPhoto = await page.evaluate(() => [...document.querySelectorAll('[data-photo="media"]')].some((el) => { const img = el.tagName === 'IMG' ? el : el.querySelector('img'); return img && img.naturalWidth > 0; }));
     check(weekPhoto, 'Wochenplan zeigt das gespeicherte Foto');
 
@@ -1690,6 +1726,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('recipe-search').fill('');
     await id('tab-woche').click();
     await page.waitForTimeout(800);
+    await id('day-2').click(); // Meal Prep der Brownies liegt auf Mittwoch – unabhängig vom heutigen Datum
+    await page.waitForTimeout(500);
     const weekImg = await page.evaluate(() => [...document.querySelectorAll('[data-photo="media"]')].some((el) => { const i = el.tagName === 'IMG' ? el : el.querySelector('img'); return i && i.naturalWidth > 0; }));
     check(weekImg, 'Wochenplan zeigt das Hauptbild');
     // alle Fotos löschen
@@ -1714,33 +1752,48 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('tab-rezepte').click();
     await id('import-recipe').click();
     await id('import-text-mode').click();
-    await id('import-caption').fill('Frühstückstaschen Mengentest\nFür 4 Portionen\n\nZutaten:\n- 100 g Mehl\n- Eier\n- Xqzt\n- 1 Prise Salz\n\nZubereitung:\n1. Teig kneten.\n2. Backen.');
+    await id('import-caption').fill('Frühstückstaschen Mengentest\nFür 4 Portionen\n\nZutaten:\n- 100 g Mehl\n- Eier\n- Knoblauch\n- Xqzt\n- 1 Prise Salz\n- Pfeffer nach Geschmack\n\nZubereitung:\n1. Teig kneten.\n2. Backen.');
     await id('import-draft').click();
     await id('import-review').waitFor();
     const row = (name) => page.locator('[data-testid^="import-ing-"]', { hasText: name }).first();
-    const eid = (await row('Eier').getAttribute('data-testid')).replace('import-ing-', '');
-    check(/Menge fehlt/.test(await row('Eier').innerText()) && /Menge/.test(await id(`import-amount-${eid}`).innerText()), 'Prüfansicht: „Menge fehlt“ mit Knopf „+ Menge“');
-    await id(`import-amount-${eid}`).click();
-    await id('import-amount-editor').waitFor();
-    check((await id('import-amount-unit-Stück').getAttribute('aria-checked')) === 'true', 'Eier: Einheit „Stück“ vorgeschlagen');
-    check((await id('import-amount-save').getAttribute('aria-disabled')) === 'true', 'Ohne Menge kein Übernehmen');
-    await id('import-amount-input').fill('4');
-    await shot('31a-import-menge');
-    await id('import-amount-save').click();
+    const idOf = async (name) => (await row(name).getAttribute('data-testid')).replace('import-ing-', '');
+    const eid = await idOf('Eier');
+    const kid = await idOf('Knoblauch');
+    check((await id('import-ingredients').innerText()).includes('Zutaten überprüfen'), 'Prüfansicht: „Zutaten überprüfen“ bei fehlenden Mengen');
+    const card = await id(`import-amount-editor-${kid}`).innerText();
+    check(/Knoblauch/.test(card) && /Menge fehlt/.test(card) && /Auswählen/.test(card), 'Fehlende Menge: Karte mit Menge, Einheit „Auswählen“ und Hinweis „Menge fehlt“ – direkt sichtbar');
+    check((await id(`import-amount-suggestion-text-${kid}`).innerText()) === '2 Zehen' && /Intelligenter Vorschlag/.test(await id(`import-amount-suggestion-${kid}`).innerText()), 'Knoblauch: Vorschlag „2 Zehen“ (4 Portionen)');
+    check((await id(`import-amount-suggestion-text-${eid}`).innerText()) === '4 Stück', 'Eier: Vorschlag „4 Stück“');
+    check(/Pfeffer/.test(await id('import-ingredients').innerText()) && (await page.locator('[data-testid^="import-amount-editor-"]', { hasText: 'Pfeffer' }).count()) === 0, '„Pfeffer nach Geschmack“ ohne „Menge fehlt“');
+    await id(`import-amount-editor-${kid}`).scrollIntoViewIfNeeded();
+    await shot('32a-import-vorschlag');
+    // alle Einheiten wählbar, passende zuerst
+    await id(`import-amount-unit-${kid}`).click();
+    const units = await id(`import-amount-units-${kid}`).innerText();
+    check(['g', 'kg', 'ml', 'Stück', 'Zehe', 'EL', 'TL', 'Prise', 'Messerspitze', 'Bund', 'Päckchen', 'Packung', 'Dose', 'Becher', 'Handvoll', 'Schuss', 'nach Geschmack'].every((u) => units.includes(u)), 'Import: vollständige Einheitenauswahl (inkl. Zehe, nach Geschmack)');
+    check(units.trim().startsWith('Passend') && units.indexOf('Zehe') < units.indexOf('Gewicht'), 'Passende Einheiten oben (Zehe zuerst)');
+    await shot('32b-import-einheiten');
+    await id(`import-amount-unit-${kid}-Zehe`).click();
+    check((await page.locator(`[data-testid="import-amount-save-${kid}"]`).count()) === 0, 'Ohne Menge kein Übernehmen');
+    await id(`import-amount-input-${kid}`).fill('3');
+    await id(`import-amount-save-${kid}`).click();
+    await page.waitForTimeout(200);
+    check(/3 Zehen/.test(await row('Knoblauch').innerText()) && !/Menge fehlt/.test(await row('Knoblauch').innerText()), 'Eigene Menge mit Einheit „Zehe“ übernommen, Hinweis verschwindet');
+    // Vorschlag mit einem Klick übernehmen
+    await id(`import-amount-accept-${eid}`).click();
     await page.waitForTimeout(200);
     const eTxt = await row('Eier').innerText();
-    check(/4 Stück/.test(eTxt) && !/Menge fehlt/.test(eTxt), `Menge übernommen (${eTxt.replace(/\n/g, ' ')})`);
+    check(/4 Stück/.test(eTxt) && !/Menge fehlt/.test(eTxt), `Vorschlag übernommen (${eTxt.replace(/\n/g, ' ')})`);
     // vorhandene Menge korrigieren
-    const mid = (await row('Mehl').getAttribute('data-testid')).replace('import-ing-', '');
+    const mid = await idOf('Mehl');
     await id(`import-amount-${mid}`).click();
-    await id('import-amount-input').fill('120');
-    await id('import-amount-save').click();
+    await id(`import-amount-input-${mid}`).fill('120');
+    await id(`import-amount-save-${mid}`).click();
     await page.waitForTimeout(200);
     check(/120 g/.test(await row('Mehl').innerText()), 'Vorhandene Menge korrigiert (120 g)');
     // falsch erkannte Zeile entfernen
-    const xid = (await row('Xqzt').getAttribute('data-testid')).replace('import-ing-', '');
-    await id(`import-amount-${xid}`).click();
-    await id('import-amount-remove').click();
+    const xid = await idOf('Xqzt');
+    await id(`import-amount-remove-${xid}`).click();
     await page.waitForTimeout(200);
     check((await row('Xqzt').count()) === 0, 'Falsch erkannte Zeile entfernt');
     if (await id('import-servings-ok').count()) await id('import-servings-ok').click();
@@ -1751,7 +1804,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       const r = Object.values(JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes).find((x) => x.title.startsWith('Frühstückstaschen Mengentest'));
       return r && r.ingredients.map((i) => `${i.amount ?? '-'} ${i.unit} ${i.name}`).join('; ');
     });
-    check(!!saved && saved.includes('4 Stück Eier') && saved.includes('120 g Mehl') && !saved.includes('Xqzt'), `Gespeichert mit ergänzten Mengen (${saved})`);
+    check(!!saved && saved.includes('4 Stück Eier') && saved.includes('120 g Mehl') && saved.includes('3 Zehe Knoblauch') && saved.includes('- nach Geschmack Pfeffer') && !saved.includes('Xqzt'), `Gespeichert mit ergänzten Mengen (${saved})`);
     await id('back').click();
     await page.waitForTimeout(200);
   }

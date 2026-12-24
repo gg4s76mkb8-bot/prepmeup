@@ -254,13 +254,13 @@ Zubereitung:
       ['Magerquark', 250, 'g', 'magerquark'],
       ['Eier', 2, 'Stück', 'ei'],
       ['Backpulver', 0.5, 'TL', 'backpulver'],
-      ['Beeren nach Belieben', undefined, 'Stück', 'beeren'],
+      ['Beeren', undefined, 'nach Geschmack', 'beeren'],
       ['Ahornsirup', undefined, 'EL', 'ahornsirup'],
     ]);
-    expect(d.ingredients[4].issues[0]).toMatch(/Belieben/);
+    expect(d.ingredients[4].issues).toEqual([]); // „nach Belieben“ = bewusst ohne Menge
     expect(d.ingredients[5].issues[0]).toMatch(/Spanne/);
     expect(d.steps).toEqual(['Alles im Mixer pürieren.', 'In einer Pfanne kleine Pancakes ausbacken.', 'Mit Beeren servieren.']);
-    expect(d.missing).toEqual(['Mengen bei 2 Zutaten']);
+    expect(d.missing).toEqual(['Mengen bei 1 Zutat']);
     expect(d.taken).toContain('Quellenlink');
   });
   it('erkennt Zutaten ohne Überschrift und englische Einheiten', () => {

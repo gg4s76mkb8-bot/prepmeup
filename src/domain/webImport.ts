@@ -10,6 +10,7 @@
  * Social-Media-Texte werden von Hashtags, Emojis, Werbung, Aufrufen und persönlichen Einleitungen bereinigt.
  */
 import { DraftIngredient, RecipeDraft, extractInstagramUrl, parseCaption, parseIngredientLine } from './instagram';
+import { amountMissing } from './units';
 
 export type SourceKind = 'instagram' | 'pinterest' | 'web';
 
@@ -234,7 +235,7 @@ function finish(d: Omit<WebDraft, 'taken' | 'missing' | 'titleFromSource' | 'mea
   (d.photoCandidates.length ? taken : missing).push('Foto');
   if (d.ingredients.length) taken.push(`${d.ingredients.length} Zutaten`);
   else missing.push('Zutaten');
-  const noAmount = d.ingredients.filter((i) => i.amount === undefined).length;
+  const noAmount = d.ingredients.filter(amountMissing).length;
   if (noAmount) missing.push(`Mengen bei ${noAmount} Zutat${noAmount > 1 ? 'en' : ''}`);
   (d.steps.length ? taken : missing).push(d.steps.length ? `${d.steps.length} Schritte` : 'Zubereitungsschritte');
   (d.servings ? taken : missing).push('Portionen');

@@ -363,6 +363,15 @@ Weitere Wege:
 |---|---|
 | ![Vorlage](docs/screenshots/23d-bring-vorlage-nachgestellt.png) | ![Ergebnis](docs/screenshots/23c-bring-screenshot-zutaten.png) |
 
+### Mengen und Einheiten ergänzen
+
+- **Eine zentrale Einheitenliste** (`UNIT_GROUPS` in `src/domain/units.ts`) für Rezepteditor und alle Importe (Bring!, Link, Screenshot, Text): g, kg, ml, l, Stück, EL, TL, Prise, Messerspitze, Tropfen, Schuss, Päckchen, Packung, Becher, Dose, Glas, Handvoll, Bund, Zweig, Blatt, Scheibe, Zehe und **nach Geschmack**.
+- **Fehlende Menge** erscheint in der Prüfansicht „Zutaten überprüfen“ direkt als kompakte Karte: Menge, Einheit („Auswählen“) und ein **Intelligenter Vorschlag** (z. B. Knoblauch → 2 Zehen bei 4 Portionen, Olivenöl → EL, Salz → Prise, Petersilie → Bund, Mehl → g, Mandelmilch → ml). Passende Einheiten stehen oben, darunter alle übrigen.
+- Vorschläge (`src/domain/amountSuggest.ts`) berücksichtigen Zutat, Portionen und Rezepttext („3 Knoblauchzehen hacken“) und werden **nie automatisch gespeichert** – nur mit „Übernehmen“. Klar erkannte Mengen werden direkt übernommen.
+- Im Editor steht bei fehlender Menge eine Zeile „Menge fehlt · Vorschlag: 1 TL · Übernehmen“.
+- „Salz nach Geschmack“ / „nach Belieben“ gilt nicht als fehlende Menge (Nährwert vernachlässigbar, kein Hinweis im Einkauf).
+- **Zubereitung tippen ohne Springen:** Mehrzeilige Felder messen ihre Höhe an einer unsichtbaren Kopie, statt sich kurz auf 0 px zusammenzuziehen (das ließ Safari auf iPhone/iPad nach oben springen). Das Blatt hält Abstand zur Tastatur.
+
 ### Automatische Ernährungskategorien
 
 `src/domain/classify.ts` – nur aus Zutaten, Mengen und Nährwerten, nie aus dem Rezeptnamen. Jede Kategorie ist *ja*, *nein* oder *nicht eindeutig überprüfbar* (gestrichelter Tag mit „?“), jeweils mit Begründung hinter dem Info-Symbol. Korrektur je Kategorie möglich (mit ✎ markiert).

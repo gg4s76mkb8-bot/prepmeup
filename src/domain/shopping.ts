@@ -1,7 +1,7 @@
 import { AISLES, Aisle, FOOD_BY_ID, Food, foodKeyOf, matchFood } from './foods';
 import { FreshClass, Trip, buyHint, dayLabel, freshClass, freshNotes, leadDays, planTrips } from './freshness';
 import { isAisle } from './shopItems';
-import { toBase, fmtQty, unitConversion } from './units';
+import { toBase, fmtQty, noFixedAmount, unitConversion } from './units';
 import { Ingredient, PackSize, PantryItem, Recipe, ShopItem, Unit, WeekPlan } from './types';
 import { fmtNum } from './units';
 
@@ -216,7 +216,7 @@ export function requirementsFromSources(sources: IngredientSource[]): Requiremen
       if (!req.sources!.some((x) => x.id === src.id))
         req.sources!.push({ id: src.id, kind: src.kind, label: src.label, people: src.people, eventId: src.eventId, recipeId: src.recipeId, recipeTitle: src.recipeTitle, day: src.day, prepDay: src.prepDay, shopDay: src.shopDay });
       if (ing.amount === undefined) {
-        req.amountMissing = true;
+        if (!noFixedAmount(ing.unit)) req.amountMissing = true;
         continue;
       }
       const b = toBase(ing.amount, ing.unit);

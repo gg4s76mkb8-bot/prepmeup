@@ -3,6 +3,25 @@ import { Unit, UnitSize } from './types';
 
 export type Dim = 'mass' | 'volume' | 'count' | 'other';
 
+/** Einheit ohne feste Menge („Salz nach Geschmack“) */
+export const TO_TASTE: Unit = 'nach Geschmack';
+/** Zutat braucht bewusst keine Menge */
+export const noFixedAmount = (unit: Unit | string) => unit === TO_TASTE;
+/** Menge fehlt wirklich (nicht „nach Geschmack“) */
+export const amountMissing = (i: { amount?: number; unit: Unit | string }) => i.amount === undefined && !noFixedAmount(i.unit);
+
+/**
+ * Zentrale Einheitenauswahl – für Rezepteditor, alle Importe (Link, Bring!, Screenshot, Text) und Korrekturen.
+ * Keine eigenen, eingeschränkten Listen in einzelnen Ansichten.
+ */
+export const UNIT_GROUPS: { label: string; units: Unit[] }[] = [
+  { label: 'Gewicht & Volumen', units: ['g', 'kg', 'ml', 'l', 'Stück'] },
+  { label: 'Löffel & kleine Mengen', units: ['EL', 'TL', 'Prise', 'Messerspitze', 'Tropfen', 'Schuss'] },
+  { label: 'Packungen & Gebinde', units: ['Päckchen', 'Packung', 'Becher', 'Dose', 'Glas'] },
+  { label: 'Küchenmaße', units: ['Handvoll', 'Bund', 'Zweig', 'Blatt', 'Scheibe', 'Zehe'] },
+  { label: 'Ohne feste Menge', units: ['nach Geschmack'] },
+];
+
 export const EL_ML = 15;
 export const TL_ML = 5;
 
@@ -168,6 +187,7 @@ export function fmtQty(value: number, unit: string): string {
 
 /** Menge + Einheit aus dem Rezept (z. B. „1,5 EL“). */
 export function fmtAmount(amount: number | undefined, unit: Unit): string {
+  if (noFixedAmount(unit)) return amount !== undefined && amount > 0 ? `${fmtFraction(amount)} – nach Geschmack` : 'nach Geschmack';
   if (amount === undefined) return 'Menge fehlt';
   if (fractionUnit(unit)) return `${fmtFraction(amount)} ${unitLabel(unit, amount)}`;
   const rounded = unit === 'g' || unit === 'ml' ? Math.round(amount) : Math.round(amount * 100) / 100;

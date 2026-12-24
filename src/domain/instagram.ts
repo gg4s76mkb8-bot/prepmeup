@@ -1,7 +1,7 @@
 import { matchFood } from './foods';
 import { uid } from './dates';
 import { Ingredient, Recipe, Slot, UNITS, Unit } from './types';
-import { parseAmount } from './units';
+import { amountMissing, parseAmount } from './units';
 
 const IG_RE = /https?:\/\/(?:www\.)?(?:instagram\.com|instagr\.am)\/(?:[A-Za-z0-9_.]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)[^\s]*/i;
 
@@ -127,7 +127,11 @@ export function parseIngredientLine(line: string): DraftIngredient {
       const mapped = tail[3] ? UNIT_WORDS.find(([re]) => re.test(tail[3])) : undefined;
       unit = mapped ? mapped[1] : 'Stück';
       if (amount === undefined) issues.push('Mengenangabe unklar – bitte ergänzen');
-    } else if (/nach (belieben|geschmack)|etwas|optional|to taste/i.test(raw)) {
+    } else if (/nach (belieben|geschmack)|to taste/i.test(raw)) {
+      // bewusst ohne Menge: „Salz nach Geschmack“
+      unit = 'nach Geschmack';
+      name = raw.replace(/,?\s*(nach (belieben|geschmack)|to taste)\b.*$/i, '');
+    } else if (/etwas|optional/i.test(raw)) {
       issues.push('Keine feste Menge („nach Belieben“)');
     } else {
       issues.push('Menge fehlt');
@@ -235,7 +239,7 @@ export function parseCaption(text: string, sourceUrl?: string): RecipeDraft {
   else missing.push('Titel');
   if (ingredients.length) taken.push(`${ingredients.length} Zutaten`);
   else missing.push('Zutaten');
-  const noAmount = ingredients.filter((i) => i.amount === undefined).length;
+  const noAmount = ingredients.filter(amountMissing).length;
   if (noAmount) missing.push(`Mengen bei ${noAmount} Zutat${noAmount > 1 ? 'en' : ''}`);
   if (steps.length) taken.push(`${steps.length} Zubereitungsschritte`);
   else missing.push('Zubereitungsschritte');

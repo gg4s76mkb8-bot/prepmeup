@@ -16,7 +16,8 @@ import { uid } from '../../domain/dates';
 import { fetchInstagramOEmbed, ideaFromLink } from '../../domain/instagram';
 import { computeNeeds } from '../../domain/needs';
 import { Recipe, Unit } from '../../domain/types';
-import { fmtAmount, fmtNum, parseAmount } from '../../domain/units';
+import { amountMissing, fmtAmount } from '../../domain/units';
+import { AmountFixCard } from '../AmountFix';
 import { ImportError, ImportFailure, WebDraft, detectSource, draftFromText, extractUrl, importFromUrl, siteName } from '../../domain/webImport';
 import { useFamily } from '../../store/family';
 import { useStore } from '../../store/store';
@@ -565,10 +566,26 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
           <ProfileCard verdict={verdict} testID="import-status" />
 
           <View style={{ gap: 6 }} testID="import-ingredients">
-            <Text style={F.h3}>Zutaten</Text>
+            <Text style={F.h3}>{adapted.ingredients.some(amountMissing) ? 'Zutaten überprüfen' : 'Zutaten'}</Text>
             {altSuggestions.length > 0 && <AltToggle testID="import-alts-toggle" on={altMode} onPress={() => { setAltMode(!altMode); setOpenAlt(undefined); }} />}
             {adapted.ingredients.map((i) => {
-              const flag = i.amount === undefined ? 'Menge fehlt' : !i.foodId ? 'Nährwerte unbekannt' : undefined;
+              const missing = amountMissing(i);
+              const flag = missing ? 'Menge fehlt' : !i.foodId ? 'Nährwerte unbekannt' : undefined;
+              const saveAmount = (amount: number | undefined, unit: Unit) => {
+                setDraft((d) => (d ? { ...d, ingredients: d.ingredients.map((x) => (x.id === i.id ? { ...x, amount, unit, issues: x.issues.filter((t) => !/menge|mengenangabe/i.test(t)) } : x)) } : d));
+                setEditIng(undefined);
+              };
+              const removeIng = () => {
+                setDraft((d) => (d ? { ...d, ingredients: d.ingredients.filter((x) => x.id !== i.id) } : d));
+                setEditIng(undefined);
+              };
+              // fehlende Menge: kompakte Karte mit Menge, Einheit und unverbindlichem Vorschlag – direkt sichtbar
+              if (missing && draftIng(i.id))
+                return (
+                  <View key={i.id} testID={`import-ing-${i.id}`} style={{ gap: S.sm, paddingBottom: 6 }}>
+                    <AmountFixCard ing={draftIng(i.id)!} missing servings={sv} text={draft.steps.join('\n')} tid={i.id} onSave={saveAmount} onRemove={removeIng} />
+                  </View>
+                );
               const alt = altFor[i.id];
               const picked = picks[i.id];
               const hints = mergeHints(picked?.props, ingredientHints(i, rules));
@@ -603,19 +620,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                     )}
                   </Row>
                   {editIng === i.id && draftIng(i.id) && (
-                    <AmountEditor
-                      key={i.id}
-                      ing={draftIng(i.id)!}
-                      onSave={(amount, unit) => {
-                        setDraft((d) => (d ? { ...d, ingredients: d.ingredients.map((x) => (x.id === i.id ? { ...x, amount, unit, issues: x.issues.filter((t) => !/menge|mengenangabe/i.test(t)) } : x)) } : d));
-                        setEditIng(undefined);
-                      }}
-                      onRemove={() => {
-                        setDraft((d) => (d ? { ...d, ingredients: d.ingredients.filter((x) => x.id !== i.id) } : d));
-                        setEditIng(undefined);
-                      }}
-                      onCancel={() => setEditIng(undefined)}
-                    />
+                    <AmountFixCard key={i.id} ing={draftIng(i.id)!} missing={false} autoFocus servings={sv} text={draft.steps.join('\n')} tid={i.id} onSave={saveAmount} onRemove={removeIng} onCancel={() => setEditIng(undefined)} />
                   )}
                   {alt && openAlt === i.id && (
                     <AltWheel
@@ -726,46 +731,3 @@ export function ShareSheet({ s }: { s: Extract<SheetState, { type: 'share' }> })
 }
 
 /** Häufige Einheiten für die schnelle Korrektur beim Import */
-const QUICK_UNITS: Unit[] = ['Stück', 'g', 'ml', 'EL', 'TL', 'Prise', 'kg', 'l'];
-
-/** Menge und Einheit einer importierten Zutat ergänzen oder korrigieren – direkt in der Prüfansicht. */
-function AmountEditor({ ing, onSave, onRemove, onCancel }: { ing: { name: string; amount?: number; unit: Unit }; onSave: (amount: number, unit: Unit) => void; onRemove: () => void; onCancel: () => void }) {
-  const [text, setText] = useState(ing.amount !== undefined ? fmtNum(ing.amount, 2) : '');
-  // Eier & Co. ohne Menge meist „Stück“ – vorhandene Einheit bleibt
-  const [unit, setUnit] = useState<Unit>(ing.amount === undefined && ing.unit === 'g' && /\bei(er)?\b|zwiebel|knoblauch|zitrone|apfel|banane|paprika|tomate|karotte|möhre/i.test(ing.name) ? 'Stück' : ing.unit);
-  const value = parseAmount(text.replace(',', '.'));
-  const valid = value !== undefined && value > 0;
-  const units = QUICK_UNITS.includes(unit) ? QUICK_UNITS : [unit, ...QUICK_UNITS];
-  return (
-    <View testID="import-amount-editor" style={{ gap: S.sm, padding: S.md, borderRadius: R.md, backgroundColor: C.white }}>
-      <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Menge für „{ing.name}“</Text>
-      <Row style={{ flexWrap: 'nowrap', alignItems: 'center' }} gap={8}>
-        <TextInput
-          testID="import-amount-input"
-          value={text}
-          onChangeText={setText}
-          autoFocus
-          keyboardType="decimal-pad"
-          placeholder="z. B. 4"
-          placeholderTextColor={C.placeholder}
-          accessibilityLabel={`Menge für ${ing.name}`}
-          onSubmitEditing={() => valid && onSave(value!, unit)}
-          style={{ width: 96, minHeight: 44, borderRadius: R.sm, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 12, fontSize: 17, color: C.navy, fontFamily: FONT[700] }}
-        />
-        <Text style={[F.body, { color: C.navy, fontFamily: FONT[600] }]}>{unit}</Text>
-      </Row>
-      <Row gap={6}>
-        {units.map((u) => (
-          <Chip key={u} testID={`import-amount-unit-${u}`} label={u} selected={unit === u} onPress={() => setUnit(u)} />
-        ))}
-      </Row>
-      <Row gap={8} style={{ justifyContent: 'space-between' }}>
-        <Row gap={8}>
-          <Button testID="import-amount-save" icon="checkmark" label="Übernehmen" small disabled={!valid} onPress={() => onSave(value!, unit)} />
-          <Button testID="import-amount-cancel" label="Abbrechen" kind="ghost" small onPress={onCancel} />
-        </Row>
-        <Button testID="import-amount-remove" icon="trash-outline" label="Zutat entfernen" kind="ghost" small onPress={onRemove} />
-      </Row>
-    </View>
-  );
-}

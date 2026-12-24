@@ -223,6 +223,28 @@ export function Meter({
  * Mehrzeiliges Textfeld, das mit dem Inhalt mitwächst (und wieder schrumpft) – nichts wird abgeschnitten.
  * Web: Höhe aus scrollHeight; iOS/Android: aus onContentSizeChange.
  */
+/** Unsichtbare Mess-Kopie (Web): gleiche Breite und Schrift, liegt außerhalb jeder scrollbaren Fläche. */
+let mirror: HTMLTextAreaElement | undefined;
+const MIRROR_PROPS = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'textTransform', 'wordSpacing', 'paddingTop', 'paddingBottom', 'paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth', 'boxSizing', 'whiteSpace', 'wordBreak', 'overflowWrap', 'tabSize'] as const;
+function measureTextarea(el: HTMLTextAreaElement): number | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const width = el.getBoundingClientRect().width;
+  if (!width) return undefined;
+  if (!mirror) {
+    mirror = document.createElement('textarea');
+    mirror.setAttribute('aria-hidden', 'true');
+    mirror.tabIndex = -1;
+    Object.assign(mirror.style, { position: 'fixed', top: '0', left: '-10000px', visibility: 'hidden', pointerEvents: 'none', overflow: 'hidden', height: '0px', minHeight: '0', maxHeight: 'none', borderTopWidth: '0', borderBottomWidth: '0', resize: 'none' });
+    document.body.appendChild(mirror);
+  }
+  const cs = getComputedStyle(el);
+  const st = mirror.style as unknown as Record<string, string>;
+  for (const k of MIRROR_PROPS) st[k] = (cs as unknown as Record<string, string>)[k];
+  mirror.style.width = `${width}px`;
+  mirror.value = el.value || ' ';
+  return mirror.scrollHeight;
+}
+
 export function AutoGrowInput({ minHeight = 60, style, onContentSizeChange, onLayout, ...props }: TextInputProps & { minHeight?: number }) {
   const ref = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [height, setHeight] = useState(minHeight);
@@ -232,11 +254,10 @@ export function AutoGrowInput({ minHeight = 60, style, onContentSizeChange, onLa
     if (Platform.OS !== 'web') return;
     const el = ref.current as unknown as HTMLTextAreaElement | null;
     if (!el || typeof el.scrollHeight !== 'number') return;
-    const prev = el.style.height;
-    el.style.height = '0px';
-    const h = el.scrollHeight + border;
-    el.style.height = prev;
-    setHeight(Math.max(minHeight, Math.ceil(h)));
+    // Höhe an einer unsichtbaren Kopie messen. Früher wurde das Feld selbst kurz auf 0 px gesetzt –
+    // dadurch wurde das Blatt beim Tippen kürzer, und Safari (iPhone/iPad) sprang nach oben.
+    const h = measureTextarea(el);
+    if (h !== undefined) setHeight((cur) => { const next = Math.max(minHeight, Math.ceil(h + border)); return Math.abs(next - cur) < 1 ? cur : next; });
   }, [minHeight]);
   useLayoutEffect(measureWeb, [props.value, measureWeb]);
   return (
@@ -458,7 +479,7 @@ export function Sheet({
             </Text>
             <IconButton testID="sheet-close" icon="close" label="Schließen" onPress={onClose} bg={C.coast} />
           </View>
-          <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.lg, paddingBottom: 40 }} keyboardShouldPersistTaps="handled" scrollEnabled={!scrollLocked}>
+          <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.lg, paddingBottom: 40 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" scrollEnabled={!scrollLocked}>
             <ScrollLock.Provider value={setScrollLocked}>{children}</ScrollLock.Provider>
           </ScrollView>
           {footer ? <View style={[st.sheetFoot, { paddingBottom: Math.max(insets.bottom, 12) }]}>{footer}</View> : null}

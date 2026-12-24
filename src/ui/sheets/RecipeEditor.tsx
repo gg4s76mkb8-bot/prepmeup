@@ -2,6 +2,8 @@ import { CAT_LABEL, CatId, DIET_CATS, classifyRecipe, dietConflicts, dietOfTag, 
 import { RecipeBadge } from '../recipeParts';
 import { KINDS, KIND_LABEL, RecipeKind, ingredientsKey, kindsFromSlots, kindsOf, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { SortableList } from '../SortableList';
+import { SuggestLine, UnitPanel } from '../AmountFix';
+import { preferredUnits } from '../../domain/amountSuggest';
 import { moveItem } from '../../domain/move';
 import { CAKE_LABEL, CAKE_PIECES } from '../../domain/cake';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,7 +19,7 @@ import { allPhotos, mainPhoto, photoList } from '../../domain/photos';
 import { recipeNutrition } from '../../domain/nutrition';
 import { checkIngredient, glutenOf, rulesOf } from '../../domain/rules';
 import { Ingredient, Recipe, Unit } from '../../domain/types';
-import { LOOSE_UNITS, fmtFraction, fmtNum, fractionUnit, parseAmount, unitConversion, unitLabel } from '../../domain/units';
+import { LOOSE_UNITS, noFixedAmount, fmtFraction, fmtNum, fractionUnit, parseAmount, unitConversion, unitLabel } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { AutoGrowInput, Button, Chip, Field, IconButton, Notice, Row, Sheet, Stepper, Tag } from '../components';
 import { C, F, R, S, FONT } from '../theme';
@@ -114,7 +116,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
         if (i.id !== id) return i;
         const n = { ...i, ...patch };
         if (patch.name !== undefined && !n.manualFood) n.foodId = matchFood(patch.name)?.id;
-        if (patch.amount !== undefined && toNum(patch.amount) !== undefined) n.issues = n.issues.filter((x) => !/Menge|Spanne|Belieben/.test(x));
+        if ((patch.amount !== undefined && toNum(patch.amount) !== undefined) || (patch.unit !== undefined && noFixedAmount(patch.unit))) n.issues = n.issues.filter((x) => !/Menge|Spanne|Belieben/.test(x));
         if (patch.foodId !== undefined) n.issues = n.issues.filter((x) => !/Nährwert/.test(x));
         return n;
       }),
@@ -355,7 +357,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
         </Row>
         {ings.map((i, idx) => {
           const food = i.foodId ? FOOD_BY_ID[i.foodId] : undefined;
-          const flagged = i.name.trim() && (toNum(i.amount) === undefined || i.issues.length > 0);
+          const noAmount = toNum(i.amount) === undefined && !noFixedAmount(i.unit);
+          const flagged = i.name.trim() && (noAmount || i.issues.length > 0);
           return (
             <View key={i.id} testID={`ing-${idx}`} style={{ backgroundColor: C.card, borderRadius: R.md, padding: S.sm, gap: S.sm, borderWidth: 1.5, borderColor: flagged ? C.pink : C.line }}>
               <Row gap={6}>
@@ -363,11 +366,11 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
                   testID={`ing-amount-${idx}`}
                   value={i.amount}
                   onChangeText={(v) => update(i.id, { amount: v })}
-                  placeholder="Menge"
+                  placeholder={noFixedAmount(i.unit) ? '–' : 'Menge'}
                   placeholderTextColor={flagged ? C.warnInk : C.placeholder}
                   keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
                   accessibilityLabel={`Menge für ${i.name || 'Zutat'}`}
-                  style={[inputSm, { width: 78 }, toNum(i.amount) === undefined && { backgroundColor: C.warnBg }]}
+                  style={[inputSm, { width: 78 }, noAmount && { backgroundColor: C.warnBg }]}
                 />
                 <Pressable
                   accessibilityRole="button"
@@ -391,19 +394,27 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
                 <IconButton icon="options-outline" label="Nährwerte zuordnen oder korrigieren" onPress={() => setOpen(open === i.id ? null : i.id)} />
                 <IconButton icon="close" label={`${i.name || 'Zutat'} entfernen`} onPress={() => setIngs(ings.filter((x) => x.id !== i.id))} />
               </Row>
+              {noAmount && i.name.trim().length > 1 && open !== i.id + ':unit' && (
+                <SuggestLine
+                  testID={`ing-suggest-${idx}`}
+                  name={i.name}
+                  foodId={i.foodId}
+                  servings={servings}
+                  text={steps.join('\n')}
+                  onAccept={(a, u) => update(i.id, { unit: u, amount: a === undefined ? i.amount : fractionUnit(u) ? fmtFraction(a) : fmtNum(a, 2) })}
+                />
+              )}
               {open === i.id + ':unit' && (
-                <View style={{ gap: 6 }} testID={`unit-menu-${idx}`}>
-                  {UNIT_GROUPS.map((g) => (
-                    <View key={g.label} style={{ gap: 4 }}>
-                      <Text style={F.tiny}>{g.label}</Text>
-                      <Row gap={6}>
-                        {g.units.map((u) => (
-                          <Chip key={u} testID={`unit-${idx}-${u}`} label={u} selected={i.unit === u} onPress={() => { update(i.id, { unit: u }); setOpen(null); }} />
-                        ))}
-                      </Row>
-                    </View>
-                  ))}
-                </View>
+                <UnitPanel
+                  testID={`unit-menu-${idx}`}
+                  value={i.unit}
+                  preferred={preferredUnits(i.name, i.foodId)}
+                  chipID={(u) => `unit-${idx}-${u}`}
+                  onPick={(u) => {
+                    update(i.id, { unit: u });
+                    setOpen(null);
+                  }}
+                />
               )}
               {LOOSE_UNITS.includes(i.unit) && (() => {
                 const known = unitConversion(i.unit, food);
@@ -565,12 +576,6 @@ function FoodAssign({ ing, onChange }: { ing: EditIng; onChange: (p: Partial<Edi
   );
 }
 
-const UNIT_GROUPS: { label: string; units: Unit[] }[] = [
-  { label: 'Gewicht & Volumen', units: ['g', 'kg', 'ml', 'l', 'Stück'] },
-  { label: 'Löffel & kleine Mengen', units: ['EL', 'TL', 'Prise', 'Messerspitze', 'Tropfen', 'Schuss'] },
-  { label: 'Packungen & Gebinde', units: ['Päckchen', 'Packung', 'Becher', 'Dose', 'Glas'] },
-  { label: 'Küchenmaße', units: ['Handvoll', 'Bund', 'Zweig', 'Blatt', 'Scheibe', 'Zehe'] },
-];
 
 const inputSm = {
   minHeight: 44,

@@ -1,6 +1,6 @@
 import { FOOD_BY_ID, Micro } from './foods';
 import { MICRO_KEYS, MICRO_ZERO, MicroKey, Micros, micros100 } from './micros';
-import { gramsOf } from './units';
+import { gramsOf, noFixedAmount } from './units';
 import { Ingredient, Recipe } from './types';
 
 /**
@@ -67,6 +67,8 @@ export function ingredientNutrition(ing: Ingredient): IngredientNutr {
   const corrected = ing.proteinPer100 !== undefined || ing.kcalPer100 !== undefined;
   const micro = food?.micro ?? [];
   const all: NutrKey[] = [...NUTR_KEYS];
+  // „nach Geschmack“: bewusst ohne Menge, Nährwert vernachlässigbar (geschätzt), kein fehlender Wert
+  if (noFixedAmount(ing.unit)) return { nutr: ZERO, unknown: [], estimated: true, corrected, micro };
   if (ing.amount === undefined) return { nutr: ZERO, missing: 'Menge fehlt', unknown: all, estimated: false, corrected, micro };
   const g = gramsOf(ing.amount, ing.unit, food, ing.unitSize);
   if (g.grams === undefined) {
@@ -206,7 +208,7 @@ export function recipeMicros(recipe: Recipe): RecipeMicros {
     const food = ing.foodId ? FOOD_BY_ID[ing.foodId] : undefined;
     const m = micros100(ing.foodId);
     const g = ing.amount === undefined ? undefined : gramsOf(ing.amount, ing.unit, food, ing.unitSize).grams;
-    const negligible = (food?.kind === 'spice' || food?.id === 'wasser') && (g === undefined || g < 5);
+    const negligible = noFixedAmount(ing.unit) || ((food?.kind === 'spice' || food?.id === 'wasser') && (g === undefined || g < 5));
     if (negligible) continue;
     if (!m || g === undefined) {
       gaps.push(ing.name);
