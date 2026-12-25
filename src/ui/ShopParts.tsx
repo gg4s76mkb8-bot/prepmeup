@@ -78,7 +78,6 @@ export function UsesLine({ it, uses, openRecipe, full }: { it: ShoppingItem; use
     <View style={{ gap: 3 }} testID={`uses-${it.key}`}>
       {shown.map((u, i) => (
         <View key={`${u.day}-${u.title}-${i}`} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
-          <Ionicons name="calendar-outline" size={14} color={C.navy} style={{ marginTop: 2 }} accessibilityElementsHidden />
           <Text style={USE_TEXT} numberOfLines={full ? undefined : 1}>
             Für {u.day !== undefined ? `${useDayLabel(u)} · ` : ''}
             {u.recipeId ? (
@@ -92,12 +91,12 @@ export function UsesLine({ it, uses, openRecipe, full }: { it: ShoppingItem; use
           </Text>
         </View>
       ))}
-      {!full && uses.length > MAX && <Text style={[USE_TEXT, { marginLeft: 20, color: C.muted }]}>+ {uses.length - MAX} weitere</Text>}
+      {!full && uses.length > MAX && <Text style={[USE_TEXT, { color: C.muted }]}>+ {uses.length - MAX} weitere</Text>}
     </View>
   );
 }
 
-const USE_TEXT = { flex: 1, fontSize: 14, lineHeight: 19, fontFamily: FONT[500], color: C.navy } as const;
+const USE_TEXT = { flex: 1, fontSize: 14, lineHeight: 19, fontFamily: FONT[400], color: C.muted } as const;
 
 export function HintLine({ text, testID }: { text?: string; testID?: string }) {
   if (!text) return null;
@@ -162,8 +161,11 @@ export function ItemRow({
   openRecipe,
   onEditManual,
   onDeleteManual,
+  flat,
 }: {
   it: ShoppingItem;
+  /** Zeile in einer gemeinsamen Kategoriekarte (ohne eigene Kachel) */
+  flat?: boolean;
   /** Ansicht „Nach Einkaufstag“: nur dieser Einkauf */
   part?: ItemPart;
   isDone: (parts: ItemPart[]) => boolean;
@@ -203,8 +205,8 @@ export function ItemRow({
   const rounded = covered || (part && split) ? '' : roundedText(it);
   const tid = part && split ? part.key : it.key;
   return (
-    <View testID={`shop-${tid}`} style={{ backgroundColor: C.card, borderRadius: 18, borderWidth: 1, borderColor: C.line, overflow: 'hidden' }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, paddingRight: S.md, paddingLeft: 6 }}>
+    <View testID={`shop-${tid}`} style={flat ? { overflow: 'hidden' } : { backgroundColor: C.card, borderRadius: 18, borderWidth: 1, borderColor: C.line, overflow: 'hidden' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingVertical: 12, paddingRight: S.md, paddingLeft: 6 }}>
         {onToggle ? (
           <Check testID={`check-${tid}`} done={done} label={it.name} onPress={() => onToggle(parts)} />
         ) : (
@@ -212,14 +214,13 @@ export function ItemRow({
             <Ionicons name="home-outline" size={20} color={C.navy} accessibilityLabel="Im Vorrat" />
           </View>
         )}
-        <ItemIcon it={it} />
         <Pressable
           onPress={onOpen}
           testID={`open-${tid}`}
           accessibilityRole="button"
           aria-expanded={open}
           accessibilityLabel={`${it.name}: Details ${open ? 'zuklappen' : 'aufklappen'}`}
-          style={{ flex: 1, gap: 6, minHeight: 40, justifyContent: 'center', paddingLeft: 4 }}
+          style={{ flex: 1, gap: 4, minHeight: 40, justifyContent: 'center', paddingTop: 8 }}
         >
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
             <Text style={[{ flex: 1, fontSize: 18, lineHeight: 23, fontFamily: FONT[600], color: C.navy }, done && !covered && { textDecorationLine: 'line-through', color: C.muted }]} numberOfLines={2}>
@@ -240,10 +241,10 @@ export function ItemRow({
           ) : null}
           <HintLine text={covered ? undefined : hint} testID={`hint-${tid}`} />
         </Pressable>
-        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={20} color={C.navy} />
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={C.muted} style={{ marginTop: 11 }} accessibilityElementsHidden />
       </View>
       {open && (
-        <View style={{ paddingHorizontal: S.md, paddingVertical: S.sm, gap: S.sm, backgroundColor: C.sand }} testID={`details-${tid}`}>
+        <View style={{ paddingHorizontal: S.md, paddingVertical: S.sm, gap: S.sm, backgroundColor: C.sand, marginHorizontal: flat ? 8 : 0, marginBottom: flat ? 10 : 0, borderRadius: flat ? 14 : 0 }} testID={`details-${tid}`}>
           {!onlyManual &&
             it.lines.map((l) => (
               <Text key={l.unit} style={[F.tiny, F.num]}>
@@ -349,12 +350,15 @@ export function ItemRow({
 export function AddItemSheet({
   visible,
   initial,
+  startName,
   previous,
   onSave,
   onClose,
 }: {
   visible: boolean;
   initial?: ShopItem;
+  /** neuer Artikel mit vorausgefülltem Namen (aus der Schnelleingabe) */
+  startName?: string;
   previous: string[];
   onSave: (v: Pick<ShopItem, 'name' | 'amount' | 'unit' | 'aisle' | 'day'>) => void;
   onClose: () => void;
@@ -367,13 +371,13 @@ export function AddItemSheet({
   const [day, setDay] = useState<number | undefined>();
   useEffect(() => {
     if (!visible) return;
-    setName(initial?.name ?? '');
+    setName(initial?.name ?? startName ?? '');
     setAmount(initial?.amount !== undefined ? String(initial.amount).replace('.', ',') : '');
     setUnit(initial?.unit ?? 'Stück');
-    setAisle(initial?.aisle ?? 'Sonstiges');
+    setAisle(initial?.aisle ?? (startName ? guessAisle(startName) : 'Sonstiges'));
     setAisleTouched(!!initial);
     setDay(initial?.day);
-  }, [visible, initial]);
+  }, [visible, initial]); // eslint-disable-line react-hooks/exhaustive-deps
   const suggestions = useMemo(() => (initial ? [] : suggestItems(name, previous).filter((s) => s.toLowerCase() !== name.trim().toLowerCase())), [name, previous, initial]);
   const changeName = (v: string) => {
     setName(v);

@@ -308,6 +308,19 @@ Hinweis: Die Referenzwerte für Kinder (Energie, Protein, Portionsgrößen nach 
 - **Neue Kategorien:** Vorratsprodukte, Haushalt, Drogerie & Hygiene, Tierbedarf (bestehende bleiben).
 - **Drucken/PDF:** kompakt mit Haken, Gesamtmenge, Rezeptzuordnung, Kaufhinweis und eigenen Artikeln – ohne Vorrats- und Packungsdetails.
 
+### Einkaufsliste (Aufbau)
+
+1. „Einkaufsliste“ mit Drei-Punkte-Menü (Liste teilen, An Bring! übertragen, Drucken, Als PDF exportieren)
+2. Kalenderwoche `‹ 21.12. – 27.12.2026 ›` zum direkten Wechseln
+3. Schlichte Tabs „Einkaufsliste · Vorrat“ mit Akzentlinie (Candy Pink bzw. Ocean Blue)
+4. Schmaler Fortschritt „8 Artikel offen – 4 von 12 erledigt“; Antippen zeigt, was aus dem Vorrat gedeckt ist
+5. „+ Artikel hinzufügen“: nur der Name ist Pflicht, Kategorie automatisch (Taschentücher → Haushalt & Hygiene); „Details“ für Menge, Einheit, Kategorie und Einkaufstag
+6. „ⓘ Planungshinweise“ (nur wenn es welche gibt: Wochenentwurf, Meal-Prep-Einkauf in der Vorwoche, Familienliste, Basics, Reste) und Sortierung Kategorie/Einkaufstag (wird gemerkt)
+7. Eine Karte je Kategorie mit dezenten Trennlinien; je Artikel Haken, Menge, Rezeptzuordnung mit Wochentag, Kaufempfehlung, Details per Pfeil
+8. Abgehakte Artikel wandern in „Erledigt (n)“ (eingeklappt, durchgestrichen, wieder öffnbar); Teil-Einkäufe bleiben einzeln abhakbar
+
+Allgemeine Hinweise zu Gluten/Zöliakie stehen im Profil; konkrete Hinweise je Zutat bleiben direkt am Artikel.
+
 ### Einkauf vor dem Meal Prep
 
 ![Meal Prep: Einkauf am Vortag](docs/screenshots/22b-mealprep-samstag.png)

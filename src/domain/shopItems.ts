@@ -21,7 +21,8 @@ const KEYWORDS: [Aisle, RegExp][] = [
 
 /** Kategorie für einen eigenen Artikel: bekanntes Lebensmittel → dessen Regal, sonst Stichworte, sonst „Sonstiges“. */
 export function guessAisle(name: string): Aisle {
-  const n = normalizeName(name);
+  // Stichworte sind ohne Umlaute geschrieben (Taschentücher → taschentucher)
+  const n = normalizeName(name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
   if (!n) return 'Sonstiges';
   for (const [a, re] of KEYWORDS.slice(0, 3)) if (re.test(n)) return a;
   const food = matchFood(name);

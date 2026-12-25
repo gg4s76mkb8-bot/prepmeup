@@ -1,9 +1,10 @@
 import { rulesOf } from '../../domain/rules';
-import { ITEMS_DOC, decodeItems, visibleIn } from '../../domain/shopItems';
+import { ITEMS_DOC, decodeItems, guessAisle, visibleIn } from '../../domain/shopItems';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AddItemSheet, ItemRow, PantryApi, WARM, toNum, totalText } from '../ShopParts';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { DAY_SHORT, addDays, weekLabel, weekStartOf } from '../../domain/dates';
 import { dayLabel } from '../../domain/freshness';
 import { eventSources, occurrencesInWeek } from '../../domain/events';
@@ -14,15 +15,15 @@ import { useWeekData } from '../weekData';
 import { AISLES, FOODS, FOOD_BY_ID, normalizeName } from '../../domain/foods';
 import { IngredientSource, ItemPart, PREP_SHOP_KEY, ShoppingItem, bringExportText, filterSources, groupByTrip, prepShopOverrides, usesText, planSources, buildShoppingList, leftoverHints, weekShoppingSources } from '../../domain/shopping';
 import { fridgeDays } from '../../domain/mealprep';
-import { GLUTEN_NOTE, CELIAC_NOTE } from '../../domain/rules';
 import { PantryItem, ShopItem, Unit, WeekPlan } from '../../domain/types';
 import { fmtNum } from '../../domain/units';
 import { useStore } from '../../store/store';
-import { Button, Card, Chip, Empty, Field, IconButton, Notice, Row, SectionTitle, Segmented } from '../components';
+import { Button, Card, Chip, Empty, Field, IconButton, IconName, Notice, Row, SectionTitle } from '../components';
 import { useLayout, useShoppingPlan } from '../hooks';
-import { C, F, FONT, R, S } from '../theme';
+import { C, F, FONT, R, S, shadow } from '../theme';
 import { shareText, useUi } from '../uiStore';
 
+const VIEW_KEY = 'prepmeup-shop-view';
 const PANTRY_UNITS: Unit[] = ['g', 'kg', 'ml', 'l', 'Stück', 'Päckchen', 'Packung', 'Dose', 'Glas', 'Becher'];
 
 /** Eigene Artikel: persönlich oder in der Familienliste (synchronisiert, je Artikel ein Feld). */
@@ -77,6 +78,19 @@ export function ShoppingScreen() {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [filter, setFilter] = useState<SourceFilter>({ kind: 'all' });
   const [view, setView] = useState<'aisle' | 'day'>('aisle');
+  const [showCovered, setShowCovered] = useState(false);
+  const [hintsOpen, setHintsOpen] = useState(false);
+  const [doneOpen, setDoneOpen] = useState(false);
+  const [draftName, setDraftName] = useState('');
+  // zuletzt gewählte Sortierung merken (nur auf diesem Gerät)
+  useEffect(() => {
+    AsyncStorage.getItem(VIEW_KEY).then((v) => (v === 'day' || v === 'aisle') && setView(v)).catch(() => undefined);
+  }, []);
+  const chooseView = (v: 'aisle' | 'day') => {
+    setView(v);
+    setOpenKey(null);
+    AsyncStorage.setItem(VIEW_KEY, v).catch(() => undefined);
+  };
   const [shopEdit, setShopEdit] = useState<number | null>(null);
   const [editing, setEditing] = useState<ShopItem | 'new' | null>(null);
   const shopItems = useShopItems(family);
@@ -179,6 +193,12 @@ export function ShoppingScreen() {
     if (editing && editing !== 'new') shopItems.save({ ...editing, ...v });
     else shopItems.save({ id: `si${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`, ...v, week, createdAt: now, updatedAt: now });
     setEditing(null);
+    setDraftName('');
+  };
+  /** Schnell hinzufügen: nur der Name, Kategorie automatisch */
+  const quickAdd = (name: string) => {
+    const now = Date.now();
+    shopItems.save({ id: `si${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`, name, aisle: guessAisle(name), week, createdAt: now, updatedAt: now });
   };
   const plannedIds = useMemo(() => new Set(plan?.entries.map((e) => e.recipeId) ?? []), [plan]);
   const hints = useMemo(() => leftoverHints(items, Object.values(recipes), plannedIds), [items, recipes, plannedIds]);
@@ -212,43 +232,70 @@ export function ShoppingScreen() {
     return out.join('\n');
   };
 
+  // Abhaken verschiebt Artikel in „Erledigt“; Ansicht nach Einkaufstag: je Einkauf
+  const openItems = toBuy.filter((i) => !itemDone(i));
+  const doneItems = toBuy.filter(itemDone);
+  const trips = useMemo(() => groupByTrip(toBuy), [toBuy]);
+  const total = toBuy.length;
+  const allDone = total > 0 && doneCount === total;
+  const prevPrepDays = [...new Set(planPart.movedToPrev.map((x) => x.prepDay ?? -1))].map((d) => `${DAY_SHORT[(d + 7) % 7]}.`).join(', ');
+  const hasHints = (!family && isDraft) || planPart.movedToPrev.length > 0 || family || (!family && people > 1) || basics.length > 0 || hints.length > 0;
+  const shift = (n: number) => {
+    const w = weekStartOf(addDays(week, n * 7));
+    store.ensureWeek(w);
+    ui.setWeek(w);
+    setOpenKey(null);
+  };
+  const menuItems: MenuItem[] = [
+    { testID: 'share-list', icon: 'share-outline', label: 'Liste teilen', onPress: () => shareText('Einkaufsliste', listText()) },
+    {
+      testID: 'bring-export',
+      icon: 'copy-outline',
+      label: 'An Bring! übertragen',
+      onPress: () =>
+        ui.open({
+          type: 'share',
+          title: 'Bring!-Export',
+          text: bringExportText(items, { skip: new Set(toBuy.filter(itemDone).map((i) => i.key)) }),
+          hint: 'Eine Zutat mit Gesamtmenge pro Zeile, ohne Duplikate. Text kopieren und in Bring! in eine Liste einfügen – es gibt keine direkte Synchronisierung.',
+        }),
+    },
+    { testID: 'print-open', icon: 'print-outline', label: 'Drucken', onPress: () => ui.open({ type: 'print' }) },
+    { testID: 'pdf-open', icon: 'document-outline', label: 'Als PDF exportieren', onPress: () => ui.open({ type: 'print' }) },
+  ];
+  const row = (it: ShoppingItem, i: number, part?: ItemPart) => {
+    const key = part ? part.key : it.key;
+    return (
+      <View key={key} style={i > 0 ? { borderTopWidth: 1, borderTopColor: C.line, marginHorizontal: S.md } : { marginHorizontal: S.md }}>
+        <View style={{ marginHorizontal: -S.md }}>
+          <ItemRow {...rowProps(it)} part={part} flat open={openKey === key} onOpen={() => setOpenKey(openKey === key ? null : key)} />
+        </View>
+      </View>
+    );
+  };
+
   return (
-    <ScrollView contentContainerStyle={{ padding: tablet ? S.xl : S.lg, gap: S.lg, paddingBottom: 48, maxWidth: 980, width: '100%', alignSelf: 'center' }} keyboardShouldPersistTaps="handled">
-      <View style={{ gap: S.sm }}>
-        <Row style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'nowrap' }}>
-          <View style={{ flexShrink: 1 }}>
-            <Text style={F.title} accessibilityRole="header">
-              Einkaufsliste
-            </Text>
-            <Text style={F.small}>Woche {weekLabel(week)}</Text>
-          </View>
-          {tab === 'list' && <Button testID="add-item" icon="add" label="Artikel" kind="primary" a11y="Eigenen Artikel zur Einkaufsliste hinzufügen" onPress={() => setEditing('new')} />}
-        </Row>
-        {items.length > 0 && (
-          <Row gap={6}>
-            <Button testID="share-list" icon="share-outline" label="Liste teilen" kind="soft" small onPress={() => shareText('Einkaufsliste', listText())} />
-            <Button
-              testID="bring-export"
-              icon="copy-outline"
-              label="Bring!-Export"
-              kind="soft"
-              small
-              a11y="Bring!-Export: Liste als kopierbaren Text anzeigen"
-              onPress={() =>
-                ui.open({
-                  type: 'share',
-                  title: 'Bring!-Export',
-                  text: bringExportText(items, { skip: new Set(toBuy.filter(itemDone).map((i) => i.key)) }),
-                  hint: 'Eine Zutat mit Gesamtmenge pro Zeile, ohne Duplikate. Text kopieren und in Bring! in eine Liste einfügen – es gibt keine direkte Synchronisierung.',
-                })
-              }
-            />
-            <Button testID="print-open" icon="print-outline" label="Drucken" kind="soft" small a11y="Druckansicht DIN A4 öffnen" onPress={() => ui.open({ type: 'print' })} />
-          </Row>
-        )}
+    <ScrollView contentContainerStyle={{ padding: tablet ? S.xl : S.lg, gap: S.md, paddingBottom: 48, maxWidth: 980, width: '100%', alignSelf: 'center' }} keyboardShouldPersistTaps="handled">
+      {/* 1. Überschrift + Menü */}
+      <Row style={{ justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'nowrap' }}>
+        <View style={{ gap: 2, flexShrink: 1 }}>
+          <Text style={F.eyebrow}>Prepmeup · Einkauf</Text>
+          <Text style={F.title} accessibilityRole="header">
+            Einkaufsliste
+          </Text>
+        </View>
+        <DropMenu testID="sl-menu" label="Weitere Aktionen: teilen, an Bring! übertragen, drucken, PDF" items={menuItems} />
+      </Row>
+      {/* 2. Kalenderwoche */}
+      <View testID="sl-week" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <IconButton testID="sl-week-prev" icon="chevron-back" label="Vorherige Einkaufswoche" onPress={() => shift(-1)} />
+        <Text testID="sl-week-label" style={[F.h3, F.num, { fontFamily: FONT[600], textAlign: 'center' }]}>
+          {weekLabel(week)}
+        </Text>
+        <IconButton testID="sl-week-next" icon="chevron-forward" label="Nächste Einkaufswoche" onPress={() => shift(1)} />
       </View>
       {fam.active && (
-        <Segmented
+        <PillToggle
           label="Liste"
           value={scope}
           onChange={(v) => { setScope(v); setFilter({ kind: 'all' }); }}
@@ -258,159 +305,349 @@ export function ShoppingScreen() {
           ]}
         />
       )}
-      {family && <Notice icon="sync-outline" text={`Gemeinsame Liste: Mengen aller Familienmitglieder werden zusammengeführt und summiert; Haken und Vorrat werden live geteilt.${shopper ? ` Einkauf: ${shopper}${famPlan?.shopDay !== undefined ? ` am ${DAY_SHORT[famPlan.shopDay]}` : ''}.` : ''}`} />}
-      {!family && people > 1 && <Notice icon="people-outline" text={`Mengen für ${people} Personen.`} />}
-      {(personIds.length > 1 || eventIds.length > 0) && tab === 'list' && (
-        <View style={{ gap: 6 }} testID="shop-filter">
-          <Text style={F.eyebrow}>Filtern</Text>
-          <Row gap={6}>
-            <Chip label="Alles" selected={filter.kind === 'all'} onPress={() => setFilter({ kind: 'all' })} />
-            {personIds.length > 1 && personIds.map((id) => (
-              <Chip key={id} icon="person-outline" label={fam.names[id] ?? 'Ich'} selected={filter.kind === 'person' && filter.id === id} onPress={() => setFilter({ kind: 'person', id })} />
-            ))}
-            {eventIds.map((id) => (
-              <Chip key={id} icon="calendar-outline" label={eventTitle(id)} selected={filter.kind === 'event' && filter.id === id} onPress={() => setFilter({ kind: 'event', id })} />
-            ))}
-          </Row>
-        </View>
-      )}
-      {!family && isDraft && <Notice icon="information-circle-outline" text="Basiert auf dem Wochenentwurf. Sobald du einen Plan übernimmst, gilt dieser." />}
-      <Segmented
+      {/* 3. Tabs */}
+      <LineTabs
         label="Bereich"
         value={tab}
         onChange={setTab}
         options={[
-          { value: 'list', label: 'Einkaufsliste' },
-          { value: 'pantry', label: `${family ? 'Familienvorrat' : 'Vorrat'} (${pantryApi.items.length})` },
+          { value: 'list', label: 'Einkaufsliste', testID: 'sl-tab-list' },
+          { value: 'pantry', label: `${family ? 'Familienvorrat' : 'Vorrat'} (${pantryApi.items.length})`, testID: 'sl-tab-pantry' },
         ]}
       />
       {tab === 'pantry' ? (
         <PantryEditor api={pantryApi} />
+      ) : items.length === 0 ? (
+        <>
+          <View testID="sl-empty" style={{ alignItems: 'center', gap: S.sm, paddingVertical: S.xl }}>
+            <Ionicons name="basket-outline" size={34} color={C.navy} accessibilityElementsHidden />
+            <Text style={[F.h3, { textAlign: 'center' }]}>Deine Einkaufsliste wartet auf dich.</Text>
+            <Row gap={8} style={{ justifyContent: 'center' }}>
+              <Button testID="add-item" icon="add" label="Artikel hinzufügen" small onPress={() => setEditing('new')} />
+              <Button testID="sl-plan-week" icon="calendar-outline" label="Woche planen" small kind="soft" onPress={() => ui.setTab('woche')} />
+            </Row>
+          </View>
+          {planPart.movedToPrev.length > 0 && <PrevWeekHint days={prevPrepDays} onGo={() => ui.setWeek(prevWeek)} />}
+        </>
       ) : (
         <>
-          {planPart.movedToPrev.length > 0 && (
-            <Row gap={8} testID="prep-in-prev-week" style={{ alignItems: 'center' }}>
-              <MaterialCommunityIcons name="pot-steam-outline" size={18} color={WARM} accessibilityElementsHidden />
-              <Text style={[F.small, { flex: 1, color: C.navy }]}>
-                Einkauf fürs Meal Prep am {[...new Set(planPart.movedToPrev.map((x) => x.prepDay ?? -1))].map((d) => `${DAY_SHORT[(d + 7) % 7]}.`).join(', ')} steht in der Liste der Vorwoche.
+          {/* 4. Fortschritt */}
+          <Pressable
+            testID="sl-progress"
+            accessibilityRole="button"
+            aria-expanded={showCovered}
+            accessibilityLabel={`${total - doneCount} Artikel offen, ${doneCount} von ${total} erledigt. Antippen: was schon im Vorrat ist`}
+            onPress={() => setShowCovered(!showCovered)}
+            style={{ gap: 8, paddingTop: 2 }}
+          >
+            {allDone ? (
+              <Text testID="sl-all-done" style={[F.body, { fontFamily: FONT[600] }]}>Alles erledigt. Zeit zum Genießen!</Text>
+            ) : (
+              <Row style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
+                <Text style={[F.body, F.num, { fontFamily: FONT[600] }]}>{total - doneCount} Artikel offen</Text>
+                <Text style={[F.small, F.num, { color: C.muted }]}>
+                  {doneCount} von {total} erledigt
+                </Text>
+              </Row>
+            )}
+            <View style={{ height: 5, borderRadius: 3, backgroundColor: C.line, overflow: 'hidden' }}>
+              <View testID="sl-progress-bar" style={{ width: `${total ? Math.round((doneCount / total) * 100) : 0}%`, height: '100%', backgroundColor: C.pink, borderRadius: 3 }} />
+            </View>
+          </Pressable>
+          {showCovered && (
+            <View testID="sl-covered" style={{ gap: 4 }}>
+              <Text style={[F.small, { color: C.muted }]}>
+                {covered.length ? `Aus dem Vorrat gedeckt: ${covered.length} Artikel` : 'Noch nichts aus dem Vorrat gedeckt – Vorräte trägst du unter „Vorrat“ ein.'}
               </Text>
-              <Button testID="go-prev-week" small kind="soft" label="Zur Vorwoche" onPress={() => ui.setWeek(prevWeek)} />
-            </Row>
+              {covered.length > 0 && (
+                <View style={card}>
+                  {covered.map((it, i) => (
+                    <View key={it.key} style={i > 0 ? { borderTopWidth: 1, borderTopColor: C.line } : undefined}>
+                      <ItemRow {...rowProps(it)} onToggle={undefined} covered flat open={openKey === it.key} onOpen={() => setOpenKey(openKey === it.key ? null : it.key)} />
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
           )}
-          {items.length === 0 ? (
-            <Empty icon="cart-outline" title="Noch nichts zu kaufen" text="Plane Mahlzeiten in der Woche – die Einkaufsliste entsteht automatisch." action={<Button label="Zur Woche" onPress={() => ui.setTab('woche')} />} />
-          ) : (
-            <>
-          <Row gap={S.lg} style={{ alignItems: 'flex-start' }}>
-            <Big n={toBuy.length - doneCount} label="Noch zu kaufen" />
-            <Big n={doneCount} label="Abgehakt" />
-            <Big n={covered.length} label="Aus Vorrat" />
-          </Row>
-          <View testID="view-toggle">
-            <PillToggle
-              label="Ansicht"
-              value={view}
-              onChange={(v) => { setView(v); setOpenKey(null); }}
-              options={[
-                { value: 'aisle', label: 'Nach Kategorie' },
-                { value: 'day', label: 'Nach Einkaufstag' },
+          {/* 5. Schnell hinzufügen */}
+          <QuickAdd onAdd={quickAdd} onMore={(name) => { setDraftName(name); setEditing('new'); }} />
+          {/* Filter nach Person/Event */}
+          {(personIds.length > 1 || eventIds.length > 0) && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} testID="shop-filter" contentContainerStyle={{ gap: 6 }}>
+              <Chip label="Alles" selected={filter.kind === 'all'} onPress={() => setFilter({ kind: 'all' })} />
+              {personIds.length > 1 && personIds.map((pid) => (
+                <Chip key={pid} icon="person-outline" label={fam.names[pid] ?? 'Ich'} selected={filter.kind === 'person' && filter.id === pid} onPress={() => setFilter({ kind: 'person', id: pid })} />
+              ))}
+              {eventIds.map((eid) => (
+                <Chip key={eid} icon="calendar-outline" label={eventTitle(eid)} selected={filter.kind === 'event' && filter.id === eid} onPress={() => setFilter({ kind: 'event', id: eid })} />
+              ))}
+            </ScrollView>
+          )}
+          {/* 6. Planungshinweise + Sortierung */}
+          <Row style={{ justifyContent: hasHints ? 'space-between' : 'flex-end', flexWrap: 'nowrap', alignItems: 'center' }}>
+            {hasHints && (
+              <Pressable testID="sl-hints-toggle" accessibilityRole="button" aria-expanded={hintsOpen} onPress={() => setHintsOpen(!hintsOpen)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 }}>
+                <Ionicons name="information-circle-outline" size={18} color={C.muted} accessibilityElementsHidden />
+                <Text style={[F.small, { color: C.muted }]}>Planungshinweise</Text>
+                <Ionicons name={hintsOpen ? 'chevron-up' : 'chevron-down'} size={15} color={C.muted} accessibilityElementsHidden />
+              </Pressable>
+            )}
+            <DropMenu
+              testID="view-toggle"
+              label={`Sortierung: ${view === 'aisle' ? 'Kategorie' : 'Einkaufstag'}`}
+              trigger={view === 'aisle' ? 'Kategorie' : 'Einkaufstag'}
+              selected={view === 'aisle' ? 'view-aisle' : 'view-day'}
+              items={[
+                { testID: 'view-aisle', icon: 'grid-outline', label: 'Kategorie', onPress: () => chooseView('aisle') },
+                { testID: 'view-day', icon: 'cart-outline', label: 'Einkaufstag', onPress: () => chooseView('day') },
               ]}
             />
-          </View>
+          </Row>
+          {hintsOpen && hasHints && (
+            <View testID="sl-hints" style={[card, { padding: S.md, gap: S.sm }]}>
+              {!family && isDraft && <HintText icon="information-circle-outline" text="Basiert auf dem Wochenentwurf. Sobald du einen Plan übernimmst, gilt dieser." />}
+              {family && <HintText icon="sync-outline" text={`Gemeinsame Liste: Mengen aller Familienmitglieder werden zusammengeführt; Haken und Vorrat werden live geteilt.${shopper ? ` Einkauf: ${shopper}${famPlan?.shopDay !== undefined ? ` am ${DAY_SHORT[famPlan.shopDay]}` : ''}.` : ''}`} />}
+              {!family && people > 1 && <HintText icon="people-outline" text={`Mengen für ${people} Personen.`} />}
+              {planPart.movedToPrev.length > 0 && <PrevWeekHint days={prevPrepDays} onGo={() => ui.setWeek(prevWeek)} />}
+              {basics.length > 0 && <HintText icon="flask-outline" text={`Gewürze & Basics – nur Vorrat prüfen: ${basics.map((b) => b.name).join(', ')}`} />}
+              {hints.length > 0 && (
+                <View testID="leftovers" style={{ gap: 6 }}>
+                  <HintText icon="leaf-outline" text="Reste clever verwerten" strong />
+                  {hints.map((h) => (
+                    <View key={h.key} style={{ gap: 6 }}>
+                      <Text style={[F.small, { color: C.navy }]}>{h.text}</Text>
+                      {h.recipes.map((r) => (
+                        <Text key={r.id} accessibilityRole="link" onPress={() => ui.openRecipe(r.id, { force: true })} style={[F.small, { color: C.navy, fontFamily: FONT[600], textDecorationLine: 'underline' }]}>
+                          {r.title} ({r.uses})
+                        </Text>
+                      ))}
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
+          {/* 7. Einkaufsliste */}
+          {allDone && (
+            <Text testID="sl-all-done-note" style={[F.body, { color: C.muted, textAlign: 'center', paddingVertical: S.md }]}>
+              Alles erledigt. Mehr Zeit für die schönen Dinge.
+            </Text>
+          )}
           {view === 'aisle'
-            ? AISLES.map((aisle) => {
-                const its = toBuy.filter((i) => i.aisle === aisle);
+            ? AISLE_GROUPS.map((g) => {
+                const its = openItems.filter((i) => g.aisles.includes(i.aisle));
                 if (!its.length) return null;
                 return (
-                  <View key={aisle} style={{ gap: 6 }}>
-                    <Text style={F.h3} accessibilityRole="header">
-                      {aisle}
+                  <View key={g.title} style={{ gap: 8 }} testID={`aisle-${g.title}`}>
+                    <Text style={[F.h3, { marginTop: 4 }]} accessibilityRole="header">
+                      {g.title}
                     </Text>
-                    {its.map((it) => (
-                      <ItemRow key={it.key} {...rowProps(it)} open={openKey === it.key} onOpen={() => setOpenKey(openKey === it.key ? null : it.key)} />
-                    ))}
+                    <View style={card}>{its.map((it, i) => row(it, i))}</View>
                   </View>
                 );
               })
-            : groupByTrip(toBuy).map((g) => (
-                <View key={g.day} style={{ gap: 6 }} testID={`trip-${g.day}`}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Ionicons name="cart-outline" size={20} color={C.navy} accessibilityElementsHidden />
-                    <Text style={[F.h3, { flex: 1 }]} accessibilityRole="header">
-                      {g.title}
-                    </Text>
-                  </View>
-                  {g.sub && (
-                    <View style={{ gap: 4 }}>
-                      <Text style={[F.small, { color: C.navy }]} testID={`trip-sub-${g.day}`}>
-                        {g.sub}
-                        {'  '}
-                        <Text testID={`prep-shop-change-${g.day}`} accessibilityRole="button" onPress={() => setShopEdit(shopEdit === g.day ? null : g.day)} style={{ color: C.navy, textDecorationLine: 'underline', fontFamily: FONT[600] }}>
-                          Einkaufstag ändern
-                        </Text>
+            : trips.map((g) => {
+                const rows = g.rows.filter(({ part }) => !isDone([part]));
+                return (
+                  <View key={g.day} style={{ gap: 8 }} testID={`trip-${g.day}`}>
+                    <Row gap={8} style={{ alignItems: 'center', flexWrap: 'nowrap', marginTop: 4 }}>
+                      <Ionicons name="cart-outline" size={18} color={C.navy} accessibilityElementsHidden />
+                      <Text style={[F.h3, { flex: 1 }]} accessibilityRole="header">
+                        {g.title}
                       </Text>
-                      {shopEdit === g.day &&
-                        g.prep.map((pd) => (
-                          <Row key={pd} gap={6} testID={`prep-shop-days-${pd}`}>
-                            {g.prep.length > 1 && <Text style={[F.small, { color: C.navy }]}>Meal Prep {dayLabel(pd)}:</Text>}
-                            {[6, 5, 4, 3, 2, 1, 0].map((back) => pd - back).map((d) => (
-                              <Chip key={d} testID={`prep-shop-${pd}-${d}`} label={dayLabel(d)} selected={g.day === d} onPress={() => { setPrepShop(pd, d === pd - 1 ? undefined : d); setShopEdit(null); }} />
-                            ))}
-                          </Row>
-                        ))}
-                    </View>
-                  )}
-                  {g.rows.map(({ it, part }) => (
-                    <ItemRow key={part.key} {...rowProps(it)} part={part} open={openKey === part.key} onOpen={() => setOpenKey(openKey === part.key ? null : part.key)} />
-                  ))}
+                    </Row>
+                    {g.sub && (
+                      <View style={{ gap: 4 }}>
+                        <Text style={[F.small, { color: C.navy }]} testID={`trip-sub-${g.day}`}>
+                          {g.sub}
+                          {'  '}
+                          <Text testID={`prep-shop-change-${g.day}`} accessibilityRole="button" onPress={() => setShopEdit(shopEdit === g.day ? null : g.day)} style={{ color: C.navy, textDecorationLine: 'underline', fontFamily: FONT[600] }}>
+                            Einkaufstag ändern
+                          </Text>
+                        </Text>
+                        {shopEdit === g.day &&
+                          g.prep.map((pd) => (
+                            <Row key={pd} gap={6} testID={`prep-shop-days-${pd}`}>
+                              {g.prep.length > 1 && <Text style={[F.small, { color: C.navy }]}>Meal Prep {dayLabel(pd)}:</Text>}
+                              {[6, 5, 4, 3, 2, 1, 0].map((back) => pd - back).map((d) => (
+                                <Chip key={d} testID={`prep-shop-${pd}-${d}`} label={dayLabel(d)} selected={g.day === d} onPress={() => { setPrepShop(pd, d === pd - 1 ? undefined : d); setShopEdit(null); }} />
+                              ))}
+                            </Row>
+                          ))}
+                      </View>
+                    )}
+                    {rows.length > 0 ? (
+                      <View style={card}>{rows.map(({ it, part }, i) => row(it, i, part))}</View>
+                    ) : (
+                      <Text style={[F.small, { color: C.muted }]}>Alles für diesen Einkauf erledigt.</Text>
+                    )}
+                  </View>
+                );
+              })}
+          {/* 8. Erledigt */}
+          {(view === 'aisle' ? doneItems.length : trips.some((g) => g.rows.some(({ part }) => isDone([part])))) ? (
+            <View style={{ gap: 8 }}>
+              <Pressable testID="sl-done-toggle" accessibilityRole="button" aria-expanded={doneOpen} onPress={() => setDoneOpen(!doneOpen)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 }}>
+                <Text style={[F.h3, { color: C.muted }]}>
+                  Erledigt ({view === 'aisle' ? doneItems.length : trips.reduce((n, g) => n + g.rows.filter(({ part }) => isDone([part])).length, 0)})
+                </Text>
+                <Ionicons name={doneOpen ? 'chevron-up' : 'chevron-down'} size={18} color={C.muted} accessibilityElementsHidden />
+              </Pressable>
+              {doneOpen && (
+                <View style={card} testID="sl-done">
+                  {view === 'aisle'
+                    ? doneItems.map((it, i) => row(it, i))
+                    : trips.flatMap((g) => g.rows.filter(({ part }) => isDone([part]))).map(({ it, part }, i) => row(it, i, part))}
                 </View>
-              ))}
-          {covered.length > 0 && (
-            <View style={{ gap: 6 }}>
-              <Text style={F.h3}>Schon vorhanden</Text>
-              {covered.map((it) => (
-                <ItemRow key={it.key} {...rowProps(it)} onToggle={undefined} covered open={openKey === it.key} onOpen={() => setOpenKey(openKey === it.key ? null : it.key)} />
-              ))}
+              )}
             </View>
-          )}
-          {rules?.strictGluten && (
-            <Notice tone="pink" icon="shield-checkmark-outline" text={`${GLUTEN_NOTE}${rules.celiac ? ' ' + CELIAC_NOTE : ''}`} />
-          )}
-          {basics.length > 0 && (
-            <Card>
-              <SectionTitle title="Gewürze & Basics" sub="Mengen sind klein – bitte nur Vorrat prüfen." />
-              <Text style={F.body}>{basics.map((b) => b.name).join(', ')}</Text>
-            </Card>
-          )}
-          {hints.length > 0 && (
-            <Card testID="leftovers">
-              <SectionTitle title="Reste clever verwerten" sub="Voraussichtliche Reste aus Packungen und Vorrat" />
-              {hints.map((h) => (
-                <View key={h.key} style={{ gap: 6, borderTopWidth: 1, borderTopColor: C.line, paddingTop: S.sm }}>
-                  <Text style={F.body}>{h.text}</Text>
-                  <Row gap={6}>
-                    {h.recipes.map((r) => (
-                      <Chip key={r.id} label={`${r.title} (${r.uses})`} icon="restaurant-outline" onPress={() => ui.openRecipe(r.id, { force: true })} />
-                    ))}
-                  </Row>
-                </View>
-              ))}
-            </Card>
-          )}
-            </>
-          )}
+          ) : null}
         </>
       )}
-      <AddItemSheet visible={editing !== null} initial={editing && editing !== 'new' ? editing : undefined} previous={previousNames} onSave={saveItem} onClose={() => setEditing(null)} />
+      <AddItemSheet visible={editing !== null} initial={editing && editing !== 'new' ? editing : undefined} startName={draftName || undefined} previous={previousNames} onSave={saveItem} onClose={() => { setEditing(null); setDraftName(''); }} />
     </ScrollView>
   );
 }
 
-function Big({ n, label }: { n: number; label: string }) {
+/** Anzeige-Gruppen der Einkaufskategorien (Haushalt und Hygiene gemeinsam) */
+const AISLE_GROUPS: { title: string; aisles: string[] }[] = (() => {
+  const out: { title: string; aisles: string[] }[] = [];
+  for (const a of AISLES) {
+    if (a === 'Drogerie & Hygiene') continue;
+    if (a === 'Haushalt') out.push({ title: 'Haushalt & Hygiene', aisles: ['Haushalt', 'Drogerie & Hygiene'] });
+    else out.push({ title: a, aisles: [a] });
+  }
+  return out;
+})();
+
+const card = { backgroundColor: C.card, borderRadius: 20, overflow: 'hidden' } as const;
+
+function HintText({ icon, text, strong }: { icon: IconName; text: string; strong?: boolean }) {
   return (
-    <View style={{ flex: 1, minWidth: 90, gap: 2 }}>
-      <Text style={[F.title, F.num, { color: C.navy }]}>{n}</Text>
-      <Text style={[F.small, { color: C.navy }]}>{label}</Text>
+    <Row gap={8} style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
+      <Ionicons name={icon} size={16} color={C.navy} style={{ marginTop: 2 }} accessibilityElementsHidden />
+      <Text style={[F.small, { flex: 1, color: C.navy }, strong && { fontFamily: FONT[700] }]}>{text}</Text>
+    </Row>
+  );
+}
+
+function PrevWeekHint({ days, onGo }: { days: string; onGo: () => void }) {
+  return (
+    <Row gap={8} testID="prep-in-prev-week" style={{ alignItems: 'center' }}>
+      <MaterialCommunityIcons name="pot-steam-outline" size={16} color={WARM} accessibilityElementsHidden />
+      <Text style={[F.small, { flex: 1, color: C.navy }]}>Einkauf fürs Meal Prep am {days} steht in der Liste der Vorwoche.</Text>
+      <Button testID="go-prev-week" small kind="soft" label="Zur Vorwoche" onPress={onGo} />
+    </Row>
+  );
+}
+
+/** „+ Artikel hinzufügen“: antippen → Eingabe; Eingabetaste fügt hinzu (Kategorie automatisch), „Details“ öffnet Menge/Einheit/Tag */
+function QuickAdd({ onAdd, onMore }: { onAdd: (name: string) => void; onMore: (name: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const add = () => {
+    if (!name.trim()) return;
+    onAdd(name.trim());
+    setName('');
+  };
+  if (!open)
+    return (
+      <Pressable testID="add-item" accessibilityRole="button" accessibilityLabel="Eigenen Artikel zur Einkaufsliste hinzufügen" onPress={() => setOpen(true)} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: S.md, borderRadius: 18, backgroundColor: C.card }, pressed && { opacity: 0.8 }]}>
+        <Ionicons name="add" size={22} color={C.navy} accessibilityElementsHidden />
+        <Text style={[F.body, { color: C.muted }]}>Artikel hinzufügen</Text>
+      </Pressable>
+    );
+  return (
+    <View testID="quick-add" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 52, paddingLeft: S.md, paddingRight: 6, borderRadius: 18, backgroundColor: C.card, borderWidth: 1.5, borderColor: C.pink }}>
+      <Ionicons name="add" size={22} color={C.navy} accessibilityElementsHidden />
+      <TextInput
+        testID="quick-add-input"
+        value={name}
+        onChangeText={setName}
+        autoFocus
+        placeholder="z. B. Taschentücher"
+        placeholderTextColor={C.placeholder}
+        accessibilityLabel="Artikelname"
+        returnKeyType="done"
+        blurOnSubmit={false}
+        onSubmitEditing={add}
+        style={{ flex: 1, minHeight: 44, fontSize: 16, fontFamily: FONT[500], color: C.navy, outlineStyle: 'none' } as object}
+      />
+      <Pressable testID="quick-add-more" accessibilityRole="button" accessibilityLabel="Menge, Kategorie und Einkaufstag angeben" onPress={() => { onMore(name.trim()); setName(''); setOpen(false); }} style={{ minHeight: 40, paddingHorizontal: 10, justifyContent: 'center' }}>
+        <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Details</Text>
+      </Pressable>
+      <IconButton testID="quick-add-ok" icon={name.trim() ? 'checkmark' : 'close'} label={name.trim() ? 'Artikel hinzufügen' : 'Eingabe schließen'} onPress={() => (name.trim() ? add() : setOpen(false))} />
+    </View>
+  );
+}
+
+/** Schlichte Tabs: dunkelblaue Schrift, Akzentlinie unter dem aktiven Tab */
+function LineTabs<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string; testID?: string }[]; value: T; onChange: (v: T) => void; label: string }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: S.md }} accessibilityRole="tablist" accessibilityLabel={label}>
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable key={o.value} testID={o.testID} accessibilityRole="tab" aria-selected={on} onPress={() => onChange(o.value)} style={{ flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center', gap: 8, paddingTop: 6 }}>
+            <Text style={{ fontFamily: on ? FONT[700] : FONT[500], fontSize: 17, color: C.navy }}>{o.label}</Text>
+            <View style={{ alignSelf: 'stretch', height: 3, borderRadius: 2, backgroundColor: on ? C.pink : C.line }} />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+interface MenuItem {
+  testID: string;
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+}
+
+/** Kompaktes Dropdown: als Drei-Punkte-Knopf oder als Text mit Pfeil (trigger) */
+function DropMenu({ testID, label, items, trigger, selected }: { testID: string; label: string; items: MenuItem[]; trigger?: string; selected?: string }) {
+  const { width } = useWindowDimensions();
+  const ref = useRef<React.ComponentRef<typeof View>>(null);
+  const [pos, setPos] = useState<{ top: number; right: number }>();
+  const show = () => ref.current?.measureInWindow((x: number, y: number, w: number, h: number) => setPos({ top: y + h + 6, right: Math.max(8, width - x - w) }));
+  return (
+    <View ref={ref} collapsable={false}>
+      {trigger ? (
+        <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} onPress={show} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingLeft: 10 }}>
+          <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>{trigger}</Text>
+          <Ionicons name="chevron-down" size={15} color={C.navy} accessibilityElementsHidden />
+        </Pressable>
+      ) : (
+        <IconButton testID={testID} icon="ellipsis-horizontal" label={label} onPress={show} bg={C.card} />
+      )}
+      <Modal visible={!!pos} transparent animationType="fade" statusBarTranslucent onRequestClose={() => setPos(undefined)}>
+        <Pressable style={{ flex: 1, backgroundColor: 'rgba(19,38,58,0.14)' }} onPress={() => setPos(undefined)} accessibilityLabel="Menü schließen" testID={`${testID}-backdrop`}>
+          {pos && (
+            <View testID={`${testID}-list`} accessibilityRole="menu" style={[{ position: 'absolute', top: pos.top, right: pos.right, minWidth: 230, backgroundColor: C.card, borderRadius: R.md, paddingVertical: 6, borderWidth: 1, borderColor: C.line }, shadow]}>
+              {items.map((it) => (
+                <Pressable
+                  key={it.testID}
+                  testID={it.testID}
+                  accessibilityRole="menuitem"
+                  aria-checked={selected ? selected === it.testID : undefined}
+                  onPress={() => {
+                    setPos(undefined);
+                    if (Platform.OS === 'ios') setTimeout(it.onPress, 350);
+                    else it.onPress();
+                  }}
+                  style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 46, paddingHorizontal: 16 }, pressed && { backgroundColor: C.coast }]}
+                >
+                  <Ionicons name={it.icon} size={19} color={C.navy} />
+                  <Text style={[F.body, { flex: 1, fontFamily: selected === it.testID ? FONT[700] : FONT[500] }]}>{it.label}</Text>
+                  {selected === it.testID && <Ionicons name="checkmark" size={18} color={C.navy} />}
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </Pressable>
+      </Modal>
     </View>
   );
 }

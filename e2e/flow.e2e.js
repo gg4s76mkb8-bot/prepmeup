@@ -372,13 +372,56 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   // ── Einkauf ──
   await id('tab-einkauf').click();
   await page.waitForTimeout(300);
+  const openHints = async () => {
+    if ((await id('sl-hints-toggle').count()) && !(await id('sl-hints').count())) await id('sl-hints-toggle').click();
+  };
+  {
+    // Kopf kompakt: Menü, Kalenderwoche, schlichte Tabs, Fortschritt, Schnelleingabe – erste Artikel ohne Scrollen sichtbar
+    check((await id('sl-menu').count()) === 1 && (await id('share-list').count()) === 0 && (await id('bring-export').count()) === 0, 'Einkauf: Teilen/Bring!/Drucken im Drei-Punkte-Menü statt großer Buttons');
+    check(/^\d{2}\.\d{2}\. – \d{2}\.\d{2}\.\d{4}$/.test((await id('sl-week-label').innerText()).trim()), `Kalenderwoche kompakt („${(await id('sl-week-label').innerText()).trim()}“)`);
+    check((await id('sl-tab-list').getAttribute('aria-selected')) === 'true' && /Vorrat \(\d+\)/.test(await id('sl-tab-pantry').innerText()), 'Tabs „Einkaufsliste“ und „Vorrat“');
+    check(/\d+ Artikel offen/.test(await id('sl-progress').innerText()) && /\d+ von \d+ erledigt/.test(await id('sl-progress').innerText()), 'Kompakter Fortschritt statt großer Zahlen');
+    check(!/Noch zu kaufen|Aus Vorrat\n/.test(await page.evaluate(() => document.body.innerText)), 'Keine großen Statistikzahlen');
+    check(!/höchstens 20 mg Gluten|Kreuzkontamination vermeiden/.test(await page.evaluate(() => document.querySelector('[data-testid="sl-progress"]').parentElement.innerText)), 'Keine allgemeinen Verträglichkeitshinweise in der Einkaufsliste');
+    const firstItem = await page.locator('[data-testid^="check-"]').first().boundingBox();
+    check(firstItem && firstItem.y + firstItem.height < 844, `Erster Artikel ohne Scrollen sichtbar (y=${firstItem && Math.round(firstItem.y)})`);
+    const cards = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="aisle-"]')].map((g) => g.querySelectorAll('[data-testid^="shop-"]').length));
+    check(cards.length > 0 && cards.some((n) => n > 1), `Eine gemeinsame Karte je Kategorie (${cards.join('/')})`);
+    await shot('06a-einkauf-oben');
+    await id('sl-menu').click();
+    const menu = await id('sl-menu-list').innerText();
+    check(['Liste teilen', 'An Bring! übertragen', 'Drucken', 'Als PDF exportieren'].every((t) => menu.includes(t)), 'Menü: Liste teilen, An Bring! übertragen, Drucken, Als PDF exportieren');
+    await shot('06b-einkauf-menue');
+    await id('sl-menu-backdrop').click({ position: { x: 5, y: 5 } });
+    await page.waitForTimeout(200);
+    // Wochenwechsel direkt in der Einkaufsliste
+    const wk = (await id('sl-week-label').innerText()).trim();
+    await id('sl-week-next').click();
+    await page.waitForTimeout(250);
+    const wk2 = (await id('sl-week-label').innerText()).trim();
+    await id('sl-week-prev').click();
+    await page.waitForTimeout(250);
+    check(wk2 !== wk && (await id('sl-week-label').innerText()).trim() === wk, `Wochenwechsel mit Pfeilen (${wk2})`);
+  }
   const firstCheck = page.locator('[data-testid^="check-"]').first();
+  const firstCheckId = await firstCheck.getAttribute('data-testid');
+  const open0 = Number((await id('sl-progress').innerText()).match(/(\d+) Artikel offen/)[1]);
   await firstCheck.click();
-  check((await firstCheck.getAttribute('aria-checked')) === 'true', 'Einkaufsposition abgehakt');
+  await page.waitForTimeout(200);
+  check(/Erledigt \(1\)/.test(await id('sl-done-toggle').innerText()) && (await id('sl-done').count()) === 0 && (await page.locator(`[data-testid="${firstCheckId}"]`).count()) === 0, 'Abgehakt → in „Erledigt (1)“ verschoben, eingeklappt');
+  check(new RegExp(`${open0 - 1} Artikel offen`).test(await id('sl-progress').innerText()) && /1 von/.test(await id('sl-progress').innerText()), 'Fortschritt aktualisiert');
+  await id('sl-done-toggle').click();
+  check((await id(firstCheckId).getAttribute('aria-checked')) === 'true', 'Einkaufsposition abgehakt (im Bereich „Erledigt“, wieder öffnbar)');
+  check(await id('sl-done').evaluate((el) => [...el.querySelectorAll('*')].some((n) => /line-through/.test(getComputedStyle(n).textDecorationLine))), 'Erledigt dezent durchgestrichen');
+  await id('sl-done').scrollIntoViewIfNeeded();
+  await shot('06c-einkauf-erledigt');
+  await id('sl-done-toggle').click();
+  await page.evaluate(() => window.scrollTo(0, 0));
   const firstRow = page.locator('[data-testid^="shop-"]:not([data-testid="shop-filter"])').first();
   await shot('06-einkauf-vorher');
   await firstRow.locator('[data-testid^="open-"]').first().click({ position: { x: 8, y: 8 } });
   check((await page.locator('[data-testid^="sources-"]').first().innerText()).includes('Herkunft'), 'Einkauf zeigt Herkunft je Artikel');
+  await id('sl-menu').click();
   await id('bring-export').click();
   await id('share-sheet').waitFor();
   const lines = (await id('share-text').innerText()).split('\n').filter((l) => l.trim());
@@ -411,6 +454,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(300);
     // eigener Artikel
     await id('add-item').click();
+    await id('quick-add-input').waitFor();
+    await id('quick-add-more').click();
     await id('item-sheet').waitFor();
     await id('item-name').fill('Toil');
     check((await id('item-suggestions').innerText()).includes('Toilettenpapier'), 'Vorschläge beim Tippen (Toilettenpapier)');
@@ -425,12 +470,23 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check((await tp.count()) === 1 && (await tp.locator('[data-testid^="uses-"]').count()) === 0, 'Eigener Artikel ohne leere Rezeptzuordnung');
     const body = await page.evaluate(() => document.body.innerText);
     check(body.indexOf('Haushalt') > -1 && body.indexOf('Toilettenpapier') > body.indexOf('Haushalt'), 'Eigener Artikel in Kategorie „Haushalt“');
-    // schnell hinzufügen per Eingabetaste
+    // schnell hinzufügen: nur der Name, Eingabetaste, Kategorie automatisch
     await id('add-item').click();
-    await id('item-name').fill('Zahnpasta');
-    await id('item-name').press('Enter');
+    await id('quick-add-input').fill('Zahnpasta');
+    await id('quick-add-input').press('Enter');
     await page.waitForTimeout(300);
-    check((await page.locator('[data-testid^="shop-"]', { hasText: 'Zahnpasta' }).count()) === 1 && (await page.evaluate(() => document.body.innerText)).includes('Drogerie & Hygiene'), 'Schnell hinzufügen: Zahnpasta → Drogerie & Hygiene');
+    await id('quick-add-input').fill('Taschentücher');
+    await id('quick-add-input').press('Enter');
+    await page.waitForTimeout(300);
+    const hh = await id('aisle-Haushalt & Hygiene').innerText();
+    check((await page.locator('[data-testid^="shop-"]', { hasText: 'Zahnpasta' }).count()) === 1 && /Zahnpasta/.test(hh) && /Taschentücher/.test(hh) && /Toilettenpapier/.test(hh), 'Schnell hinzufügen: Zahnpasta, Taschentücher → „Haushalt & Hygiene“ (nicht Sonstiges)');
+    await id('aisle-Haushalt & Hygiene').scrollIntoViewIfNeeded();
+    await shot('20a2-schnell-hinzufuegen');
+    await id('quick-add-ok').click();
+    const tt = (await page.locator('[data-testid^="shop-"]', { hasText: 'Taschentücher' }).first().getAttribute('data-testid')).slice(5);
+    await id(`open-${tt}`).click({ position: { x: 8, y: 8 } });
+    await page.locator(`[data-testid="details-${tt}"] [data-testid^="del-item-"]`).click();
+    await page.waitForTimeout(300);
     // bearbeiten, abhaken, löschen
     const zp = page.locator('[data-testid^="shop-"]', { hasText: 'Zahnpasta' }).first();
     const zk = (await zp.getAttribute('data-testid')).slice(5);
@@ -441,24 +497,30 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(300);
     check(/2 Stück/.test(await id(`buy-${zk}`).innerText()), 'Eigener Artikel bearbeitet (2 Stück)');
     await id(`check-${zk}`).click();
-    check((await id(`check-${zk}`).getAttribute('aria-checked')) === 'true', 'Eigener Artikel abgehakt');
+    await page.waitForTimeout(200);
+    if (!(await id('sl-done').count())) await id('sl-done-toggle').click();
+    check((await id('sl-done').locator(`[data-testid="check-${zk}"]`).getAttribute('aria-checked')) === 'true', 'Eigener Artikel abgehakt (in „Erledigt“)');
     await id(`check-${zk}`).click();
+    await page.waitForTimeout(200);
+    check((await id('sl-done').locator(`[data-testid="check-${zk}"]`).count()) === 0, 'Wieder als offen markiert');
     await page.locator(`[data-testid="details-${zk}"] [data-testid^="del-item-"]`).click();
     await page.waitForTimeout(300);
     check((await page.locator('[data-testid^="shop-"]', { hasText: 'Zahnpasta' }).count()) === 0, 'Eigener Artikel gelöscht');
     await shot('20b-einkauf-kompakt');
     // Ansicht nach Einkaufstag
-    await id('view-toggle').locator('text=Nach Einkaufstag').click();
+    await id('view-toggle').click(); await id('view-day').click();
     await page.waitForTimeout(300);
     const trips = page.locator('[data-testid^="trip-"]');
     check((await trips.count()) >= 1 && /– Wocheneinkauf/.test(await trips.first().innerText()), 'Ansicht nach Einkaufstag: „… – Wocheneinkauf“');
     const keys = await page.locator('[data-testid^="trip-"] [data-testid^="check-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
     check(keys.length > 0 && new Set(keys).size === keys.length, `Nach Einkaufstag: keine doppelten Einträge (${keys.length})`);
     await shot('20c-einkauf-nach-tag');
-    await id('view-toggle').locator('text=Nach Kategorie').click();
+    await id('view-toggle').click(); await id('view-aisle').click();
     await page.waitForTimeout(200);
     // ── Meal Prep: Einkauf am Vortag des Meal-Prep-Tags, wochenübergreifend ──
+    await openHints();
     if (await id('prep-in-prev-week').count()) {
+      await shot('20f-planungshinweise');
       check(/Meal Prep am So\. steht in der Liste der Vorwoche/.test(await id('prep-in-prev-week').innerText()), 'Meal Prep So.: Einkauf steht in der Liste der Vorwoche (Hinweis)');
       await id('go-prev-week').click();
       await page.waitForTimeout(400);
@@ -469,7 +531,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       check((await card.locator('[data-testid^="prep-"]').count()) === 1 && /Für (Mo|Di|Mi|Do|Fr|Sa|So)\. · /.test(await card.innerText()) && !/nächsten/.test(await card.innerText()), 'Hinweis einmal je Artikel, Zuordnung zum Verzehrtag (Für Mo. · …)');
       await card.scrollIntoViewIfNeeded();
       await card.screenshot({ path: path.join(SHOTS, '22a-mealprep-kachel.png') });
-      await id('view-toggle').locator('text=Nach Einkaufstag').click();
+      await id('view-toggle').click(); await id('view-day').click();
       await page.waitForTimeout(300);
       check(/Samstag – Wocheneinkauf/.test(await id('trip-5').innerText()) && /Für das Meal Prep am Sonntag/.test(await id('trip-sub-5').innerText()), 'Nach Einkaufstag: „Samstag – Wocheneinkauf · Für das Meal Prep am Sonntag“');
       await id('trip-5').scrollIntoViewIfNeeded();
@@ -483,12 +545,13 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       await id('prep-shop-6-5').click();
       await page.waitForTimeout(300);
       check((await id('trip-5').count()) === 1, 'Zurück auf automatisch (Vortag: Samstag)');
-      await id('view-toggle').locator('text=Nach Kategorie').click();
+      await id('view-toggle').click(); await id('view-aisle').click();
       await id('tab-woche').click();
       await page.locator('[aria-label="Nächste Woche"]').first().click();
       await page.waitForTimeout(300);
       await id('tab-einkauf').click();
       await page.waitForTimeout(300);
+      await openHints();
       check((await id('prep-in-prev-week').count()) === 1, 'Zurück in der aktuellen Woche: keine doppelten Meal-Prep-Zutaten');
     }
     const hinted = page.locator('[data-testid^="shop-"]', { has: page.locator('[data-testid^="hint-"]') }).first();
@@ -925,7 +988,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('back').click().catch(() => {});
   await id('recipe-search').fill('');
   await id('tab-einkauf').click();
-  check((await page.locator('[data-testid^="check-"]').first().getAttribute('aria-checked')) === 'true', 'Nach Neustart: Haken erhalten');
+  await page.waitForTimeout(300);
+  check((await id('sl-done-toggle').count()) === 1 && /Erledigt \(\d+\)/.test(await id('sl-done-toggle').innerText()), 'Nach Neustart: Haken erhalten');
   check((await page.locator('[data-testid^="shop-"]', { hasText: 'Toilettenpapier' }).count()) === 1, 'Nach Neustart: eigener Artikel bleibt erhalten');
 
   // Single-User: keine Familien-Elemente
@@ -1468,6 +1532,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     if (await page.locator('text=Meine Liste').count()) await page.locator('text=Meine Liste').first().click();
     await page.waitForTimeout(300);
     // Meal Prep am Sonntag vor der Woche → Einkauf am Samstag in der Liste der Vorwoche
+    if ((await id('sl-hints-toggle').count()) && !(await id('sl-hints').count())) await id('sl-hints-toggle').click();
     check(!/Sojajoghurt/.test(await page.evaluate(() => document.body.innerText)) && (await id('prep-in-prev-week').count()) === 1, 'Meal Prep So.: Zutaten nicht in der laufenden Woche, Hinweis auf die Vorwoche');
     await id('go-prev-week').click();
     await page.waitForTimeout(400);
@@ -2074,6 +2139,10 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(300);
     await shot('33h-salat-harbor');
     await id('back').click();
+    await id('tab-einkauf').click();
+    await page.waitForTimeout(400);
+    check(await id('sl-tab-list').evaluate((el) => [...el.querySelectorAll('div')].some((d) => getComputedStyle(d).backgroundColor === 'rgb(91, 145, 191)')), 'Harbor Blue: Akzentlinie der Tabs in Ocean Blue');
+    await shot('20g-einkauf-harbor');
     await page.evaluate(() => {
       const raw = JSON.parse(localStorage.getItem('prepmeup-v1'));
       raw.state.profile.theme = 'candy';

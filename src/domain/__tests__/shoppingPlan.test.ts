@@ -120,6 +120,10 @@ describe('Eigene Artikel', () => {
   it('ordnet Kategorien automatisch zu', () => {
     expect(guessAisle('Toilettenpapier')).toBe('Haushalt');
     expect(guessAisle('Klopapier')).toBe('Haushalt');
+    expect(guessAisle('Taschentücher')).toBe('Haushalt');
+    expect(guessAisle('Küchenrolle')).toBe('Haushalt');
+    expect(guessAisle('Spülmittel')).toBe('Haushalt');
+    expect(guessAisle('Zahnbürste')).toBe('Drogerie & Hygiene');
     expect(guessAisle('Zahnpasta')).toBe('Drogerie & Hygiene');
     expect(guessAisle('Katzenfutter')).toBe('Tierbedarf');
     expect(guessAisle('Mineralwasser')).toBe('Getränke & Pflanzendrinks');
