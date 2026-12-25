@@ -3,8 +3,8 @@ import { ITEMS_DOC, decodeItems, guessAisle, visibleIn } from '../../domain/shop
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AddItemSheet, ItemRow, PantryApi, WARM, toNum, totalText } from '../ShopParts';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { DAY_SHORT, addDays, weekLabel, weekStartOf } from '../../domain/dates';
 import { dayLabel } from '../../domain/freshness';
 import { eventSources, occurrencesInWeek } from '../../domain/events';
@@ -20,7 +20,9 @@ import { fmtNum } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { Button, Card, Chip, Empty, Field, IconButton, IconName, Notice, Row, SectionTitle } from '../components';
 import { useLayout, useShoppingPlan } from '../hooks';
-import { C, F, FONT, R, S, shadow } from '../theme';
+import { C, F, FONT, R, S } from '../theme';
+import { DropMenu, MenuItem } from '../DropMenu';
+import { LineTabs } from '../LineTabs';
 import { shareText, useUi } from '../uiStore';
 
 const VIEW_KEY = 'prepmeup-shop-view';
@@ -578,76 +580,6 @@ function QuickAdd({ onAdd, onMore }: { onAdd: (name: string) => void; onMore: (n
         <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Details</Text>
       </Pressable>
       <IconButton testID="quick-add-ok" icon={name.trim() ? 'checkmark' : 'close'} label={name.trim() ? 'Artikel hinzufügen' : 'Eingabe schließen'} onPress={() => (name.trim() ? add() : setOpen(false))} />
-    </View>
-  );
-}
-
-/** Schlichte Tabs: dunkelblaue Schrift, Akzentlinie unter dem aktiven Tab */
-function LineTabs<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string; testID?: string }[]; value: T; onChange: (v: T) => void; label: string }) {
-  return (
-    <View style={{ flexDirection: 'row', gap: S.md }} accessibilityRole="tablist" accessibilityLabel={label}>
-      {options.map((o) => {
-        const on = o.value === value;
-        return (
-          <Pressable key={o.value} testID={o.testID} accessibilityRole="tab" aria-selected={on} onPress={() => onChange(o.value)} style={{ flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center', gap: 8, paddingTop: 6 }}>
-            <Text style={{ fontFamily: on ? FONT[700] : FONT[500], fontSize: 17, color: C.navy }}>{o.label}</Text>
-            <View style={{ alignSelf: 'stretch', height: 3, borderRadius: 2, backgroundColor: on ? C.pink : C.line }} />
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
-interface MenuItem {
-  testID: string;
-  icon: IconName;
-  label: string;
-  onPress: () => void;
-}
-
-/** Kompaktes Dropdown: als Drei-Punkte-Knopf oder als Text mit Pfeil (trigger) */
-function DropMenu({ testID, label, items, trigger, selected }: { testID: string; label: string; items: MenuItem[]; trigger?: string; selected?: string }) {
-  const { width } = useWindowDimensions();
-  const ref = useRef<React.ComponentRef<typeof View>>(null);
-  const [pos, setPos] = useState<{ top: number; right: number }>();
-  const show = () => ref.current?.measureInWindow((x: number, y: number, w: number, h: number) => setPos({ top: y + h + 6, right: Math.max(8, width - x - w) }));
-  return (
-    <View ref={ref} collapsable={false}>
-      {trigger ? (
-        <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} onPress={show} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingLeft: 10 }}>
-          <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>{trigger}</Text>
-          <Ionicons name="chevron-down" size={15} color={C.navy} accessibilityElementsHidden />
-        </Pressable>
-      ) : (
-        <IconButton testID={testID} icon="ellipsis-horizontal" label={label} onPress={show} bg={C.card} />
-      )}
-      <Modal visible={!!pos} transparent animationType="fade" statusBarTranslucent onRequestClose={() => setPos(undefined)}>
-        <Pressable style={{ flex: 1, backgroundColor: 'rgba(19,38,58,0.14)' }} onPress={() => setPos(undefined)} accessibilityLabel="Menü schließen" testID={`${testID}-backdrop`}>
-          {pos && (
-            <View testID={`${testID}-list`} accessibilityRole="menu" style={[{ position: 'absolute', top: pos.top, right: pos.right, minWidth: 230, backgroundColor: C.card, borderRadius: R.md, paddingVertical: 6, borderWidth: 1, borderColor: C.line }, shadow]}>
-              {items.map((it) => (
-                <Pressable
-                  key={it.testID}
-                  testID={it.testID}
-                  accessibilityRole="menuitem"
-                  aria-checked={selected ? selected === it.testID : undefined}
-                  onPress={() => {
-                    setPos(undefined);
-                    if (Platform.OS === 'ios') setTimeout(it.onPress, 350);
-                    else it.onPress();
-                  }}
-                  style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 46, paddingHorizontal: 16 }, pressed && { backgroundColor: C.coast }]}
-                >
-                  <Ionicons name={it.icon} size={19} color={C.navy} />
-                  <Text style={[F.body, { flex: 1, fontFamily: selected === it.testID ? FONT[700] : FONT[500] }]}>{it.label}</Text>
-                  {selected === it.testID && <Ionicons name="checkmark" size={18} color={C.navy} />}
-                </Pressable>
-              ))}
-            </View>
-          )}
-        </Pressable>
-      </Modal>
     </View>
   );
 }

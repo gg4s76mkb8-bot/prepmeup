@@ -140,7 +140,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     const rest = s.initialText?.replace(/https?:\/\/\S+/g, '').trim() ?? '';
     return rest.length > 30 ? rest : '';
   });
-  const [textMode, setTextMode] = useState(!!text);
+  const [textMode, setTextMode] = useState(!!text || s.start === 'bring' || s.start === 'shots');
   const [phase, setPhase] = useState<Phase>('link');
   const [fail, setFail] = useState<string | undefined>();
   const [failUrl, setFailUrl] = useState<string | undefined>();
@@ -169,7 +169,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const [altMode, setAltMode] = useState(false);
   const [openAlt, setOpenAlt] = useState<string | undefined>();
   const [toFamily, setToFamily] = useState(false);
-  const [bringMode, setBringMode] = useState(false);
+  const [bringMode, setBringMode] = useState(s.start === 'bring');
   const [viaBring, setViaBring] = useState(false);
   const allRecipes = useAllRecipes();
   const url = extractUrl(link);
@@ -369,13 +369,13 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
         <View style={{ gap: S.md }}>
           <Field
             testID="import-link"
-            label="Rezeptlink"
+            label={s.start === 'instagram' ? 'Instagram-Link' : 'Rezeptlink'}
             value={link}
             onChangeText={(v) => {
               setLink(v);
               setFail(undefined);
             }}
-            placeholder="Website, Pinterest oder Instagram"
+            placeholder={s.start === 'instagram' ? 'Link zum Instagram-Beitrag oder Reel' : 'Website, Pinterest oder Instagram'}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"

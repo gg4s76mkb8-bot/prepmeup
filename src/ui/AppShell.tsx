@@ -108,7 +108,7 @@ function Sheets() {
     case 'editor':
       return <RecipeEditor key={sheet.recipeId ?? 'new'} s={sheet} />;
     case 'import':
-      return <ImportSheet key={sheet.initialText ?? 'import'} s={sheet} />;
+      return <ImportSheet key={(sheet.initialText ?? 'import') + (sheet.start ?? '')} s={sheet} />;
     case 'share':
       return <ShareSheet s={sheet} />;
     case 'print':

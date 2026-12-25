@@ -28,7 +28,8 @@ import { checkForRules, SUITABILITY_LABEL,} from '../../domain/suitability';
 import { useAllRecipes, useFamilyCtx } from '../people';
 import { Button, Card, Chip, Empty, Field, IconButton, Notice, Row, SectionTitle, Tag } from '../components';
 import { useLayout } from '../hooks';
-import { BatchNutritionCard, BatchToggle, MomentTags, MomentsView, PresentationCard } from '../moments';
+import { AddToEvent, BatchNutritionCard, BatchToggle, MomentTags, PresentationCard } from '../moments';
+import { RecipeList } from '../recipeOverview';
 import { BatchFactor, batchFactor, batchServings, isBatch, scaleBatch } from '../../domain/quantity';
 import { BRAND, C, F, R, S, shadow, FONT } from '../theme';
 import { shareText, useUi } from '../uiStore';
@@ -48,190 +49,6 @@ export function StatusBadge({ status, short }: { status: RecipeCheck['status']; 
       <Ionicons name={STATUS_ICON[status]} size={14} color={status === 'ok' ? C.navy : C.ink} />
       <Text style={[F.tiny, { color: status === 'ok' ? C.navy : C.ink, fontFamily: FONT[700] }]}>{short ? STATUS_SHORT[status] : STATUS_LABEL[status]}</Text>
     </View>
-  );
-}
-
-/** Rezeptkarte im Raster: Foto, Name, Kalorien und Protein mit Bezugsgröße, Favoritenherz, bestätigte Kennzeichnungen. */
-function RecipeCard({ r, onPress }: { r: Recipe; onPress: () => void }) {
-  const n = useMemo(() => recipeNutrition(r), [r]);
-  const toggleFavorite = useStore((s) => s.toggleFavorite);
-  const labels = useMemo(() => confirmedLabels(classifyRecipe(r)), [r]);
-  const per = isCake(r) ? 'pro Stück' : 'pro Portion';
-  const nutri = r.isIdea || !r.ingredients.length ? 'Rezeptidee – noch ergänzen' : `${n.provisional ? 'ca. ' : ''}${fmtNum(n.perServing.kcal)} kcal · ${fmtNum(n.perServing.protein)} g Protein`;
-  return (
-    <Pressable
-      testID={`recipe-${r.id}`}
-      accessibilityRole="button"
-      accessibilityLabel={`${r.title}${r.isIdea ? ', Rezeptidee' : `, ${fmtNum(n.perServing.kcal)} Kilokalorien und ${fmtNum(n.perServing.protein)} Gramm Protein ${per}`}${labels.length ? `, ${labels.map((c) => c.label).join(', ')}` : ''}${r.favorite ? ', Favorit' : ''}`}
-      onPress={onPress}
-      style={({ pressed }) => [{ backgroundColor: C.white, borderRadius: 22, overflow: 'hidden', flex: 1 }, shadow, pressed && { opacity: 0.9 }]}
-    >
-      <View style={{ width: '100%', aspectRatio: 16 / 10, backgroundColor: C.sandDeep, alignItems: 'center', justifyContent: 'center' }}>
-        <PhotoChain uris={allPhotos(r)} testID={`card-photo-${r.id}`} style={{ width: '100%', height: '100%' }} fallback={<FoodThumb recipe={{ ...r, photoUri: undefined, photoCandidates: undefined }} size={120} radius={60} />} />
-        {r.isIdea && (
-          <View style={{ position: 'absolute', left: 10, top: 10, backgroundColor: C.pink, borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 2 }}>
-            <Text style={[F.tiny, { color: C.ink, fontFamily: FONT[800], fontSize: 11 }]}>Idee</Text>
-          </View>
-        )}
-        <Pressable
-          testID={`fav-${r.id}`}
-          accessibilityRole="button"
-          accessibilityLabel={r.favorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'}
-          aria-pressed={r.favorite}
-          onPress={() => toggleFavorite(r.id)}
-          hitSlop={6}
-          style={{ position: 'absolute', right: 10, top: 10, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.92)', alignItems: 'center', justifyContent: 'center' }}
-        >
-          <Ionicons name={r.favorite ? 'heart' : 'heart-outline'} size={22} color={r.favorite ? C.pinkDeep : C.navy} />
-        </Pressable>
-      </View>
-      <View style={{ padding: S.md, gap: 6, flex: 1 }}>
-        <Text style={[F.h3, { fontFamily: FONT[700] }]} numberOfLines={2}>
-          {r.title}
-        </Text>
-        <Text style={[F.small, F.num, { color: C.navy }]} testID={`card-nutri-${r.id}`} numberOfLines={2}>
-          {nutri}
-          {!r.isIdea && r.ingredients.length > 0 && <Text style={{ color: C.muted }}> {per}</Text>}
-        </Text>
-        {labels.length > 0 && (
-          <View style={{ marginTop: 2, alignSelf: 'stretch' }}>
-            <DietLabels cats={labels} testID={`card-labels-${r.id}`} small />
-          </View>
-        )}
-        {(r.familyId || r.variantOf) && (
-          <Row gap={4}>
-            {r.familyId && <Tag label="Familie" tone="pink" />}
-            {r.variantOf && <Tag label="Meine Variante" tone="pink" />}
-          </Row>
-        )}
-      </View>
-    </Pressable>
-  );
-}
-
-/** Rezeptbuch: eigenständige Übersicht als Kartenraster (Smartphone 1 Spalte, iPad 2–3 Spalten). */
-export function RecipeList() {
-  const recipes = useAllRecipes();
-  const tags = useStore((s) => s.tags);
-  const ui = useUi();
-  const { tablet } = useLayout();
-  const { q, tags: filters, fav, fit, kind, view } = useUi((s) => s.recipeQuery);
-  const moments = view === 'moments';
-  const setQuery = useUi((s) => s.setRecipeQuery);
-  const [width, setWidth] = useState(0);
-  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const restored = useRef(false);
-  const rules = useRules();
-  const list = useMemo(() => {
-    const ql = q.trim().toLowerCase();
-    return Object.values(recipes)
-      .filter((r) => !ql || r.title.toLowerCase().includes(ql) || r.ingredients.some((i) => i.name.toLowerCase().includes(ql)))
-      // Filter „Glutenfrei“, „Laktosefrei“, „Vegan“ folgen den Badges (automatisch oder manuell gekennzeichnet)
-      .filter((r) => filters.every((f) => (dietOfTag(f) ? classifyRecipe(r).some((c) => c.id === dietOfTag(f) && c.state === 'yes') : r.tags.includes(f))))
-      .filter((r) => !fav || r.favorite)
-      .filter((r) => !fit || profileFit(r, rules).fit)
-      .filter((r) => !kind || kindsOf(r).includes(kind))
-      .sort((a, z) => Number(z.favorite) - Number(a.favorite) || z.updatedAt - a.updatedAt || a.title.localeCompare(z.title, 'de'));
-  }, [recipes, q, filters, fav, fit, rules, kind]);
-  const cols = !tablet ? 1 : width >= 840 ? 3 : 2;
-  const gap = S.md;
-  const rows: Recipe[][] = [];
-  for (let i = 0; i < list.length; i += cols) rows.push(list.slice(i, i + cols));
-  // Scrollposition wiederherstellen, sobald der Inhalt steht (Zurück zu Rezepten)
-  const restore = () => {
-    if (restored.current) return;
-    const y = useUi.getState().recipeScroll;
-    if (y > 0 && list.length) {
-      scrollRef.current?.scrollTo({ y, animated: false });
-      restored.current = true;
-    }
-  };
-  return (
-    <ScrollView
-      ref={scrollRef}
-      testID="recipe-list"
-      contentContainerStyle={{ padding: S.lg, gap: S.md, paddingBottom: 40, width: '100%', maxWidth: 1240, alignSelf: 'center' }}
-      keyboardShouldPersistTaps="handled"
-      scrollEventThrottle={64}
-      onScroll={(e) => useUi.setState({ recipeScroll: e.nativeEvent.contentOffset.y })}
-      onContentSizeChange={restore}
-      onLayout={(e) => setWidth(e.nativeEvent.layout.width - 2 * S.lg)}
-    >
-      <Row style={{ justifyContent: 'space-between' }}>
-        <View>
-          <Text style={F.eyebrow}>Dein Rezeptbuch</Text>
-          <Text style={F.title} accessibilityRole="header">
-            Rezepte
-          </Text>
-        </View>
-        <Row gap={6}>
-          <IconButton testID="new-recipe" icon="add" label="Rezept hinzufügen" bg={C.sea} color={C.white} onPress={() => ui.open({ type: 'editor' })} />
-          <IconButton testID="import-recipe" icon="link-outline" label="Rezept importieren (Link, Text, Screenshot)" bg={C.pink} color={C.ink} onPress={() => ui.open({ type: 'import' })} />
-        </Row>
-      </Row>
-      <View testID="recipes-view" accessibilityRole="tablist" accessibilityLabel="Ansicht" style={{ flexDirection: 'row', gap: 6, alignSelf: 'flex-start', backgroundColor: C.card, borderRadius: R.pill, padding: 4 }}>
-        {(
-          [
-            ['all', 'Alle Rezepte', 'book-outline'],
-            ['moments', 'Genussmomente', 'sparkles-outline'],
-          ] as const
-        ).map(([v, label, icon]) => {
-          const on = (view ?? 'all') === v;
-          return (
-            <Pressable key={v} testID={`recipes-view-${v}`} accessibilityRole="tab" aria-selected={on} onPress={() => { setQuery({ view: v }); scrollRef.current?.scrollTo({ y: 0, animated: false }); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 14, borderRadius: R.pill, backgroundColor: on ? C.navy : 'transparent' }}>
-              <Ionicons name={icon} size={16} color={on ? C.white : C.navy} />
-              <Text style={[F.small, { fontFamily: FONT[700], color: on ? C.white : C.navy }]}>{label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      {moments ? <MomentsView recipes={Object.values(recipes)} width={width} /> : <>
-      <Field label="Suchen nach Name oder Zutat" placeholder="z. B. Skyr, Linsen, Crêpes" value={q} onChangeText={(v) => setQuery({ q: v })} testID="recipe-search" returnKeyType="search" />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-        <Chip testID="filter-fav" label="Favoriten" icon="heart-outline" selected={fav} onPress={() => setQuery({ fav: !fav })} />
-        <Chip testID="filter-fit" label="Passt zu meinem Profil" icon="shield-checkmark-outline" selected={fit} onPress={() => setQuery({ fit: !fit })} />
-        {KINDS.filter((k) => Object.values(recipes).some((r) => kindsOf(r).includes(k))).map((k) => (
-          <Chip key={k} testID={`filter-kind-${k}`} label={KIND_LABEL[k]} selected={kind === k} onPress={() => setQuery({ kind: kind === k ? undefined : k })} />
-        ))}
-        {/* Ernährungsfilter immer vollständig (Glutenfrei, Laktosefrei, Vegan) – folgen den Badges; danach eigene Merkmale */}
-        {[...DIET_CATS.map((id) => CAT_LABEL[id]), ...tags.filter((t) => !dietOfTag(t))].map((t) => (
-          <Chip key={t} testID={`filter-${t}`} label={t} selected={filters.includes(t)} onPress={() => setQuery({ tags: filters.includes(t) ? filters.filter((x) => x !== t) : [...filters, t] })} />
-        ))}
-      </ScrollView>
-      <Text style={F.small} accessibilityLiveRegion="polite" testID="recipe-count">
-        {list.length} {list.length === 1 ? 'Rezept' : 'Rezepte'}
-      </Text>
-      <View testID="recipe-grid" {...{ dataSet: { cols: String(cols) } }} style={{ gap }}>
-        {rows.map((row, i) => (
-          <View key={i} style={{ flexDirection: 'row', gap }}>
-            {row.map((r) => (
-              <View key={r.id} style={{ flex: 1, minWidth: 0 }}>
-                <RecipeCard r={r} onPress={() => ui.push({ name: 'recipe', id: r.id })} />
-              </View>
-            ))}
-            {Array.from({ length: cols - row.length }).map((_, j) => (
-              <View key={`pad${j}`} style={{ flex: 1 }} />
-            ))}
-          </View>
-        ))}
-      </View>
-      {list.length === 0 && Object.keys(recipes).length > 0 && <Empty icon="search-outline" title="Nichts gefunden" text="Ändere Suche oder Filter – oder lege ein neues Rezept an." />}
-      {Object.keys(recipes).length === 0 && (
-        <Empty
-          icon="book-outline"
-          title="Noch keine Rezepte"
-          text="Lege dein erstes Rezept an, importiere eines aus einem Text oder Link – oder lass dir passende Rezepte zu deinem Profil vorschlagen."
-          action={
-            <Row>
-              <Button testID="empty-new" icon="add" label="Neues Rezept" onPress={() => ui.open({ type: 'editor' })} />
-              <Button testID="empty-import" kind="soft" icon="download-outline" label="Importieren" onPress={() => ui.open({ type: 'import' })} />
-              <Button testID="empty-generate" kind="accent" icon="sparkles-outline" label="Rezepte erzeugen" onPress={() => ui.open({ type: 'generator' })} />
-            </Row>
-          }
-        />
-      )}
-      </>}
-    </ScrollView>
   );
 }
 
@@ -372,6 +189,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
             ))}
         </Row>
         <MomentTags recipe={r} />
+        {!r.isIdea && <AddToEvent recipe={r} />}
       </View>
 
 

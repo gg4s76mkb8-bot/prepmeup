@@ -93,6 +93,25 @@ export function RecipeBadge({ id, height = 30 }: { id: CatId; height?: number })
   );
 }
 
+const ICONS: Partial<Record<CatId, number>> = {
+  glutenFree: require('../../assets/images/badges/prepmeup-icon-glutenfrei.png'),
+  vegan: require('../../assets/images/badges/prepmeup-icon-vegan.png'),
+  lactoseFree: require('../../assets/images/badges/prepmeup-icon-laktosefrei.png'),
+};
+
+/** Kompakte Ernährungs-Icons der Prepmeup-Badges (ohne Schriftzug) für Bildkacheln. */
+export function DietIcons({ cats, size = 22, testID }: { cats: CatResult[]; size?: number; testID?: string }) {
+  const shown = BADGE_CATS.filter((id) => cats.some((c) => c.id === id && c.state === 'yes'));
+  if (!shown.length) return null;
+  return (
+    <View testID={testID} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      {shown.map((id) => (
+        <Image key={id} testID={`label-${id}`} source={ICONS[id]!} accessibilityRole="image" accessibilityLabel={`${BADGES[id]!.name} – anhand der Zutaten bestätigt, keine Zertifizierung`} style={{ width: size, height: size }} resizeMode="contain" />
+      ))}
+    </View>
+  );
+}
+
 /** Bestätigte Badges (Glutenfrei, Vegan, Laktosefrei) – gleiche Höhe, Umbruch in die nächste Zeile bei Bedarf. */
 export function DietLabels({ cats, small, testID }: { cats: CatResult[]; small?: boolean; testID?: string }) {
   const shown = BADGE_CATS.filter((id) => cats.some((c) => c.id === id && c.state === 'yes'));

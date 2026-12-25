@@ -39,6 +39,9 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const id = (t) => page.locator(`[data-testid="${t}"]`);
+  // Plus-Menü der Rezeptsammlung: selbst erstellen oder importieren
+  const openNew = async () => { await id('new-recipe').click(); await id('add-own').click(); };
+  const openImport = async () => { await id('new-recipe').click(); await id('import-recipe').click(); };
   const shot = (n) => page.screenshot({ path: path.join(SHOTS, `${n}.png`) });
   // Ziehen am Griff per Maus (Computer) – in kleinen Schritten wie ein Mensch
   const mouseDrag = async (handle, dy) => {
@@ -636,7 +639,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       : r.fulfill({ status: 200, contentType: 'text/html', body: RECIPE_HTML, headers: { 'Access-Control-Allow-Origin': '*' } }),
   );
   await id('back').click().catch(() => {});
-  await id('import-recipe').click();
+  await openImport();
   await id('import-link').fill('https://rezepte.example/spinat-pfannkuchen');
   await shot('08-import-link');
   await id('import-analyze').click();
@@ -713,11 +716,11 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   check((await page.locator('[data-testid^="recipe-r_"]').count()) === 1, 'Ein Rezept in der Sammlung (Original im Hintergrund erhalten)');
   {
     const card = await page.locator('[data-testid^="recipe-r_"]').first().innerText();
-    check(/\d+ kcal · [\d,]+ g Protein pro Portion/.test(card) && !card.includes('?') && !card.includes('Verträglichkeit prüfen'), 'Rezeptkarte: kcal und Protein pro Portion, keine offenen Merkmale');
+    check(!/kcal/.test(card) && !card.includes('?') && !card.includes('Verträglichkeit prüfen'), 'Rezeptkarte: ruhig – keine Nährwerte, keine offenen Merkmale');
   }
   // ── Aus Bring! importieren: Teilen-Link mit Originalseite, klare Grenzen, Dublettenprüfung ──
   {
-    await id('import-recipe').click();
+    await openImport();
     await id('import-bring').click();
     const help = await id('import-bring-help').innerText();
     check(/keine öffentliche Schnittstelle/.test(help) && /keine Bring!-Zugangsdaten/.test(help) && (await id('import-caption').count()) === 1, 'Bring!: Wege und Grenzen erklärt (Link, Text, Screenshot), keine Zugangsdaten');
@@ -732,7 +735,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await shot('21b-bring-dublette');
     await id('sheet-close').click();
     await page.waitForTimeout(200);
-    await id('import-recipe').click();
+    await openImport();
     // Originalseite erlaubt das Auslesen im Browser nicht (wie die meisten echten Rezeptseiten): klarer Weg über Text/Screenshot
     await page.route(/gesperrt\.example/, (r) => r.abort());
     await id('import-link').fill('https://api.getbring.com/rest/bringrecipes/deeplink?url=https%3A%2F%2Fgesperrt.example%2Frezept&source=web');
@@ -743,7 +746,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await shot('21c-bring-gesperrt');
     await id('sheet-close').click();
     await page.waitForTimeout(200);
-    await id('import-recipe').click();
+    await openImport();
     await id('import-link').fill('https://getbring.onelink.me/ZAzR/3om1ffd2');
     check((await id('import-link-status').innerText()) === 'Bring!-Link erkannt', 'Bring!-Kurzlink aus der App erkannt');
     await id('import-analyze').click();
@@ -752,7 +755,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await shot('21d-bring-vorlage');
     await id('sheet-close').click();
     await page.waitForTimeout(200);
-    await id('import-recipe').click();
+    await openImport();
     await id('import-link').fill('https://api.getbring.com/rest/bringrecipes/deeplink?source=app');
     await id('import-analyze').click();
     await page.waitForTimeout(300);
@@ -775,7 +778,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await mk(s1, '<b style="font-size:28px">Linsen-Bolognese</b><br>Zutaten für 2 Portionen<br>150 g rote Linsen<br>400 g Tomaten<br>1 Zwiebel<br>200 g Spaghetti');
     await mk(s2, 'Zubereitung<br>1. Zwiebel würfeln und anbraten.<br>2. Linsen und Tomaten zugeben und 15 Minuten köcheln.<br>3. Mit den Spaghetti servieren.');
     await mk(s3, 'Werbung');
-    await id('import-recipe').click();
+    await openImport();
     await id('import-text-mode').click();
     let [fc] = await Promise.all([page.waitForEvent('filechooser'), id('import-shot').click()]);
     check(fc.isMultiple(), 'Bildauswahl erlaubt mehrere Screenshots auf einmal');
@@ -823,7 +826,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       ${row('Brokkoli', '250 g')}${row('Paprika', '1 Stück, rot')}${row('Äpfel', '1')}${row('Pinienkerne', '30 g')}${row('Olivenöl', '25 g')}`);
     await appShot(b2, `${row2('Weißer Balsamico', '15 g')}${row2('Honig', '1 TL')}${row2('Senf', '1,5 TL')}${row2('Pfeffer', '½ TL')}
       <div style="margin:22px 16px;background:#3c4d5c;color:#fff;border-radius:12px;padding:16px;text-align:center;font-size:18px;font-weight:600">Zur Liste hinzufügen</div>`);
-    await id('import-recipe').click();
+    await openImport();
     await id('import-text-mode').click();
     const [fc] = await Promise.all([page.waitForEvent('filechooser'), id('import-shot').click()]);
     await fc.setFiles([b1, b2]);
@@ -857,7 +860,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       await p2.screenshot({ path: b3 });
       await p2.close();
     }
-    await id('import-recipe').click();
+    await openImport();
     await id('import-text-mode').click();
     const [fc3] = await Promise.all([page.waitForEvent('filechooser'), id('import-shot').click()]);
     await fc3.setFiles([b3]);
@@ -876,7 +879,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   }
   // Optional: echte Screenshots durchspielen (REAL_SHOTS="a.png,b.png,…") – nicht im Repository
   if (process.env.REAL_SHOTS) {
-    await id('import-recipe').click();
+    await openImport();
     await id('import-text-mode').click();
     const [fcr] = await Promise.all([page.waitForEvent('filechooser'), id('import-shot').click()]);
     await fcr.setFiles(process.env.REAL_SHOTS.split(','));
@@ -1047,7 +1050,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     const de = (t) => Number(String(t).match(/(\d[\d.]*(?:,\d+)?)/)[1].replace(/\./g, '').replace(',', '.'));
     const openTextImport = async (text) => {
       await id('tab-rezepte').click();
-      await id('import-recipe').click();
+      await openImport();
       await id('import-text-mode').click();
       await id('import-caption').fill(text);
       await id('import-draft').click();
@@ -1150,7 +1153,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   {
     await id('tab-rezepte').click();
     check((await id('recipe-detail').count()) === 0 && (await id('recipe-grid').count()) === 1, 'Rezeptbuch öffnet als Übersicht – kein Rezept vorausgewählt');
-    await id('import-recipe').click();
+    await openImport();
     await id('import-text-mode').click();
     await id('import-caption').fill('Bohnenbrownies\nFür 12 Stück\n\nZutaten:\n- 400 g Kidneybohnen\n- 2 Eier\n- 40 g Kakao\n- 80 g Ahornsirup\n- 60 g Schokoladenstückchen\n- 1 TL Backpulver\n\nZubereitung:\n1. Bohnen mit Eiern, Kakao und Ahornsirup fein pürieren.\n2. Schokostückchen unterheben und 25 Minuten backen.');
     await id('import-draft').click();
@@ -1188,9 +1191,9 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     const card = page.locator('[data-testid^="recipe-r_"]', { hasText: 'Bohnenbrownies' }).first();
     const cid = (await card.getAttribute('data-testid')).replace('recipe-', '');
     const ctext = await card.innerText();
-    check((await id(`card-nutri-${cid}`).innerText()).includes('pro Stück') && ctext.includes('kcal') && ctext.includes('g Protein'), 'Karte: kcal und Protein pro Stück');
+    check(!/kcal|Protein/.test(ctext) && /Bohnenbrownies/.test(ctext) , 'Karte: Name ohne Nährwerttabelle');
     check(!ctext.includes('Vegan') && !ctext.includes('?') && !ctext.includes('Verträglichkeit prüfen'), 'Karte: kein Vegan, keine offenen Merkmale');
-    check((await card.getAttribute('aria-label')).includes('pro Stück'), 'Karte: zugänglicher Name mit Bezugsgröße');
+    check((await card.getAttribute('aria-label')).includes('Bohnenbrownies'), 'Karte: zugänglicher Name');
     await id(`fav-${cid}`).click();
     check((await id(`fav-${cid}`).getAttribute('aria-pressed')) === 'true', 'Favoritenherz auf der Karte');
     await shot('14a-brownies-karte');
@@ -1202,7 +1205,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('recipe-list').evaluate((el) => el.scrollTo(0, 420));
     await page.waitForTimeout(300);
     const before = await id('recipe-list').evaluate((el) => el.scrollTop);
-    await id('filter-kind-cake').click();
+    await id('cat-cake').click();
     await page.waitForTimeout(200);
     await id('recipe-list').evaluate((el) => el.scrollTo(0, 0));
     await id('recipe-search').fill('kuchen');
@@ -1212,8 +1215,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('recipe-detail').waitFor();
     await id('back').click();
     await id('recipe-grid').waitFor();
-    check((await id('recipe-search').inputValue()) === 'kuchen' && (await sel('filter-kind-cake')) && (await page.locator('[data-testid^="recipe-r_"]').count()) === nBefore, 'Zurück zu Rezepten: Suche und Filter erhalten');
-    await id('filter-kind-cake').click();
+    check((await id('recipe-search').inputValue()) === 'kuchen' && (await sel('cat-cake')) && (await page.locator('[data-testid^="recipe-r_"]').count()) === nBefore, 'Zurück zu Rezepten: Suche und Filter erhalten');
+    await id('cat-all').click();
     await id('recipe-search').fill('');
     await page.waitForTimeout(250);
     await page.mouse.move(195, 600);
@@ -1228,7 +1231,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(400);
     const y1 = await id('recipe-list').evaluate((el) => el.scrollTop);
     check(y0 > 0 && Math.abs(y1 - y0) < 30, `Zurück zu Rezepten: Scrollposition erhalten (${Math.round(y0)} → ${Math.round(y1)}) [${await id('recipe-list').evaluate((el) => el.scrollHeight + '/' + el.clientHeight + ' ' + getComputedStyle(el).overflowY)}]`);
-    check((await id('recipe-grid').getAttribute('data-cols')) === '1', 'Smartphone: Karten untereinander');
+    check((await id('recipe-grid').getAttribute('data-cols')) === '2', 'Smartphone: zweispaltige Bildkacheln');
   }
 
   // ── Rezept-Badges (PNG): Glutenfrei, Vegan, Laktosefrei – einzeln geprüft ──
@@ -1242,7 +1245,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       });
     }, scope);
   const importText = async (text) => {
-    await id('import-recipe').click();
+    await openImport();
     await id('import-text-mode').click();
     await id('import-caption').fill(text);
     await id('import-draft').click();
@@ -1294,7 +1297,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(300);
     const sb = await badgeInfo(`recipe-${cid}`);
     const sbox = await page.locator(`[data-testid="recipe-${cid}"]`).boundingBox();
-    check(new Set(sb.map((x) => Math.round(x.y))).size > 1 && sb.every((x) => x.x + x.w <= sbox.x + sbox.width + 0.5 && x.x >= sbox.x), `Schmale Karte (320 px): Badges brechen in die nächste Zeile um, nichts abgeschnitten`);
+    check(sb.length === 3 && sb.every((x) => x.x + x.w <= sbox.x + sbox.width + 0.5 && x.x >= sbox.x), `Schmale Karte (320 px): Ernährungs-Icons vollständig sichtbar, nichts abgeschnitten`);
     await page.locator(`[data-testid="recipe-${cid}"]`).screenshot({ path: path.join(SHOTS, '15d-badges-umbruch-320.png') });
     await page.setViewportSize({ width: 390, height: 844 });
     await id('recipe-search').fill('');
@@ -1433,7 +1436,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('back').click();
     // Neues Rezept manuell anlegen: ebenfalls verschiebbar
     await id('recipe-search').fill('');
-    await id('new-recipe').click();
+    await openNew();
     await id('editor-sheet').waitFor();
     for (const [i, t] of ['Zwiebel würfeln.', 'Anbraten.', 'Würzen.'].entries()) { await id('add-step').click(); await id(`step-${i}`).fill(t); }
     await mouseDrag(id('steps-handle-0'), ((await id('steps-item-0').boundingBox()).height + 8) * 2);
@@ -1444,7 +1447,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   // ── Zutatenalternativen: Button, Kennzeichnung, Übernahme, dauerhaft, Einkauf/Woche ──
   {
     await id('recipe-search').fill('');
-    await id('new-recipe').click();
+    await openNew();
     await id('editor-sheet').waitFor();
     await id('editor-title').fill('Joghurt-Bowl');
     await id('add-ingredient').click();
@@ -1816,7 +1819,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   // ── Import prüfen: fehlende Menge direkt ergänzen, falsch erkannte Zeile entfernen ──
   {
     await id('tab-rezepte').click();
-    await id('import-recipe').click();
+    await openImport();
     await id('import-text-mode').click();
     await id('import-caption').fill('Frühstückstaschen Mengentest\nFür 4 Portionen\n\nZutaten:\n- 100 g Mehl\n- Eier\n- Knoblauch\n- Xqzt\n- 1 Prise Salz\n- Pfeffer nach Geschmack\n\nZubereitung:\n1. Teig kneten.\n2. Backen.');
     await id('import-draft').click();
@@ -1913,15 +1916,18 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(300);
     check((await page.locator('[data-testid="card-labels-r_badge"] [data-testid="label-glutenFree"]').count()) === 1, 'Rezeptübersicht: Glutenfrei-Badge auf der Karte');
     {
-      const chips = await page.locator('[data-testid^="filter-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
-      check(['filter-Glutenfrei', 'filter-Laktosefrei', 'filter-Vegan'].every((t) => chips.filter((c) => c === t).length === 1), 'Filter Glutenfrei, Laktosefrei und Vegan je einmal vorhanden');
       await id('recipe-search').fill('');
-      await id('filter-Laktosefrei').click();
+      await id('filter-open').click();
+      await id('filter-sheet').waitFor();
+      const chips = await id('filter-sheet').locator('[data-testid^="filter-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+      check(['filter-glutenFree', 'filter-lactoseFree', 'filter-vegan'].every((t) => chips.filter((c) => c === t).length === 1), 'Filter Glutenfrei, Laktosefrei und Vegan je einmal vorhanden');
+      await id('filter-lactoseFree').click();
+      await id('filter-apply').click();
       await page.waitForTimeout(300);
       const ids = await page.locator('[data-testid^="recipe-r_"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid').replace('recipe-', '')));
       const ok = await page.evaluate((ids) => ids.length > 0 && ids.every((r) => !!document.querySelector(`[data-testid="card-labels-${r}"] [data-testid="label-lactoseFree"]`)), ids);
       check(ok, `Filter „Laktosefrei“: nur Rezepte mit Laktosefrei-Badge (${ids.length})`);
-      await id('filter-Laktosefrei').click();
+      await id('active-lactoseFree').click();
       await id('recipe-search').fill('Brokkolisalat Badge');
       await page.waitForTimeout(300);
     }
@@ -1993,30 +1999,127 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
         id: 'gm_idee', title: 'Snackbrett Mädelsabend', servings: 1, steps: [], ingredients: [], category: 'Sonstiges', mealTypes: [], kinds: [], tags: [], favorite: false, isIdea: true, createdAt: now - 2, updatedAt: now - 2,
         moments: { occasions: ['girls'], types: ['platter'] },
       };
+      const d = new Date(Date.now() + 5 * 864e5);
+      const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      raw.state.events = raw.state.events || {};
+      raw.state.events.ev_gm = {
+        id: 'ev_gm', title: 'Mädelsabend bei uns', category: 'girls', date, recurrence: 'none', adults: 6, children: 0, foodTypes: [], participants: [],
+        req: { must: { allergies: [], glutenFree: false, celiac: false, histamine: false, lactoseFree: false, noPork: false, diet: 'omni', blocked: [] }, likes: [], wishes: [] },
+        transport: false, cooling: false, prepDaysBefore: 0, mode: 'extra', myPortion: 1, recipes: [], updatedAt: now,
+      };
       localStorage.setItem('prepmeup-v1', JSON.stringify(raw));
     });
     await page.reload();
     await id('tab-rezepte').waitFor();
     await id('tab-rezepte').click();
     const count0 = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes).length);
-    await id('recipes-view-moments').click();
+    {
+      // Rezeptsammlung: Kopf, Suche mit Herz und Filter, Kategorien im 3er-Raster ohne seitliches Scrollen
+      await id('recipe-list').evaluate((el) => el.scrollTo(0, 0));
+      const top = await id('recipe-list').innerText();
+      check(/Prepmeup · Rezeptsammlung/i.test(top) && /Deine Rezepte/.test(top), 'Rezepte: „Prepmeup · Rezeptsammlung“ und „Deine Rezepte“');
+      const cats = await page.locator('[data-testid="recipe-cats"] [data-testid^="cat-"]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-testid'), e.getBoundingClientRect()]));
+      check(cats.map((c) => c[0]).join() === 'cat-all,cat-breakfast,cat-lunch,cat-dinner,cat-snack,cat-cake,cat-salad,cat-dip,cat-moments', `Kategorien: ${cats.map((c) => c[0].slice(4)).join(', ')}`);
+      const rowsY = new Set(cats.map((c) => Math.round(c[1].y))).size;
+      check(rowsY === 3 && cats.every((c) => c[1].x >= 0 && c[1].x + c[1].width <= 390) && cats.every((c) => Math.abs(c[1].width - cats[0][1].width) < 1 && c[1].height < 90), 'Drei Reihen à drei gleich großen, kompakten Kacheln – alles sichtbar');
+      check((await page.locator('[data-testid="recipe-cats"] [data-testid^="cat-"]', { hasText: 'Favoriten' }).count()) === 0 && (await id('filter-fav').count()) === 1 && (await id('filter-open').count()) === 1, 'Favoriten als Herz neben der Suche, nicht als Kategorie');
+      check(await page.evaluate(() => [...document.querySelectorAll('[data-testid="recipe-list"] *')].every((el) => getComputedStyle(el).overflowX !== 'auto' && getComputedStyle(el).overflowX !== 'scroll' || el.scrollWidth <= el.clientWidth + 1)), 'Kein horizontales Scrollen in der Rezeptübersicht');
+      check((await id('cat-all').getAttribute('aria-selected')) === 'true', 'Standard: „Alle“ gewählt');
+      await shot('34a-rezepte-uebersicht');
+      // Plus-Menü
+      await id('new-recipe').click();
+      const menu = await id('new-recipe-list').innerText();
+      check(['Rezept selbst erstellen', 'Rezept über Link importieren', 'Instagram-Rezept importieren', 'Bring!-Rezept importieren', 'Rezept aus Screenshots importieren'].every((t) => menu.includes(t)), 'Plus-Menü: selbst erstellen, Link, Instagram, Bring!, Screenshots');
+      await shot('34b-rezepte-plus-menue');
+      await id('import-bring-menu').click();
+      await id('import-sheet').waitFor();
+      check((await id('import-bring-help').count()) === 1, 'Bring!-Import direkt geöffnet');
+      await id('sheet-close').click();
+      await page.waitForTimeout(300);
+      // Kategorie + Favorit + Filter kombinieren
+      await id('cat-salad').click();
+      await page.waitForTimeout(200);
+      check((await id('cat-salad').getAttribute('aria-selected')) === 'true' && (await id('recipe-gm_salat').count()) === 1 && (await id('recipe-gm_dip').count()) === 0, 'Kategorie „Salate“ zeigt den Nudelsalat');
+      await id('cat-dip').click();
+      await page.waitForTimeout(200);
+      check((await id('recipe-gm_dip').count()) === 1 && (await id('recipe-gm_salat').count()) === 0, 'Kategorie „Dips“');
+      await id('fav-gm_dip').click();
+      await id('filter-fav').click();
+      await page.waitForTimeout(200);
+      check((await id('filter-fav').getAttribute('aria-pressed')) === 'true' && (await id('recipe-gm_dip').count()) === 1 && (await id('active-fav').count()) === 1, 'Favoriten kombiniert mit Kategorie (favorisierte Dips)');
+      await id('filter-open').click();
+      await id('filter-sheet').waitFor();
+      const sheet = await id('filter-sheet').innerText();
+      check(['Ernährung & Verträglichkeiten', 'Ernährungsziele', 'Alltag & Zubereitung', 'Besondere Anlässe', 'Sortierung', 'Magnesiumreich', 'Omega-3-reich', 'Unter 15 Minuten', 'Wenig Fleisch', 'Proteinreichste zuerst'].every((t) => sheet.includes(t)), 'Filtermenü: thematische Gruppen');
+      await id('filter-occ-girls').click();
+      await page.waitForTimeout(200);
+      check(/^1 Rezept anzeigen$/.test((await id('filter-apply').innerText()).replace(/[^\p{L}\p{N} ]/gu, '').trim()), `Anzahl im Button („${(await id('filter-apply').innerText()).trim()}“)`);
+      await id('filter-occ-bbq').click();
+      await page.waitForTimeout(200);
+      check(/^0 Rezepte anzeigen$/.test((await id('filter-apply').innerText()).replace(/[^\p{L}\p{N} ]/gu, '').trim()), 'Mehrfachauswahl kombiniert (Mädelsabend + Grillabend → 0)');
+      await id('filter-occ-bbq').click();
+      await id('filter-sheet').scrollIntoViewIfNeeded();
+      await shot('34c-rezepte-filter');
+      await id('filter-apply').click();
+      await page.waitForTimeout(300);
+      check((await id('filter-count').innerText()).trim() === '1' && (await id('active-occ-girls').count()) === 1, 'Zahl am Filter-Icon, aktives Label „Mädelsabend ×“');
+      await shot('34d-rezepte-aktive-filter');
+      await id('active-occ-girls').click();
+      await id('active-fav').click();
+      await id('fav-gm_dip').click();
+      await page.waitForTimeout(200);
+      check((await id('active-filters').count()) === 0 && (await id('filter-count').count()) === 0, 'Filter entfernt → Bereich ausgeblendet');
+      await id('cat-all').click();
+    }
+    await id('cat-moments').click();
     await id('moments-view').waitFor();
     const head = await id('moments-view').innerText();
     check(/Genussmomente/.test(head) && /Besondere Anlässe\. Liebevolle Details\. Gemeinsam genießen\./.test(head), 'Genussmomente: Rubrik im Reiter „Rezepte“ mit Untertitel (kein neuer Hauptreiter)');
     check((await page.locator('[data-testid^="tab-"]', { hasText: 'Genussmomente' }).count()) === 0, 'Keine zusätzliche Navigation unten');
-    check((await id('moments-tiles').getAttribute('data-cols')) === '2' && (await id('moment-tile-girls').count()) === 1 && (await id('moment-tile-bbq').count()) === 1, 'Smartphone: Kacheln zweispaltig, je Anlass mit Rezepten');
+    check((await id('moments-tab-occasions').getAttribute('aria-selected')) === 'true' && (await id('moments-occasions').getAttribute('data-cols')) === '3', 'Tabs „Anlässe · Rezeptarten“, Anlässe im 3er-Raster');
+    const occ = (await page.locator('[data-testid="moments-occasions"] [role="tab"]').allInnerTexts()).map((t) => t.replace(/[^\p{L}\p{N} &!-]/gu, ''));
+    check(occ.map((t) => t.trim()).join(',') === 'Alle,Weihnachten,Ostern,Mädelsabend,Babyparty,Geburtstag,Brunch,Sommerfest,Grillabend,Picknick,Silvester,Weitere', `Anlässe: ${occ.map((t) => t.trim()).join(', ')}`);
     const t1 = await id('moment-tile-girls').boundingBox();
     const t2 = await id('moment-tile-christmas').boundingBox();
-    check(t1 && t2 && Math.abs(t1.width - t2.width) < 2 && t1.width > 140, `Einheitliche Bildkacheln (${t1 && Math.round(t1.width)} px)`);
-    check((await page.locator('[data-testid="moments-grid"] [data-testid^="moment-recipe-"]').count()) === 3, 'Alle Genussmomente: drei Rezepte');
+    check(t1 && t2 && Math.abs(t1.width - t2.width) < 1 && t1.x + t1.width <= 390, `Einheitliche Kategoriekacheln (${t1 && Math.round(t1.width)} px)`);
+    check((await page.locator('[data-testid="moments-grid"] [data-testid^="moment-recipe-"]').count()) === 3 && (await id('moments-grid').getAttribute('data-cols')) === '2', 'Schöne Ideen: drei Rezepte, zweispaltig');
+    check(/Grillabend/.test(await id('card-moments-gm_salat').innerText()), 'Dezente Anlasskennzeichnung auf der Kachel');
+    const month = new Date().getMonth();
+    if (month >= 10) check(/Weihnachten/.test(await id('moments-season').innerText()) && (await id('season-recipe-gm_dip').count()) === 1, 'Saisonale Inspiration (Weihnachten & Silvester) mit passendem gespeichertem Rezept');
     check(/Inspiration/.test(await id('moment-recipe-gm_idee').innerText()), 'Reine Food-Inspiration gekennzeichnet');
     check(!/kcal|Protein/.test(await id('moments-view').innerText()), 'Vorschau ohne Nährwertangaben');
     await shot('33a-genussmomente');
     await id('moment-tile-girls').click();
     await page.waitForTimeout(250);
     check((await id('moments-title').innerText()) === 'Mädelsabend' && (await page.locator('[data-testid="moments-grid"] [data-testid^="moment-recipe-"]').count()) === 2, 'Anlass antippen → nur passende Rezepte (ein Rezept in mehreren Anlässen)');
+    await id('moments-tab-types').click();
+    await page.waitForTimeout(200);
+    const types = (await page.locator('[data-testid="moments-types"] [role="tab"]').allInnerTexts()).map((t) => t.replace(/[^\p{L}\p{N} &!-]/gu, '').trim());
+    check(['Alle', 'Fingerfood', 'Dips', 'Snackplatten', 'Salate', 'Desserts', 'Kuchen', 'Getränke', 'Buffet'].every((t) => types.includes(t)), `Rezeptarten: ${types.join(', ')}`);
+    await id('moment-tile-dips').click();
+    await page.waitForTimeout(200);
+    check((await id('moments-title').innerText()) === 'Mädelsabend · Dips & Aufstriche' && (await page.locator('[data-testid="moments-grid"] [data-testid^="moment-recipe-"]').count()) === 1 && (await id('moments-active-girls').count()) === 1 && (await id('moments-active-dips').count()) === 1, 'Anlass und Rezeptart kombiniert, aktive Filter sichtbar');
     await shot('33b-genussmomente-maedelsabend');
-    await id('moments-all').click();
+    await id('moments-reset').click();
+    await page.waitForTimeout(200);
+    check((await id('moments-active').count()) === 0, 'Filter zurückgesetzt');
+    await id('moments-tab-occasions').click();
+    await id('moments-more').click();
+    check(['moment-tile-valentine', 'moment-tile-wedding', 'moment-tile-dinnerparty'].every(async () => true) && (await id('moment-tile-valentine').count()) === 1 && (await id('moment-tile-wedding').count()) === 1 && (await id('moment-tile-dinnerparty').count()) === 1, '„Weitere“: Valentinstag, Hochzeit, Dinnerparty');
+    await id('moments-more').click();
+    // Zum Event hinzufügen → Event-Einkaufsliste
+    await id('moment-recipe-gm_dip').click();
+    await id('recipe-detail').waitFor();
+    await id('detail-add-event').click();
+    await id('event-pick-sheet').waitFor();
+    await shot('33j-zum-event');
+    await id('event-pick-ev_gm').click();
+    await page.waitForTimeout(300);
+    const ev = await page.evaluate(() => JSON.parse(localStorage.getItem('prepmeup-v1')).state.events.ev_gm.recipes);
+    check(ev.length === 1 && ev[0].recipeId === 'gm_dip' && ev[0].servings === 1, `Rezept dem Event hinzugefügt – Originalmenge (${JSON.stringify(ev)})`);
+    check(/Mädelsabend bei uns/.test(await id('detail-add-event').innerText()), 'Rezept zeigt das geplante Event');
+    await id('back').click();
+    await page.waitForTimeout(300);
     // Rezept mit Rezeptmenge: Original/doppelt
     await id('moment-recipe-gm_salat').click();
     await id('recipe-detail').waitFor();
@@ -2059,13 +2162,13 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('back').click();
     await page.waitForTimeout(300);
     // gleiches Rezept auch in der normalen Übersicht – kein doppelter Datensatz
-    await id('recipes-view-all').click();
+    await id('moments-back').click();
     await id('recipe-search').fill('Nudelsalat');
     await page.waitForTimeout(300);
     check((await id('recipe-gm_salat').count()) === 1, 'Rezept erscheint auch in „Alle Rezepte“');
     await id('recipe-search').fill('');
     // Neuer Genussmoment: Vorschlag, eigener Anlass, reine Inspiration
-    await id('recipes-view-moments').click();
+    await id('cat-moments').click();
     await page.locator('[data-testid="moments-new"]').first().click();
     await id('editor-sheet').waitFor();
     await id('editor-title').fill('Mini-Caprese-Spieße');
@@ -2087,11 +2190,13 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check((await id('detail-inspiration').count()) === 1, 'Inspiration: Hinweis zum Ergänzen statt Nährwerten');
     await id('back').click();
     await page.waitForTimeout(300);
-    check((await id('moment-tile-c:Jubiläum').count()) === 1, 'Eigener Anlass erscheint als Kachel');
+    await id('moments-more').click();
+    check((await id('moment-tile-c:Jubiläum').count()) === 1, 'Eigener Anlass unter „Weitere“ erreichbar');
+    await id('moments-more').click();
     const count1 = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes).length);
     check(count1 === count0 + 1, 'Genau ein neuer Datensatz');
     // Wochenplan: Salat mit eigener Verzehrmenge
-    await id('recipes-view-all').click();
+    await id('moments-back').click();
     await id('tab-woche').click();
     await page.waitForTimeout(300);
     await id('week-menu').click();
@@ -2130,7 +2235,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.reload();
     await id('tab-rezepte').waitFor();
     await id('tab-rezepte').click();
-    await id('recipes-view-moments').click();
+    await id('cat-moments').click();
     await id('moments-view').waitFor();
     await page.waitForTimeout(300);
     await shot('33g-genussmomente-harbor');
@@ -2139,6 +2244,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(300);
     await shot('33h-salat-harbor');
     await id('back').click();
+    await id('moments-back').click();
+    await shot('34e-rezepte-harbor');
     await id('tab-einkauf').click();
     await page.waitForTimeout(400);
     check(await id('sl-tab-list').evaluate((el) => [...el.querySelectorAll('div')].some((d) => getComputedStyle(d).backgroundColor === 'rgb(91, 145, 191)')), 'Harbor Blue: Akzentlinie der Tabs in Ocean Blue');
@@ -2151,11 +2258,10 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.reload();
     await id('tab-rezepte').waitFor();
     await id('tab-rezepte').click();
-    await id('recipes-view-all').click();
   }
 
   // ── iPad: Kartenraster neben der Hauptnavigation, eigene Detailseite ──
-  for (const [w, h, name, cols] of [[1180, 820, 'quer', '3'], [820, 1180, 'hoch', '2']]) {
+  for (const [w, h, name, cols] of [[1180, 820, 'quer', '3'], [820, 1180, 'hoch', '3']]) {
     await page.setViewportSize({ width: w, height: h });
     await page.waitForTimeout(300);
     await id('tab-woche').click();
@@ -2186,13 +2292,13 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     }
     await id('tab-rezepte').click();
     {
-      await id('recipes-view-moments').click();
+      await id('cat-moments').click();
       await id('moments-view').waitFor();
       await page.waitForTimeout(300);
-      const c = await id('moments-tiles').getAttribute('data-cols');
-      check(c === (name === 'quer' ? '4' : '3'), `iPad ${name}: Genussmomente im größeren Raster (${c} Spalten)`);
+      const c = await id('moments-grid').getAttribute('data-cols');
+      check(c === (name === 'quer' ? '3' : '3'), `iPad ${name}: Genussmomente im größeren Raster (${c} Spalten)`);
       await shot(`33i-genussmomente-ipad-${name}`);
-      await id('recipes-view-all').click();
+      await id('moments-back').click();
       await page.waitForTimeout(200);
     }
     await id('recipe-grid').waitFor();

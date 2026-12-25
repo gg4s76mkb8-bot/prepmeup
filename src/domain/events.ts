@@ -17,7 +17,7 @@ import { IngredientSource } from './shopping';
 import { checkForRules } from './suitability';
 import { DietRules, PantryItem, Recipe, Slot } from './types';
 import { EVENT_OCCASION, MOMENT_TYPES, hasMoment, momentLabel } from './moments';
-import { isBatch } from './quantity';
+import { batchServings, isBatch } from './quantity';
 
 /** Zutaten, die in der Schwangerschaft gemieden werden sollten (Listerien, Toxoplasmen, Salmonellen). */
 const PREGNANCY_RISK = /rohmilch|räucherlachs|graved|lachs geräuchert|sushi|sashimi|tatar|mett\b|carpaccio|salami|rohschinken|parmaschinken|serrano|prosciutto|camembert|brie\b|gorgonzola|roquefort|feta aus rohmilch|frische eier roh|rohes? ei|mascarpone-creme mit ei|tiramisu|alkohol|sekt|prosecco|wein\b|rum\b|likör/;
@@ -415,4 +415,15 @@ export function newEvent(partial: Partial<PlanEvent> & { id: string; date: strin
     updatedAt: Date.now(),
     ...partial,
   };
+}
+
+/** Rezept einem Event hinzufügen (Rezeptmenge: Originalmenge, sonst Portionen für alle Gäste) – ohne Doppelungen */
+export function addRecipeToEvent(ev: PlanEvent, r: Recipe): PlanEvent {
+  const servings = isBatch(r) ? batchServings(r, 1) : eventPortions(ev);
+  return { ...ev, recipes: [...ev.recipes.filter((x) => x.recipeId !== r.id), { recipeId: r.id, servings }], updatedAt: Date.now() };
+}
+
+/** Geplante Events ab heute (Serien immer), nach Datum */
+export function upcomingEvents(events: PlanEvent[], today: string): PlanEvent[] {
+  return events.filter((e) => e.date >= today || (e.recurrence !== 'none' && (!e.until || e.until >= today))).sort((a, b) => a.date.localeCompare(b.date));
 }

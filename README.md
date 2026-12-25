@@ -376,14 +376,29 @@ Weitere Wege:
 |---|---|
 | ![Vorlage](docs/screenshots/23d-bring-vorlage-nachgestellt.png) | ![Ergebnis](docs/screenshots/23c-bring-screenshot-zutaten.png) |
 
+### Rezeptübersicht und Filter
+
+| Übersicht | Filter | Genussmomente | Anlass + Rezeptart |
+| --- | --- | --- | --- |
+| ![Übersicht](docs/screenshots/34a-rezepte-uebersicht.png) | ![Filter](docs/screenshots/34c-rezepte-filter.png) | ![Genussmomente](docs/screenshots/33a-genussmomente.png) | ![Kombiniert](docs/screenshots/33b-genussmomente-kombiniert.png) |
+
+- Kopf „Prepmeup · Rezeptsammlung / Deine Rezepte“ mit kompaktem **+**-Menü: Rezept selbst erstellen, über Link, Instagram, Bring! oder Screenshots importieren, Rezepte erzeugen.
+- Suche mit **Herz** (Favoriten, mit allem kombinierbar) und **Filter-Icon** mit Anzahl aktiver Filter.
+- Kategorien im festen **3er-Raster** statt seitlichem Scrollen: Alle, Frühstück, Mittagessen, Abendessen, Snacks, Kuchen, Salate, Dips, Genussmomente (kleine Outline-Icons, gewählt Navy/Weiß).
+- Filtermenü (Bottom Sheet, Mehrfachauswahl): Ernährung & Verträglichkeiten, Ernährungsziele (Protein, Eisen, Magnesium, Vitamin C, Omega-3, Ballaststoffe), Alltag & Zubereitung (Meal-Prep-geeignet, unter 15/30 Minuten, wenig Fleisch), Besondere Anlässe inkl. eigener, Sortierung (Neueste, Alphabetisch, Kürzeste Zeit, Proteinreichste). Footer „Zurücksetzen“ und „N Rezepte anzeigen“. Aktive Filter erscheinen als Labels mit ×.
+- Es zählen nur überprüfbare Angaben: Ein Merkmal oder Nährstoffziel greift nur, wenn es anhand der Zutaten bestätigt ist; unbekannt gilt nie als erfüllt (`src/domain/recipeFilter.ts`).
+- Bildkacheln (Smartphone 2 Spalten, iPad 3–4): Foto, Zeit, Herz, Name, kleine Ernährungs-Icons aus den Prepmeup-Badges, Hinweis bei Konflikt mit eigenen Unverträglichkeiten.
+
 ### Genussmomente
 
-- Eigene Rubrik im Reiter „Rezepte“ (Umschalter „Alle Rezepte · Genussmomente“, kein neuer Hauptreiter): „Besondere Anlässe. Liebevolle Details. Gemeinsam genießen.“
-- Bildorientiert: abgerundete Kacheln je Anlass bzw. Rezeptart (Smartphone 2 Spalten, iPad 3–4), kurze Namen, dezente Ernährungs-Icons, keine Nährwerte oder Warnungen in der Vorschau. Es werden nur hinterlegte Rezeptfotos verwendet, sonst der Prepmeup-Platzhalter.
-- Anlässe (Weihnachten, Silvester, Ostern, Valentinstag, Mädelsabend, Babyparty, Geburtstag, Hochzeit, Sommerfest, Grillabend, Picknick, Brunch, Dinnerparty) und Rezeptarten (Fingerfood, Dips & Aufstriche, Snackplatten, Antipasti, Salate, Buffet, Süße Kleinigkeiten, Desserts, Kuchen & Gebäck, Getränke & Mocktails, Kreative Frühstücksideen) – Mehrfachauswahl und eigene Kategorien (`src/domain/moments.ts`).
-- Zuordnung beim Anlegen, Bearbeiten und bei allen Importen; Importe schlagen passende Kategorien vor (✦), der Nutzer bestätigt oder ändert. Ein Rezept bleibt ein einziger Datensatz und erscheint in beiden Ansichten.
-- „Anrichten & Präsentieren“ mit Text und Fotos; reine Food-Inspirationen („Nur Inspiration“) sind gekennzeichnet und werden erst nach Ergänzung für Einkauf und Planung genutzt.
-- Eventplanung: Rezepte mit passendem Anlass werden zuerst vorgeschlagen, neue Anlässe (u. a. Babyparty mit „Schwangerschaftstauglich“), gemeinsame Event-Einkaufsliste. Buffet-Mengen zählen nie als persönlich gegessen.
+- Eigene Unterseite aus der Kategorie „Genussmomente“ (Zurück zu „Deine Rezepte“, kein neuer Hauptreiter): „Besondere Anlässe. Liebevolle Details. Gemeinsam genießen.“
+- Tabs **Anlässe** (Standard) und **Rezeptarten** mit Akzentlinie, jeweils als 3er-Icon-Raster. „Weitere“ öffnet Valentinstag, Hochzeit, Dinnerparty und eigene Anlässe.
+- Anlass und Rezeptart lassen sich kombinieren (z. B. „Mädelsabend · Dips & Aufstriche“); aktive Filter sind sichtbar und zurücksetzbar.
+- Saisonale Inspiration (z. B. Weihnachten & Silvester im Dezember) erscheint nur, wenn passende Rezepte vorhanden sind.
+- Rezeptraster im Magazin-Stil mit dezenter Anlasszeile. Es werden ausschließlich eigene, hinterlegte Rezeptfotos verwendet, sonst der Prepmeup-Platzhalter – keine fremden oder generierten Bilder.
+- „Zu einem Event hinzufügen“ im Rezept: übernimmt das Rezept in ein geplantes Event (Rezeptmengen-Rezepte in Originalmenge, sonst nach Gästezahl); die Event-Einkaufsliste füllt sich automatisch.
+- Zuordnung beim Anlegen, Bearbeiten und bei allen Importen; Importe schlagen passende Kategorien vor (✦). Ein Rezept bleibt ein einziger Datensatz und erscheint in beiden Ansichten.
+- „Anrichten & Präsentieren“ mit Text und Fotos; reine Food-Inspirationen sind gekennzeichnet und werden erst nach Ergänzung für Einkauf und Planung genutzt. Buffet-Mengen zählen nie als persönlich gegessen.
 
 ### Mengenmodelle
 

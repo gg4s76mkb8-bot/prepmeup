@@ -186,6 +186,7 @@ async function waitFor(fn, ms = 10000) {
       await dev.id('recipe-search').fill('Milchreis');
     };
     await a.id('tab-rezepte').click();
+    await a.id('new-recipe').click();
     await a.id('import-recipe').click();
     await a.id('import-text-mode').click();
     await a.id('import-caption').fill('Milchreis\nFür 4 Portionen\n\nZutaten:\n- 1 l Milch\n- 200 g Milchreis\n- 40 g Zucker\n\nZubereitung:\n1. Alles aufkochen und 30 Minuten quellen lassen.');

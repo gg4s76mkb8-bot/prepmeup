@@ -12,11 +12,19 @@ export interface RecipeQuery {
   tags: string[];
   fav: boolean;
   fit: boolean;
-  kind?: import('../domain/classify').RecipeKind;
-  /** Ansicht: alle Rezepte oder Rubrik „Genussmomente“ */
+  /** Kategorie im Raster (Alle, Frühstück … Dips) */
+  cat?: import('../domain/recipeFilter').RecipeCat;
+  /** Filtermenü: Ernährung, Ziele, Alltag */
+  filters?: import('../domain/recipeFilter').FilterId[];
+  /** Filtermenü: besondere Anlässe */
+  occ?: string[];
+  sort?: import('../domain/recipeFilter').SortId;
+  /** Ansicht: alle Rezepte oder Unterseite „Genussmomente“ */
   view?: 'all' | 'moments';
-  /** gewählter Anlass bzw. Rezeptart in den Genussmomenten */
-  moment?: string;
+  /** Genussmomente: gewählter Anlass und gewählte Rezeptart (kombinierbar) */
+  mOcc?: string;
+  mType?: string;
+  mTab?: 'occasions' | 'types';
 }
 
 export type Route =
@@ -34,7 +42,7 @@ export type SheetState =
   | { type: 'entry'; entryId: string }
   | { type: 'batch'; batchId?: string; recipeId?: string }
   | { type: 'editor'; recipeId?: string; draft?: RecipeDraft; /** neues Rezept direkt für die Genussmomente */ moments?: boolean }
-  | { type: 'import'; initialText?: string }
+  | { type: 'import'; initialText?: string; /** Einstieg aus dem Plus-Menü */ start?: 'link' | 'instagram' | 'bring' | 'shots' }
   | { type: 'share'; title: string; text: string; hint?: string }
   | { type: 'print' }
   | { type: 'event'; eventId?: string; scope: 'me' | 'family'; date?: string }
