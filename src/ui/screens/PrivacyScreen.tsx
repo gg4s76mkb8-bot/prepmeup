@@ -112,7 +112,15 @@ export function PrivacyScreen() {
             <Text style={F.tiny}>Synchronisierung: {session.sync === 'synced' ? 'aktuell' : session.sync === 'saving' ? 'wird gespeichert …' : session.sync === 'error' ? 'Fehler – Änderungen werden erneut versucht' : session.sync === 'offline' ? 'offline' : 'verbinde …'}</Text>
           </View>
         )}
-        {session.mode !== 'local' && <Button testID="logout" kind="soft" icon="log-out-outline" label="Abmelden" onPress={() => void signOutEverywhere()} />}
+        {session.mode !== 'local' && (
+          <Button
+            testID="logout"
+            kind="soft"
+            icon="log-out-outline"
+            label="Abmelden"
+            onPress={() => void confirmAction('Abmelden?', 'Deine Daten bleiben im Konto gespeichert und sind nach der nächsten Anmeldung wieder da.', 'Abmelden').then((ok) => { if (ok) void signOutEverywhere().then(() => ui.showToast('Abgemeldet')); })}
+          />
+        )}
       </Card>
 
       <Card>
@@ -177,6 +185,19 @@ export function PrivacyScreen() {
             }}
           />
         )}
+        <Button
+          testID="reset-all"
+          kind="ghost"
+          icon="refresh-circle-outline"
+          label="Alle Daten zurücksetzen"
+          onPress={async () => {
+            if (await confirmAction('Alle Daten zurücksetzen?', 'Alle eigenen Rezepte, Pläne, Vorräte und Einstellungen werden auf den Ausgangszustand zurückgesetzt. Es werden keine Beispielrezepte angelegt.', 'Zurücksetzen')) {
+              useStore.getState().resetAll();
+              useStore.getState().ensureWeek(ui.week);
+              ui.showToast('Daten zurückgesetzt');
+            }
+          }}
+        />
         <Button testID="delete-account" kind="danger" icon="person-remove-outline" label={session.mode === 'local' ? 'Alle Daten löschen' : 'Konto löschen'} onPress={() => ui.open({ type: 'deleteAccount' })} />
       </Card>
 

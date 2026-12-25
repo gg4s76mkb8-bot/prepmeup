@@ -35,6 +35,8 @@ export type Route =
   | { name: 'prep' }
   | { name: 'privacy' }
   | { name: 'about' }
+  | { name: 'planning' }
+  | { name: 'help' }
   | { name: 'family' };
 
 export type SheetState =

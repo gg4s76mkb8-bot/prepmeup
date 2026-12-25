@@ -149,6 +149,7 @@ async function waitFor(fn, ms = 10000) {
 
   // Abmelden → Login-Bildschirm im zuletzt genutzten Schema
   await b.id('tab-profil').click();
+  await b.id('open-privacy').click();
   await b.id('logout').first().click();
   await b.id('auth-card').waitFor({ timeout: 15000 });
   check((await b.id('start-theme-harbor').getAttribute('aria-checked')) === 'true', 'Nach Abmelden: Login-Bildschirm im zuletzt genutzten Schema');
@@ -169,6 +170,7 @@ async function waitFor(fn, ms = 10000) {
 
   // Änderung später in den Profileinstellungen
   await b.id('tab-profil').click();
+  await b.id('row-design').click();
   await b.id('design-harbor').click();
   const p3 = await waitFor(async () => ((await profileDoc(uid))?.theme === 'harbor' ? true : undefined));
   check(!!p3, 'Profileinstellungen: Schema jederzeit änderbar und synchronisiert');
@@ -217,6 +219,7 @@ async function waitFor(fn, ms = 10000) {
     check(!!afterReload, 'Neuladen der Seite: Foto bleibt');
     // Abmelden und erneut anmelden
     await b.id('tab-profil').click();
+    await b.id('open-privacy').click();
     await b.id('logout').first().click();
     await b.id('auth-card').waitFor({ timeout: 15000 });
     await b.id('auth-email').fill(EMAIL);

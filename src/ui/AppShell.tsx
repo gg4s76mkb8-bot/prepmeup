@@ -23,6 +23,7 @@ import { AuthScreen, ConsentScreen, VerifyScreen } from './screens/AuthScreen';
 import { ProfileWizard } from './screens/Onboarding';
 import { TodayScreen } from './screens/TodayScreen';
 import { CalendarScreen, PrepScreen } from './screens/CalendarScreen';
+import { HelpScreen, PlanningScreen } from './screens/ProfileExtras';
 import { EventSheet, EventsScreen } from './screens/EventsScreen';
 import { SportScreen, SportSheet } from './screens/SportScreen';
 import { ChildSheet, FamilyScreen, InviteSheet, LunchboxSheet, MemberSheet } from './screens/FamilyScreen';
@@ -173,6 +174,10 @@ function RouteView({ route }: { route: Route }) {
       return <PrivacyScreen />;
     case 'about':
       return <AboutScreen />;
+    case 'planning':
+      return <PlanningScreen />;
+    case 'help':
+      return <HelpScreen />;
     case 'family':
       return <FamilyScreen />;
   }

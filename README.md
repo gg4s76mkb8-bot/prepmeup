@@ -105,7 +105,7 @@ Willkommens-, Login-, Registrierungs- und Bestätigungsbildschirm zeigen oben re
   - Neuregistrierung: Die Auswahl wird automatisch ins Profil übernommen.
   - Bestehendes Konto: Das zuletzt im Profil gespeicherte Schema wird geladen.
   - Wurde auf dem Login-Bildschirm bewusst neu gewählt, gilt diese Wahl und wird ins Profil geschrieben.
-- **Danach** ist das Profil maßgeblich: änderbar unter **Profil → Design**, über `users/{uid}/state/profile` geräteübergreifend synchronisiert. Das Gerät merkt sich das zuletzt genutzte Schema für den nächsten Login-Bildschirm.
+- **Danach** ist das Profil maßgeblich: änderbar unter **Profil → App-Design**, über `users/{uid}/state/profile` geräteübergreifend synchronisiert. Das Gerät merkt sich das zuletzt genutzte Schema für den nächsten Login-Bildschirm.
 - **Familie:** Jedes Familienmitglied hat ein eigenes Konto und damit ein eigenes Schema.
 - **Lokaler Modus** (ohne Firebase): Die Wahl auf dem Willkommensbildschirm geht direkt ins Profil; der Design-Schritt im Onboarding ist damit vorausgewählt.
 
@@ -122,7 +122,7 @@ Willkommens-, Login-, Registrierungs- und Bestätigungsbildschirm zeigen oben re
 
 ### Ernährungspräferenz „Wenig Fleisch“
 
-- Eigene Auswahl im Onboarding und unter **Profil → Profil bearbeiten**, kombinierbar mit „Proteinreich“, „Zuckerarm“ usw.; auch für Kinderprofile.
+- Eigene Auswahl im Onboarding und unter **Profil → Ernährungsvorlieben**, kombinierbar mit „Proteinreich“, „Zuckerarm“ usw.; auch für Kinderprofile.
 - Optional: gewünschte Anzahl fleischhaltiger Mahlzeiten pro Woche (1–7, Standard 3).
 - **Wochenplan** (`src/domain/lowMeat.ts`, `planner.ts`): überwiegend fleischlos, Fleisch höchstens im gewählten Umfang, aber nicht ausgeschlossen. Fleischlose Gerichte mit Hülsenfrüchten, Soja, Ei oder Fisch werden bevorzugt; der Proteinbedarf bleibt das Ziel (Portionen und Ergänzungen wie bisher).
 - **Proteinalternativen** passend zu Allergien, Unverträglichkeiten und Ernährungsform (z. B. bei Sojaallergie kein Tofu, bei Ei-/Milchallergie kein Ei/Hüttenkäse).
@@ -232,6 +232,21 @@ Alle Regeln gelten systemübergreifend und an denselben Stellen im Code. Betroff
   - Mengen in EL, TL und Stück werden geschätzt und gekennzeichnet.
   - Fehlende Werte oder Dichten werden benannt, nie erfunden.
 - **Datenstand:** Ältere gespeicherte Daten werden beim Update migriert. Unveränderte Basisrezepte werden durch regelkonforme Fassungen ersetzt, eigene Rezepte bleiben unverändert.
+
+## Profilseite
+
+| Übersicht | Tagesbedarf aufgeklappt | iPad |
+| --- | --- | --- |
+| ![Profil](docs/screenshots/06-profil.png) | ![Tagesbedarf](docs/screenshots/06d-profil-tagesbedarf.png) | ![iPad](docs/screenshots/06i-profil-ipad.png) |
+
+- **Kopf:** „Prepmeup · Dein Leben, deine Balance“, „Dein Profil“, Avatar mit Initialen, „Hallo, ‹Vorname›!“, dezenter Speicherstatus und Stift-Icon (öffnet „Persönliche Daten“).
+- **Deine Tagesziele:** dunkelblaue Karte mit Protein, Gemüse und Obst aus dem eigenen Bedarf, darunter die wichtigsten Ziele. Der Pfeil öffnet die vollständigen Nährwertziele.
+- **Drei Gruppen** mit kompakten Menüzeilen: *Deine Ernährung* (Persönliche Daten, Meine Ziele, Tagesbedarf & Nährwerte, Verträglichkeiten, Ernährungsvorlieben), *Dein Alltag* (Prepmeup Family, Meal Prep & Planung, Kalender, Sport, Events), *Einstellungen* (App-Design, Konto & Datenschutz, Hilfe & Informationen, Über Prepmeup). Auf dem iPad zweispaltig.
+- **Aufklappen (˅) statt Unterseite (›):** Immer nur ein Bereich ist offen, alle starten geschlossen. Änderungen werden sofort gespeichert, beim Zuklappen geht nichts verloren; der geöffnete Bereich bleibt im Blick.
+- **Tagesbedarf** als Tabelle (berechnet oder „eigenes Ziel“). „Tagesziele anpassen“ und „Wie wird mein Bedarf berechnet?“ öffnen Anpassung bzw. Rechenweg erst auf Wunsch. Ein eigenes Energieziel wird nur nach Bestätigung übernommen; Neuberechnungen nach Änderungen weiterhin nur nach Rückfrage.
+- **Verträglichkeiten:** Unverträglichkeiten, Allergien, Ausschlüsse und Verträglichkeit je Zutat mit den Prepmeup-Ernährungsicons; Erklärungen hinter ⓘ, Sicherheitshinweise (Gluten, Histamin) bleiben sichtbar. Die Ausschlussregeln sind unverändert.
+- **App-Design:** zwei kleine Karten (Candy Pink / Harbor Blue); die Anleitung zum Home-Bildschirm-Icon hinter einem Link.
+- **Konto & Datenschutz** enthält E-Mail, Synchronisierung, Einwilligungen, Export, Zurücksetzen, Konto löschen und Abmelden. Das Beispielprofil erscheint nur noch in Entwicklungs-Builds (Testbereich unter „Hilfe & Informationen“).
 
 ## Profil: Alter, Ziele, Maßeinheiten
 

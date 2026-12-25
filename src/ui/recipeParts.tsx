@@ -99,6 +99,13 @@ const ICONS: Partial<Record<CatId, number>> = {
   lactoseFree: require('../../assets/images/badges/prepmeup-icon-laktosefrei.png'),
 };
 
+/** Einzelnes Prepmeup-Ernährungsicon (Glutenfrei, Vegan, Laktosefrei). */
+export function DietIcon({ id, size = 20 }: { id: CatId; size?: number }) {
+  const src = ICONS[id];
+  if (!src) return null;
+  return <Image source={src} accessibilityElementsHidden importantForAccessibility="no" style={{ width: size, height: size }} resizeMode="contain" />;
+}
+
 /** Kompakte Ernährungs-Icons der Prepmeup-Badges (ohne Schriftzug) für Bildkacheln. */
 export function DietIcons({ cats, size = 22, testID }: { cats: CatResult[]; size?: number; testID?: string }) {
   const shown = BADGE_CATS.filter((id) => cats.some((c) => c.id === id && c.state === 'yes'));

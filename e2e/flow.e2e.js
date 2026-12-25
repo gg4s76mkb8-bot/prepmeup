@@ -41,6 +41,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   const id = (t) => page.locator(`[data-testid="${t}"]`);
   // Plus-Menü der Rezeptsammlung: selbst erstellen oder importieren
   const openNew = async () => { await id('new-recipe').click(); await id('add-own').click(); };
+  // Profil: App-Design-Bereich aufklappen (falls nicht schon offen)
+  const openDesign = async () => { await id('row-design').waitFor(); if (!(await id('design-card').count())) await id('row-design').click(); await id('design-card').waitFor(); };
   const openImport = async () => { await id('new-recipe').click(); await id('import-recipe').click(); };
   const shot = (n) => page.screenshot({ path: path.join(SHOTS, `${n}.png`) });
   // Ziehen am Griff per Maus (Computer) – in kleinen Schritten wie ein Mensch
@@ -567,23 +569,115 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
 
   // ── Design-Modus wechseln ──
   await id('tab-profil').click();
-  await id('needs-card').waitFor();
-  check((await id('needs-card').innerText()).includes('Protein'), 'Profil: Bedarf transparent');
-  const goals = (await id('goals-card').innerText()).toLowerCase();
-  check(goals.includes('persönliche ernährungs') && goals.includes('organisatorische alltagsziele'), 'Profil: Ziele in zwei Kategorien bearbeitbar');
-  check((await page.locator('[data-testid="goals-card"] [data-testid="goal-muscle"]').getAttribute('aria-checked')) === 'true' && (await page.locator('[data-testid="goals-card"] [data-testid="life-mealprep"]').getAttribute('aria-checked')) === 'true', 'Gewählte Ziele dauerhaft im Profil gespeichert');
-  check((await id('needs-card').innerText()).includes('Familienorganisation'), 'Bedarf zeigt die gewählten Ziele');
+  await id('day-goals').waitFor();
+  {
+    const top = await id('profile-screen').innerText();
+    check(/Prepmeup · Dein Leben, deine Balance/i.test(top) && /Dein Profil/.test(top) && /Hallo, Alex!/.test(top), 'Profil: Markenzeile, „Dein Profil“, persönliche Begrüßung');
+    check((await id('profile-hello').innerText()).trim().startsWith('A') && (await id('sync-status').count()) === 1, 'Avatar mit Initialen und Speicherstatus');
+    const dg = await id('day-goals').innerText();
+    check(/Deine Tagesziele/.test(dg) && /\d+ g\s*Protein/.test(dg) && /\d+ g\s*Gemüse/.test(dg) && /\d+ g\s*Obst/.test(dg), 'Dashboard „Deine Tagesziele“: Protein, Gemüse, Obst');
+    check(/Muskelaufbau/.test(await id('day-goals-summary').innerText()) && !/kcal|×|Rechenweg/.test(dg), `Kurze Zielzusammenfassung, keine Berechnungen (${(await id('day-goals-summary').innerText()).trim()})`);
+    const titles = ['Deine Ernährung', 'Dein Alltag', 'Einstellungen'];
+    check(titles.every((t) => new RegExp(t, 'i').test(top)), 'Drei Themenbereiche');
+    check(['Persönliche Daten', 'Meine Ziele', 'Tagesbedarf & Nährwerte', 'Verträglichkeiten', 'Ernährungsvorlieben', 'Prepmeup Family', 'Meal Prep & Planung', 'Kalender', 'Sport', 'Events', 'App-Design', 'Konto & Datenschutz', 'Hilfe & Informationen', 'Über Prepmeup'].every((t) => top.includes(t)), 'Alle Menüzeilen vorhanden');
+    check(['personal', 'goals', 'needs', 'tolerances', 'prefs', 'design'].every(async () => true) && (await page.locator('[data-testid^="row-"][aria-expanded="true"]').count()) === 0 && (await id('needs-card').count()) === 0, 'Alle Bereiche standardmäßig geschlossen');
+    check(/ausgewählte Ziele/.test(await id('row-goals-sub').innerText()) && /kcal · \d+ g Protein/.test(await id('row-needs-sub').innerText()), `Zusammenfassungen: ${(await id('row-goals-sub').innerText()).trim()} · ${(await id('row-needs-sub').innerText()).trim()}`);
+    check((await id('apply-brief').count()) === 0 && !/Beispielprofil/.test(top), 'Kein Beispielprofil in der Profilübersicht');
+    check((await id('logout').count()) === 0, 'Abmelden nicht auf der Hauptseite');
+    const h = await id('profile-screen').evaluate((el) => el.scrollHeight);
+    check(h < 2100, `Geschlossene Profilübersicht kompakt (${h} px)`);
+    check(await id('profile-screen').evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1), 'Kein horizontales Scrollen');
+    await shot('06-profil');
+    await id('profile-footer').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(200);
+    await shot('06c-profil-unten');
+    // Tagesbedarf
+    await id('day-goals-open').click();
+    await id('needs-card').waitFor();
+    const nt = await id('needs-table').innerText();
+    check(['Energie', 'Protein', 'Kohlenhydrate', 'Fett', 'Ballaststoffe', 'Gemüse', 'Obst'].every((t) => nt.includes(t)) && /kcal/.test(nt), 'Pfeil im Dashboard öffnet die vollständigen Nährwertziele als Tabelle');
+    const pDash = (await id('day-goal-protein').innerText()).match(/\d+/)[0];
+    check((await id('need-row-protein').innerText()).includes(pDash + ' g'), 'Dashboard-Werte stammen aus dem Profil');
+    check((await id('needs-explain-panel').count()) === 0 && (await id('needs-adjust-panel').count()) === 0, 'Formeln und Anpassung erst auf Wunsch');
+    await id('needs-explain').click();
+    check(/kcal|Mifflin|g\/kg/.test(await id('needs-explain-panel').innerText()), '„Wie wird mein Bedarf berechnet?“ zeigt den Rechenweg');
+    await id('needs-adjust').click();
+    await id('manual-target').fill('150');
+    await id('manual-save').click();
+    await page.waitForTimeout(200);
+    check((await id('need-manual-protein').count()) === 1 && (await id('need-row-protein').innerText()).includes('150 g'), 'Manuelles Proteinziel als „eigenes Ziel“ gekennzeichnet');
+    await id('manual-clear').click();
+    await page.waitForTimeout(200);
+    check((await id('need-manual-protein').count()) === 0, 'Zurück zur Berechnung');
+    await shot('06d-profil-tagesbedarf');
+    // anderer Bereich: vorheriger schließt sich, kein Sprung an den Anfang
+    await id('row-goals').scrollIntoViewIfNeeded();
+    await id('row-goals').click();
+    await id('goals-card').waitFor();
+    check((await id('needs-card').count()) === 0, 'Anderer Bereich geöffnet → vorheriger schließt sich');
+    const gb = await id('row-goals').boundingBox();
+    check(gb && gb.y >= -2 && gb.y < 844, `Geöffneter Bereich bleibt im Blick (y = ${gb && Math.round(gb.y)})`);
+    const goals = (await id('goals-card').innerText()).toLowerCase();
+    check(goals.includes('persönliche ernährungs') && goals.includes('organisatorische alltagsziele'), 'Profil: Ziele in zwei Kategorien bearbeitbar');
+    check((await page.locator('[data-testid="goals-card"] [data-testid="goal-muscle"]').getAttribute('aria-checked')) === 'true' && (await page.locator('[data-testid="goals-card"] [data-testid="life-mealprep"]').getAttribute('aria-checked')) === 'true', 'Gewählte Ziele dauerhaft im Profil gespeichert');
+    const gm = await id('goal-muscle').boundingBox();
+    check(gm && gm.height < 56, `Ziele als kompakte Zeilen (${gm && Math.round(gm.height)} px)`);
+    check(!/Mehr Protein \(1,6/.test(await id('goals-card').innerText()), 'Erklärungen nur über das Info-Icon');
+    await id('goal-muscle-info').click();
+    check(/Mehr Protein/.test(await id('goals-card').innerText()), 'Info-Icon zeigt die Erklärung');
+    await shot('06e-profil-ziele');
+    // Persönliche Daten über das Stift-Icon
+    await id('profile-edit').scrollIntoViewIfNeeded();
+    await id('profile-edit').click();
+    await id('section-personal').waitFor();
+    check((await id('goals-card').count()) === 0 && (await id('pd-name').inputValue()) === 'Alex' && /\d+ Jahre/.test(await id('pd-age').innerText()), 'Stift öffnet „Persönliche Daten“: Vorname, Alter automatisch');
+    const pdText = await id('section-personal').innerText();
+    check(['Geburtsdatum', 'Geschlecht', 'Größe', 'Gewicht', 'Aktivitätslevel'].every((t) => pdText.includes(t)), 'Persönliche Daten: Geburtsdatum, Geschlecht, Größe, Gewicht, Aktivität');
+    await id('pd-activity').click();
+    check((await page.locator('[data-testid^="activity-"][aria-checked="true"]').count()) === 1, 'Aktivitätslevel auswählbar');
+    await id('pd-activity').click();
+    await shot('06f-profil-persoenlich');
+    // Verträglichkeiten
+    await id('row-tolerances').click();
+    await id('tolerance-card').waitFor();
+    check((await id('section-personal').count()) === 0 && (await id('int-histamine').getAttribute('aria-checked')) === 'true' && /Histaminarm/.test(await id('row-tolerances-sub').innerText()), `Verträglichkeiten: Zusammenfassung „${(await id('row-tolerances-sub').innerText()).trim()}“`);
+    check((await id('histamine-mode').count()) === 1 && /ärztlich|Arzt|medizin/i.test(await id('histamine-mode').innerText()), 'Sicherheitshinweis Histamin bleibt sichtbar');
+    check(!/Aktiviert den Histaminfilter/.test(await id('tolerance-card').innerText()), 'Allgemeine Erklärungen hinter dem Info-Icon');
+    await shot('06g-profil-vertraeglichkeit');
+    await id('row-prefs').click();
+    await id('prefs-card').waitFor();
+    check((await id('tolerance-card').count()) === 0 && (await page.locator('[data-testid^="pref-"]').count()) >= 8, 'Ernährungsvorlieben aufklappbar');
+    await id('row-prefs').click();
+    check((await id('prefs-card').count()) === 0, 'Bereich wieder zuklappbar');
+  }
   await id('open-about').click();
   await id('about-screen').waitFor();
   check((await id('about-screen').innerText()).includes('Less planning. More living.'), 'Über Prepmeup: Claim und Subclaim');
   await shot('06b-ueber');
   await id('back').click();
-  await id('needs-card').waitFor();
+  await id('open-help').click();
+  await id('help-screen').waitFor();
+  check(/Quellen & Annahmen/.test(await id('help-screen').innerText()) && (await id('apply-brief').count()) === 0, 'Hilfe & Informationen: Quellen; kein Beispielprofil in der veröffentlichten App');
+  await id('back').click();
+  await id('open-planning').click();
+  await id('planning-screen').waitFor();
+  check(/Personen/.test(await id('planning-screen').innerText()) && (await id('diet-glutenFree').count()) + (await page.locator('[data-testid^="diet-"]').count()) > 0, 'Meal Prep & Planung: Personen, Verteilung, Wochenplan-Merkmale');
+  await id('back').click();
+  await id('open-privacy').click();
+  await id('privacy-screen').waitFor();
+  check((await id('reset-all').count()) === 1 && (await id('export-data').count()) === 1 && (await id('delete-account').count()) === 1, 'Konto & Datenschutz: Export, Zurücksetzen, Löschen');
+  await id('back').click();
+  await openDesign();
+  check((await id('icon-hint').count()) === 0 && (await id('icon-hint-open').count()) === 1, 'App-Design: Icon-Anleitung nur als kleiner Link');
+  await id('icon-hint-open').click();
+  check((await id('icon-hint').count()) === 1, 'Anleitung öffnet sich beim Antippen');
+  await id('icon-hint-open').click();
+  await shot('06h-profil-design');
   const accentBefore = await id('design-harbor').evaluate(() => getComputedStyle(document.querySelector('[data-testid="tab-profil"]')).color);
   await id('design-harbor').click();
   await page.waitForTimeout(500);
   await id('tab-profil').click().catch(() => {});
-  await id('design-card').waitFor();
+  await openDesign();
   check((await id('design-harbor').getAttribute('aria-checked')) === 'true', 'Harbor Blue Edition aktiv');
   const html = await page.content();
   check(/rgb\(91, 145, 191\)/i.test(html) || /#5B91BF/i.test(html) || accentBefore !== (await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="tab-profil"]')).color)), 'Ocean Blue (#5B91BF) als Akzentfarbe angewendet');
@@ -594,6 +688,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('today-screen').waitFor();
   await page.waitForTimeout(400);
   await id('tab-profil').click();
+  await openDesign();
   check((await id('design-harbor').getAttribute('aria-checked')) === 'true', 'Nach Neustart: Design-Modus gespeichert');
   check((await icons()) === 'manifest-harbor.json apple-touch-icon-harbor.png favicon-harbor.png', 'App-Icon folgt der Design-Einstellung im Profil');
   check((await id('icon-hint').count()) === 0, 'Im Browser kein Hinweis zum Home-Bildschirm-Icon');
@@ -607,6 +702,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await p3.goto(base);
     await p3.locator('[data-testid="today-screen"]').waitFor();
     await p3.locator('[data-testid="tab-profil"]').click();
+    await p3.locator('[data-testid="row-design"]').click();
     await p3.locator('[data-testid="icon-hint"]').waitFor({ timeout: 5000 }).catch(() => {});
     const hint = (await p3.locator('[data-testid="icon-hint"]').count()) ? await p3.locator('[data-testid="icon-hint"]').innerText() : '';
     check(hint.includes('blaue Icon') && hint.includes('nicht automatisch'), 'Installierte App: Hinweis, wie das blaue Icon durch erneutes Hinzufügen erscheint');
@@ -1283,6 +1379,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await shot('15c-badges-karte');
     // Farbschema Candy Pink: dieselben PNGs
     await id('tab-profil').click();
+    await openDesign();
     await id('design-candy').click();
     await page.waitForTimeout(300);
     await id('tab-rezepte').click();
@@ -1569,6 +1666,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     // Candy Pink: gleiche Funktion
     await id('back').click();
     await id('tab-profil').click();
+    await openDesign();
     await id('design-candy').click();
     await page.waitForTimeout(200);
     await id('tab-rezepte').click();
@@ -1579,6 +1677,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await shot('19c-alternativen-pink');
     await id('back').click();
     await id('tab-profil').click();
+    await openDesign();
     await id('design-harbor').click();
     await page.waitForTimeout(200);
     await id('tab-rezepte').click();
@@ -2239,6 +2338,14 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('moments-view').waitFor();
     await page.waitForTimeout(300);
     await shot('33g-genussmomente-harbor');
+    await id('moments-back').click();
+    await id('tab-profil').click();
+    await id('day-goals').waitFor();
+    await openDesign();
+    await shot('06j-profil-harbor');
+    await id('tab-rezepte').click();
+    await id('cat-moments').click();
+    await id('moments-view').waitFor();
     await id('moment-recipe-gm_salat').click();
     await id('recipe-detail').waitFor();
     await page.waitForTimeout(300);
@@ -2264,6 +2371,18 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   for (const [w, h, name, cols] of [[1180, 820, 'quer', '3'], [820, 1180, 'hoch', '3']]) {
     await page.setViewportSize({ width: w, height: h });
     await page.waitForTimeout(300);
+    {
+      await id('tab-profil').click();
+      await id('day-goals').waitFor();
+      await page.waitForTimeout(300);
+      const two = await page.evaluate(() => {
+        const a = document.querySelector('[data-testid="group-nutrition"]')?.getBoundingClientRect();
+        const b = document.querySelector('[data-testid="group-everyday"]')?.getBoundingClientRect();
+        return a && b ? Math.abs(a.top - b.top) < 2 && b.left > a.right : false;
+      });
+      check(name === 'quer' ? two : !two, `iPad ${name}: Einstellungsgruppen ${name === 'quer' ? 'zweispaltig' : 'untereinander'}`);
+      await shot(`06i-profil-ipad-${name}`);
+    }
     await id('tab-woche').click();
     await page.waitForTimeout(300);
     if (name === 'quer') {

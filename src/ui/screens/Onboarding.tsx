@@ -87,7 +87,8 @@ export const goalsComplete = (p: Profile) => {
 };
 
 /** Ziele in zwei Kategorien mit Mehrfachauswahl; bei Widerspruch wird nach dem Hauptziel gefragt. */
-export function GoalPicker({ p, child, onChange }: { p: Profile; child: boolean; onChange: (x: Partial<Profile>) => void }) {
+export function GoalPicker({ p, child, onChange, compact }: { p: Profile; child: boolean; onChange: (x: Partial<Profile>) => void; compact?: boolean }) {
+  const Opt = compact ? CompactOption : BigOption;
   const body = bodyGoalsOf(p);
   const life = lifeGoalsOf(p);
   // Für Kinder und Jugendliche keine Gewichtsziele (keine Diäten oder Defizite)
@@ -98,13 +99,13 @@ export function GoalPicker({ p, child, onChange }: { p: Profile; child: boolean;
   const toggleIn = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   return (
     <View style={{ gap: S.md }}>
-      <Text style={F.small}>Wähle alles, was auf dich zutrifft – mehrere Ziele sind möglich. Organisatorische Ziele ergänzen deine persönlichen Ziele und widersprechen ihnen nie.</Text>
+      {!compact && <Text style={F.small}>Wähle alles, was auf dich zutrifft – mehrere Ziele sind möglich. Organisatorische Ziele ergänzen deine persönlichen Ziele und widersprechen ihnen nie.</Text>}
       <Text style={F.eyebrow} accessibilityRole="header">
         Persönliche Ernährungs- & Fitnessziele
       </Text>
-      <View style={{ gap: S.sm }}>
+      <View style={{ gap: compact ? 0 : S.sm }}>
         {bodyOptions.map((g) => (
-          <BigOption key={g.id} multi testID={`goal-${g.id}`} label={g.label} text={g.text} icon={g.icon} selected={body.includes(g.id)} onPress={() => setBody(toggleIn(body, g.id))} />
+          <Opt key={g.id} multi testID={`goal-${g.id}`} label={g.label} text={g.text} icon={g.icon} selected={body.includes(g.id)} onPress={() => setBody(toggleIn(body, g.id))} />
         ))}
       </View>
       {child && <Notice text="Für Kinder und Jugendliche berechnet Prepmeup keine Defizite oder Diäten – nur altersgerechte Orientierungswerte." />}
@@ -120,9 +121,9 @@ export function GoalPicker({ p, child, onChange }: { p: Profile; child: boolean;
       <Text style={F.eyebrow} accessibilityRole="header">
         Organisatorische Alltagsziele
       </Text>
-      <View style={{ gap: S.sm }}>
+      <View style={{ gap: compact ? 0 : S.sm }}>
         {LIFE_GOALS.map((g) => (
-          <BigOption key={g.id} multi testID={`life-${g.id}`} label={g.label} text={g.text} icon={g.icon} selected={life.includes(g.id)} onPress={() => setLife(toggleIn(life, g.id))} />
+          <Opt key={g.id} multi testID={`life-${g.id}`} label={g.label} text={g.text} icon={g.icon} selected={life.includes(g.id)} onPress={() => setLife(toggleIn(life, g.id))} />
         ))}
       </View>
       {body.length + life.length === 0 && <Text style={F.tiny}>Bitte mindestens ein Ziel wählen.</Text>}
@@ -142,6 +143,37 @@ const HEADS: { title: string; sub: string }[] = [
   { title: 'Dein Tagesbedarf.', sub: 'Transparent berechnet – und jederzeit anpassbar.' },
   { title: 'Dein Look.', sub: 'Wähle das Farbschema, das dir gefällt.' },
 ];
+
+/** Kompakte Zeile: kleines Icon, Titel, Info-Icon (Erklärung nur auf Wunsch), Häkchen. */
+export function CompactOption({ label, text, icon, selected, onPress, testID, multi }: { label: string; text?: string; icon?: string; selected: boolean; onPress: () => void; testID?: string; multi?: boolean }) {
+  const [info, setInfo] = useState(false);
+  return (
+    <View style={{ borderRadius: R.md, backgroundColor: selected ? C.pinkSoft : 'transparent' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Pressable
+          testID={testID}
+          accessibilityRole={multi ? 'checkbox' : 'radio'}
+          aria-checked={selected}
+          accessibilityLabel={label}
+          onPress={onPress}
+          style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 46, paddingHorizontal: 10, opacity: pressed ? 0.7 : 1 })}
+        >
+          {icon ? <Ionicons name={icon as IconName} size={19} color={C.navy} /> : null}
+          <Text style={[F.body, { flex: 1, fontSize: 15, fontFamily: selected ? FONT[600] : FONT[400] }]}>{label}</Text>
+        </Pressable>
+        {text ? (
+          <Pressable testID={testID ? `${testID}-info` : undefined} accessibilityRole="button" accessibilityLabel={`Info zu ${label}`} aria-expanded={info} onPress={() => setInfo(!info)} hitSlop={6} style={{ width: 36, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name={info ? 'information-circle' : 'information-circle-outline'} size={18} color={C.muted} />
+          </Pressable>
+        ) : null}
+        <Pressable onPress={onPress} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 38, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name={selected ? 'checkmark-circle' : multi ? 'ellipse-outline' : 'radio-button-off'} size={22} color={selected ? C.pinkDeep : C.coastStrong} />
+        </Pressable>
+      </View>
+      {info && text ? <Text style={[F.tiny, { paddingLeft: 41, paddingRight: 12, paddingBottom: 8 }]}>{text}</Text> : null}
+    </View>
+  );
+}
 
 function BigOption({ label, text, icon, selected, onPress, testID, multi }: { label: string; text?: string; icon?: string; selected: boolean; onPress: () => void; testID?: string; multi?: boolean }) {
   return (
