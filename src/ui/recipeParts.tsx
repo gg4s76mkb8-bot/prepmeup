@@ -518,18 +518,18 @@ export function mergeHints(props: string[] | undefined, hints: string[]): string
 const n1 = (v: number) => (v >= 10 ? fmtNum(v) : fmtNum(v, 1));
 
 /** Fortschrittsring (ohne SVG): 72 Segmente im Kreis, gefüllt im Uhrzeigersinn ab 12 Uhr. */
-export function Ring({ pct, size = 104, stroke = 9, label, sub, testID }: { pct: number; size?: number; stroke?: number; label: string; sub: string; testID?: string }) {
+export function Ring({ pct, size = 104, stroke = 9, label, sub, testID, color }: { pct: number; size?: number; stroke?: number; label: string; sub: string; testID?: string; color?: string }) {
   const N = 72;
   const filled = Math.round((Math.max(0, Math.min(100, pct)) / 100) * N);
   return (
     <View testID={testID} accessible accessibilityRole="progressbar" accessibilityLabel={`${label} ${sub}`} style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
       {Array.from({ length: N }, (_, i) => (
         <View key={i} pointerEvents="none" style={{ position: 'absolute', width: size, height: size, alignItems: 'center', transform: [{ rotate: `${(i * 360) / N}deg` }] }}>
-          <View style={{ width: (Math.PI * size) / N + 0.8, height: stroke, borderRadius: i === 0 || i === filled - 1 ? stroke / 2 : 0, backgroundColor: i < filled ? C.pink : C.sand }} />
+          <View style={{ width: (Math.PI * size) / N + 0.8, height: stroke, borderRadius: i === 0 || i === filled - 1 ? stroke / 2 : 0, backgroundColor: i < filled ? (color ?? C.pink) : C.sand }} />
         </View>
       ))}
-      <Text style={[F.num, { fontFamily: FONT[700], fontSize: 22, color: C.navy }]}>{label}</Text>
-      <Text style={{ fontFamily: FONT[500], fontSize: 11, color: C.navy }}>{sub}</Text>
+      <Text style={[F.num, { fontFamily: FONT[700], fontSize: size < 90 ? 17 : 22, color: C.navy }]}>{label}</Text>
+      {sub ? <Text style={{ fontFamily: FONT[500], fontSize: 11, color: C.navy }}>{sub}</Text> : null}
     </View>
   );
 }

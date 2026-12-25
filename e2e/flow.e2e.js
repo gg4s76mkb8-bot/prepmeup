@@ -224,6 +224,17 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('today-screen').waitFor();
   check(true, 'Onboarding abgeschlossen → Heute-Dashboard');
   check((await id('today-screen').innerText()).includes('Less planning. More living.'), 'Dashboard: Claim dezent eingebunden');
+  check(/^(Guten Morgen, |Hallo |Guten Abend, )Alex!$/.test((await id('today-greeting').innerText()).trim()), `Begrüßung nach Tageszeit („${(await id('today-greeting').innerText()).trim()}“)`);
+  check(/^(Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag), \d+\. /i.test((await id('today-date').innerText()).trim()), 'Datum mit Wochentag über der Begrüßung');
+  {
+    const wt = await id('today-welcome').innerText();
+    check(wt.includes('Mehr Zeit für die schönen Dinge.') && wt.includes('Plane deine Lieblingsgerichte') && (await id('today-plan-week').count()) === 1 && (await id('today-discover').count()) === 1, 'Ohne Wochenplan: emotionaler Einstieg mit „Meine Woche planen“ und „Rezepte entdecken“');
+    check(!/Noch keine Mahlzeiten/.test(await id('today-screen').innerText()), 'Keine leere Karte „Noch keine Mahlzeiten geplant“');
+    check((await id('inspo-mealprep').count()) === 1 && (await id('inspo-moments').count()) === 1, 'Inspirationskarten Meal Prep und Genussmomente');
+    check((await page.locator('text=Prepmeup Family entdecken').count()) === 0, 'Kein dauerhafter Family-Werbehinweis auf der Startseite');
+    const quick = await page.evaluate(() => ['open-calendar', 'open-events', 'open-sport', 'open-inspiration'].map((t) => Math.round(document.querySelector(`[data-testid="${t}"]`)?.getBoundingClientRect().top ?? -1)));
+    check(quick.every((y) => y > 0 && y === quick[0]), 'Schnellzugriff: Kalender, Events, Sport, Inspiration in einer Leiste');
+  }
   await shot('03-heute');
 
   // ── Keine Demo-/Beispielrezepte ──
@@ -453,6 +464,64 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       await page.waitForTimeout(250);
     } else console.log('  (Quark-Bowl ohne Verträglichkeitshinweis eingeplant)');
     check((await page.locator('[data-testid^="meal-6-"]').count()) >= 1, 'Mahlzeit über das Menü eingeplant');
+  }
+
+  // ── Startseite „Heute“: persönliches Dashboard ──
+  {
+    await id('tab-heute').click();
+    await id('today-enjoy').waitFor();
+    check((await id('today-welcome').count()) === 0, 'Mit Wochenplan: Dashboard statt Einstieg');
+    const stats = await page.locator('[data-testid^="glance-"]').count();
+    check((await id('today-glance').count()) === 1 && stats >= 1 && stats <= 3, `„Dein Tag auf einen Blick“ mit ${stats} Werten (höchstens drei)`);
+    const gm = await id('glance-meals').innerText();
+    await id('today-all-toggle').click();
+    const rows = await page.locator('[data-testid="today-meals"] [data-testid^="eaten-"]').count();
+    check(parseInt((gm.match(/\d+/) || ['0'])[0], 10) === rows, `Anzahl Mahlzeiten stimmt mit dem Plan überein (${rows})`);
+    const nt = await id('today-next').innerText();
+    check(nt.includes('Als Nächstes') && /g Protein/.test(nt) && (await id('today-next-title').innerText()).length > 2, 'Heute genießen: nächste Mahlzeit mit Kennzeichnung, Name und Protein');
+    // Abhaken: nächste Mahlzeit wechselt, gegessen wird getrennt ausgewiesen
+    const before = await id('today-next-title').innerText();
+    const beforeCard = await id('today-next').innerText();
+    let slotOfNext = '';
+    for (const sl of ['breakfast', 'lunch', 'snack', 'dinner']) {
+      const chip = page.locator(`[data-testid="today-meals"] [data-testid="eaten-${sl}"]`);
+      if (!(await chip.count())) continue;
+      const rowText = await chip.first().locator('xpath=..').innerText();
+      if (rowText.includes(before)) { slotOfNext = sl; break; }
+    }
+    check(slotOfNext !== '', 'Nächste Mahlzeit steht in der Tagesliste');
+    await page.locator(`[data-testid="today-meals"] [data-testid="eaten-${slotOfNext}"]`).first().click();
+    await page.waitForTimeout(250);
+    check(/gegessen/.test(await id('today-goals-kind').innerText()), 'Tagesziele: gegessene Werte getrennt von geplanten');
+    check((await id('today-none').count()) === 1 || (await id('today-next').innerText()) !== beforeCard, 'Abgehakte Mahlzeit wird übersprungen');
+    await page.locator(`[data-testid="today-meals"] [data-testid="eaten-${slotOfNext}"]`).first().click();
+    await page.waitForTimeout(200);
+    check((await page.locator('[data-testid^="today-ring-"]').count()) === 3 && /Geplant/.test(await id('today-goals-kind').innerText()), 'Tagesziele: drei Ringe (Protein, Gemüse, Obst), als geplant gekennzeichnet');
+    check(/\d+ \/ \d+ g/.test(await id('today-ring-protein').innerText()), 'Ring zeigt aktuellen Wert und Tagesziel in g');
+    check((await id('today-goals-detail').count()) === 0, 'Weitere Nährwerte erst beim Antippen');
+    await id('today-goals-toggle').click();
+    check((await id('today-goals-detail').count()) === 1, 'Tagesziele aufgeklappt: Energie, Ballaststoffe, gegessen');
+    await id('today-goals-toggle').click();
+    await id('today-all-toggle').click();
+    check((await id('today-prepared').count()) === 1 && (await id('open-prep').count()) === 1, '„Gut vorbereitet“ mit dauerhaftem Zugang zur Vorbereitung');
+    const prepRows = await page.locator('[data-testid="today-prepared"] [data-testid^="prep-"]').allInnerTexts();
+    console.log(`  Gut vorbereitet: ${prepRows.map((t) => t.replace(/\s+/g, ' ').trim()).join(' | ') || '(nichts)'}`);
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Startseite ohne horizontales Scrollen');
+    await id('today-greeting').scrollIntoViewIfNeeded();
+    await page.evaluate(() => { const el = document.querySelector('[data-testid="today-greeting"]'); let p = el; while (p && p.scrollTop === 0) p = p.parentElement; if (p) p.scrollTop = 0; window.scrollTo(0, 0); });
+    await page.waitForTimeout(150);
+    await shot('03b-heute-dashboard');
+    await id('today-prepared').scrollIntoViewIfNeeded();
+    await shot('03c-heute-vorbereitet');
+    await id('open-inspiration').click();
+    await id('inspiration-sheet').waitFor();
+    const ins = await id('inspiration-sheet').innerText();
+    check(['Rezepte erzeugen', 'Rezeptvorschläge', 'Genussmomente', 'Vorbereitung'].every((x) => ins.includes(x)), 'Inspiration: Rezepte erzeugen, Vorschläge, Genussmomente, Vorbereitung');
+    await id('sheet-close').click();
+    await page.waitForTimeout(250);
+    await id('today-to-plan').click();
+    await page.waitForTimeout(250);
+    check((await id('day-plan').count()) === 1 && (await page.locator('[data-testid="day-strip"] [aria-selected="true"]').getAttribute('data-testid')) === `day-${(new Date().getDay() + 6) % 7}`, '„Zum Plan“ öffnet den heutigen Tag im Wochenplan');
   }
 
 
@@ -2467,6 +2536,9 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('day-plan').waitFor();
     check((await id('goals-week').count()) === 1 && (await id('week-mode').count()) === 1, 'Harbor Blue: Wochenseite mit Zielen und Tag/Woche-Umschaltung');
     await shot('05j-woche-harbor');
+    await id('tab-heute').click();
+    await id('today-enjoy').waitFor();
+    await shot('03e-heute-harbor');
     await id('tab-rezepte').click();
     await id('cat-moments').click();
     await id('moments-view').waitFor();
@@ -2507,6 +2579,10 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       check(name === 'quer' ? two : !two, `iPad ${name}: Einstellungsgruppen ${name === 'quer' ? 'zweispaltig' : 'untereinander'}`);
       await shot(`06i-profil-ipad-${name}`);
     }
+    await id('tab-heute').click();
+    await id('today-enjoy').waitFor();
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `iPad ${name}: Startseite ohne horizontales Scrollen`);
+    await shot(`03d-heute-ipad-${name}`);
     await id('tab-woche').click();
     await page.waitForTimeout(300);
     if (name === 'quer') {

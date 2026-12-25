@@ -233,6 +233,22 @@ Alle Regeln gelten systemübergreifend und an denselben Stellen im Code. Betroff
   - Fehlende Werte oder Dichten werden benannt, nie erfunden.
 - **Datenstand:** Ältere gespeicherte Daten werden beim Update migriert. Unveränderte Basisrezepte werden durch regelkonforme Fassungen ersetzt, eigene Rezepte bleiben unverändert.
 
+## Startseite „Heute“
+
+| Erster Start | Dashboard | iPad |
+| --- | --- | --- |
+| ![Einstieg](docs/screenshots/03-heute.png) | ![Dashboard](docs/screenshots/03b-heute-dashboard.png) | ![iPad](docs/screenshots/03d-heute-ipad-quer.png) |
+
+Persönlicher Alltagsbegleiter statt Navigationsmenü (`src/ui/screens/TodayScreen.tsx`, `src/domain/today.ts`, `src/ui/todayData.ts`). Alle Werte stammen aus gespeicherten Plänen, Einkaufslisten, Ereignissen und Meal-Prep-Planungen – keine Beispielwerte.
+
+- **Begrüßung** nach Tageszeit („Guten Morgen, Anna!“, „Hallo Anna!“, „Guten Abend, Anna!“), darüber Wochentag und Datum, darunter der Claim; rechts ein rundes Profil-Icon mit Anfangsbuchstaben.
+- **Dein Tag auf einen Blick** (Harbor Navy): höchstens drei relevante Werte – geplante Mahlzeiten, heute einzukaufende Artikel (dieselbe Berechnung wie die Einkaufsliste, ohne Abgehaktes) und Meal-Prep- bzw. Kochzeit. Antippen öffnet Wochenplan, Einkaufsliste oder Vorbereitung; Werte ohne Inhalt werden nicht gezeigt.
+- **Heute genießen:** die nächste offene Mahlzeit als große Rezeptkarte mit hinterlegtem Hauptfoto (sonst Platzhalter), „Als Nächstes“, Mahlzeit, Name, Zeit und Protein pro geplanter Portion. Die nächste Mahlzeit richtet sich nach Tageszeit und Abgehaktem; eine Mahlzeit gilt nie allein wegen der Uhrzeit als gegessen. Verträglichkeitskonflikte stehen direkt an der Karte. „Alle heutigen Mahlzeiten“ klappt die Tagesliste mit „gegessen?“ auf; „Zum Plan“ öffnet den heutigen Tag im Wochenplan.
+- **Deine Tagesziele:** drei Ringe (Protein, Gemüse, Obst) mit Prozent sowie Wert/Ziel in g aus dem eigenen Profil, als „Geplant“ gekennzeichnet; bereits Gegessenes wird getrennt ausgewiesen. Energie, Ballaststoffe und Proteinergänzung erst beim Antippen.
+- **Gut vorbereitet:** nur anstehende Aufgaben – „Heute/Morgen einkaufen“ (inkl. Samstagseinkauf für das Sonntags-Meal-Prep), „Dein nächstes Meal Prep“, das nächste angelegte Ereignis („In 3 Tagen · 4 Rezepte geplant“), „Training heute“. Am Meal-Prep-Tag eine hervorgehobene Karte mit Rezepten, Dauer und „Meal Prep starten“. „Vorbereitung ›“ bleibt immer erreichbar.
+- **Schnellzugriff:** Kalender, Events, Sport, Inspiration (Rezepte erzeugen, Rezeptvorschläge, Genussmomente, Vorbereitung). Der Family-Hinweis steht im Profil; bei aktiver Familie gibt es oben den Wechsel Persönlich/Familie.
+- **Ohne Wochenplan:** Einstieg „Mehr Zeit für die schönen Dinge.“ mit dem Prepmeup-Bild, „Meine Woche planen“ (erstellt einen Wochenentwurf bzw. ohne Rezepte den Rezept-Generator), „Rezepte entdecken“ und den Inspirationskarten Meal Prep und Genussmomente (mit eigenen Rezeptfotos, sonst Icon).
+
 ## Wochenplan: erst planen, dann optimieren
 
 | Tagesansicht | Wochenübersicht | Mahlzeit hinzufügen | iPad |
