@@ -5,6 +5,7 @@
  *   6. Mahlzeiten des gewählten Tags   7. Schnellzugriff Einkaufsliste
  * Alle bisherigen Funktionen bleiben erreichbar (Menü, Mahlzeit-Menü, ausklappbare Details).
  */
+import { amountText, entryIntake, isBatch } from '../../domain/quantity';
 import { useRules } from '../people';
 import { portionWord } from '../../domain/cake';
 import { useFamily } from '../../store/family';
@@ -620,7 +621,9 @@ function MealTile({ entry }: { entry: PlanEntry }) {
   const ui = useUi();
   if (!r) return null;
   const n = recipeNutrition(r);
-  const contribution = n.perServing.protein * entry.servings;
+  // Rezeptmenge (Salat, Dip, Platte): nur die eigene Verzehrmenge zählt
+  const intake = entryIntake(entry, r);
+  const contribution = intake.nutr.protein;
   const chk = checkRecipe(r, rules);
   const batch = entry.batchId ? plan?.batches.find((b) => b.id === entry.batchId) : undefined;
   const prepDay = batch ? (batch.cookDay < 0 ? 'So.' : `${DAY_SHORT[batch.cookDay]}.`) : undefined;
@@ -639,9 +642,8 @@ function MealTile({ entry }: { entry: PlanEntry }) {
             {r.title}
           </Text>
           <Text style={[F.small, F.num]} testID="meal-protein">
-            {n.provisional ? 'ca. ' : ''}
-            {fmtNum(contribution)} g Protein
-            {entry.servings !== 1 ? ` · ${fmtNum(entry.servings, 2)} ${entry.servings === 1 ? portionWord(r) : 'Portionen'}` : ''}
+            {isBatch(r) ? (intake.unknown ? 'Verzehrmenge offen' : `${fmtNum(contribution)} g Protein · ${fmtNum(entry.eatGrams ?? 0)} g`) : `${n.provisional ? 'ca. ' : ''}${fmtNum(contribution)} g Protein`}
+            {isBatch(r) ? ` · ${amountText(r, entry.servings)}` : entry.servings !== 1 ? ` · ${fmtNum(entry.servings, 2)} ${entry.servings === 1 ? portionWord(r) : 'Portionen'}` : ''}
           </Text>
           {(batch || entry.pinned || chk.status !== 'ok') && (
             <Row gap={10} style={{ marginTop: 3 }}>
@@ -783,7 +785,7 @@ function MealPrepSection() {
                         {t.recipe.title}
                       </Text>
                       <Text style={F.tiny}>
-                        {cookDayLabel(b.cookDay)}: {fmtNum(t.totalServings, 1)} Portionen kochen
+                        {cookDayLabel(b.cookDay)}: {isBatch(t.recipe) ? amountText(t.recipe, t.totalServings) : `${fmtNum(t.totalServings, 1)} Portionen`} kochen
                         {free > 0.01 ? ` · ${fmtNum(free, 1)} übrig (einfrieren)` : ''}
                       </Text>
                       {t.labels.map((l) => (

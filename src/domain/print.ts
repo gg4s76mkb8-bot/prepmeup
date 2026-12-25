@@ -2,6 +2,7 @@
  * Druckfähige DIN-A4-Seiten: Wochenübersicht für den Kühlschrank, Rezepte, Einkaufsliste, Meal Prep.
  * Erzeugt ein eigenständiges HTML-Dokument (Web: Druckdialog des Browsers, iOS/Android: expo-print).
  */
+import { amountText, batchNutrition, isBatch } from './quantity';
 import { DAY_LONG, DAY_SHORT, addDays, fmtDate, weekLabel } from './dates';
 import { mealPrepPlan, storageText } from './mealprep';
 import { recipeNutrition, scaleIngredients } from './nutrition';
@@ -100,9 +101,15 @@ function recipesPage(plan: WeekPlan, recipes: Record<string, Recipe>, profile: P
     const r = recipes[id];
     const n = recipeNutrition(r);
     const chk = checkRecipe(r, rules);
-    const servings = r.servings * people;
+    // Rezeptmenge (Salat, Dip, Platte): Originalmenge mit Nährwerten pro 100 g – keine angenommene Portion
+    const batch = isBatch(r);
+    const servings = batch ? r.servings : r.servings * people;
+    const bn = batch ? batchNutrition(r) : undefined;
+    const info = bn
+      ? `Originalmenge${r.minutes ? ` · ${r.minutes} Min.` : ''}${bn.per100 ? ` · pro 100 g: ${fmtNum(bn.per100.protein, 1)} g Protein, ${fmtNum(bn.per100.kcal)} kcal` : ''} · gesamt: ${fmtNum(bn.total.protein)} g Protein, ${fmtNum(bn.total.kcal)} kcal${bn.complete ? ' (geschätzt)' : ' (geschätzt, Werte unvollständig)'}`
+      : `${fmtNum(servings, 1)} Portionen${r.minutes ? ` · ${r.minutes} Min.` : ''} · pro Portion: ${fmtNum(n.perServing.protein)} g Protein, ${fmtNum(n.perServing.kcal)} kcal, ${fmtNum(n.perServing.fat)} g Fett, ${fmtNum(n.perServing.carbs)} g KH, ${fmtNum(n.perServing.fiber)} g Ballaststoffe${n.provisional || n.unknown.length ? ' (geschätzt, Werte unvollständig)' : ' (geschätzt)'}`;
     return `<div class="recipe box"><h3>${esc(r.title)}</h3>
-<div class="muted">${fmtNum(servings, 1)} Portionen${r.minutes ? ` · ${r.minutes} Min.` : ''} · pro Portion: ${fmtNum(n.perServing.protein)} g Protein, ${fmtNum(n.perServing.kcal)} kcal, ${fmtNum(n.perServing.fat)} g Fett, ${fmtNum(n.perServing.carbs)} g KH, ${fmtNum(n.perServing.fiber)} g Ballaststoffe${n.provisional || n.unknown.length ? ' (geschätzt, Werte unvollständig)' : ' (geschätzt)'}</div>
+<div class="muted">${info}</div>
 <div class="cols"><ul>${scaleIngredients(r, servings).map((i) => `<li>${esc(fmtAmount(i.amount, i.unit))} ${esc(i.name)}</li>`).join('')}</ul></div>
 <ol>${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
 <div class="muted"><b>Lagerung:</b> ${esc(storageText(r, profile))}<br><b>Allergene:</b> ${esc(allergenText(chk.allergens))}${chk.issues.length ? `<br><b>Hinweise:</b> ${chk.issues.map((i) => esc(i.text)).join(' · ')}` : ''}${r.sourceUrl ? `<br>Quelle: ${esc(r.sourceUrl)}` : ''}</div></div>`;
@@ -155,7 +162,7 @@ function mealPrepPage(plan: WeekPlan, recipes: Record<string, Recipe>, profile: 
     .map(
       (s) => `<h2>${esc(s.title)} <span class="muted">· ${esc(s.minutesText)}</span></h2>${s.tasks
         .map(
-          (t) => `<div class="box"><h3>${esc(t.recipe.title)} – ${fmtNum(t.totalServings, 1)} Portionen</h3>
+          (t) => `<div class="box"><h3>${esc(t.recipe.title)} – ${esc(amountText(t.recipe, t.totalServings))}</h3>
 <div class="cols"><ul>${t.ingredients.map((i) => `<li>${esc(fmtAmount(i.amount, i.unit))} ${esc(i.name)}</li>`).join('')}</ul></div>
 <ol>${t.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
 <div>${t.labels.map((l) => `<span class="label"><b>${esc(l.text)}</b><br>${esc(l.storage)} – ${esc(l.hint)}</span>`).join('')}</div></div>`,

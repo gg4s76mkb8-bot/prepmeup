@@ -75,6 +75,8 @@ export interface AppState {
   copyEntry: (w: string, kind: PlanKind, id: string, day: number, slot: Slot) => void;
   swapEntry: (w: string, kind: PlanKind, id: string, recipeId: string) => void;
   setServings: (w: string, kind: PlanKind, id: string, servings: number) => void;
+  /** Rezeptmenge: eigene Verzehrmenge in g (undefined = unbekannt, zählt nicht für die Ziele) */
+  setEatGrams: (w: string, kind: PlanKind, id: string, grams: number | undefined) => void;
   togglePin: (w: string, kind: PlanKind, id: string) => void;
   saveBatch: (
     w: string,
@@ -377,6 +379,7 @@ export const useStore = create<AppState>()(
         swapEntry: (w, kind, id, recipeId) =>
           editEntry(w, kind, id, (e) => ({ ...e, recipeId, batchId: e.recipeId === recipeId ? e.batchId : undefined })),
         setServings: (w, kind, id, servings) => editEntry(w, kind, id, (e) => ({ ...e, servings: Math.max(0.25, Math.round(servings * 4) / 4) })),
+        setEatGrams: (w, kind, id, grams) => editEntry(w, kind, id, (e) => ({ ...e, eatGrams: grams && grams > 0 ? Math.round(grams) : undefined })),
         togglePin: (w, kind, id) => editEntry(w, kind, id, (e) => ({ ...e, pinned: !e.pinned })),
         saveBatch: (w, kind, batch, assignments) =>
           mutate(w, kind, (p) => {

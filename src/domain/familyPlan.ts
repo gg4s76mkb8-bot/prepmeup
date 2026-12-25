@@ -13,6 +13,7 @@ import { Family, Member, memberPortion, memberProtein, memberRules, portionFacto
 import { FOOD_BY_ID, foodKeyOf } from './foods';
 import { computeNeeds } from './needs';
 import { recipeNutrition } from './nutrition';
+import { autoPlanOk } from './quantity';
 import { rulesOf } from './rules';
 import { isMeatRecipe, lowMeatActive, meatBudget } from './lowMeat';
 import { IngredientSource } from './shopping';
@@ -128,7 +129,7 @@ export function generateFamilyWeek(input: FamilyGenerateInput): WeekPlan {
   const { diners, weekStart } = input;
   const rand = rng(`${weekStart}|fam|${input.seed ?? ''}`);
   const slots = input.slots ?? SLOTS;
-  const pool = input.recipes.filter((r) => !r.isIdea && r.ingredients.length > 0 && r.mealTypes.length > 0);
+  const pool = input.recipes.filter((r) => autoPlanOk(r) && r.ingredients.length > 0 && r.mealTypes.length > 0);
   const entries: PlanEntry[] = (input.base?.entries ?? []).filter((e) => e.pinned).map((e) => ({ ...e }));
   const used = new Map<string, number>();
   const usedKeys = new Map<string, number>();

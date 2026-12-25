@@ -13,6 +13,10 @@ export interface RecipeQuery {
   fav: boolean;
   fit: boolean;
   kind?: import('../domain/classify').RecipeKind;
+  /** Ansicht: alle Rezepte oder Rubrik „Genussmomente“ */
+  view?: 'all' | 'moments';
+  /** gewählter Anlass bzw. Rezeptart in den Genussmomenten */
+  moment?: string;
 }
 
 export type Route =
@@ -29,7 +33,7 @@ export type SheetState =
   | { type: 'picker'; day: number; slot: Slot; mode: 'add' | 'swap'; entryId?: string }
   | { type: 'entry'; entryId: string }
   | { type: 'batch'; batchId?: string; recipeId?: string }
-  | { type: 'editor'; recipeId?: string; draft?: RecipeDraft }
+  | { type: 'editor'; recipeId?: string; draft?: RecipeDraft; /** neues Rezept direkt für die Genussmomente */ moments?: boolean }
   | { type: 'import'; initialText?: string }
   | { type: 'share'; title: string; text: string; hint?: string }
   | { type: 'print' }

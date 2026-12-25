@@ -28,6 +28,8 @@ import { checkForRules, SUITABILITY_LABEL,} from '../../domain/suitability';
 import { useAllRecipes, useFamilyCtx } from '../people';
 import { Button, Card, Chip, Empty, Field, IconButton, Notice, Row, SectionTitle, Tag } from '../components';
 import { useLayout } from '../hooks';
+import { BatchNutritionCard, BatchToggle, MomentTags, MomentsView, PresentationCard } from '../moments';
+import { BatchFactor, batchFactor, batchServings, isBatch, scaleBatch } from '../../domain/quantity';
 import { BRAND, C, F, R, S, shadow, FONT } from '../theme';
 import { shareText, useUi } from '../uiStore';
 
@@ -113,7 +115,8 @@ export function RecipeList() {
   const tags = useStore((s) => s.tags);
   const ui = useUi();
   const { tablet } = useLayout();
-  const { q, tags: filters, fav, fit, kind } = useUi((s) => s.recipeQuery);
+  const { q, tags: filters, fav, fit, kind, view } = useUi((s) => s.recipeQuery);
+  const moments = view === 'moments';
   const setQuery = useUi((s) => s.setRecipeQuery);
   const [width, setWidth] = useState(0);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -166,6 +169,23 @@ export function RecipeList() {
           <IconButton testID="import-recipe" icon="link-outline" label="Rezept importieren (Link, Text, Screenshot)" bg={C.pink} color={C.ink} onPress={() => ui.open({ type: 'import' })} />
         </Row>
       </Row>
+      <View testID="recipes-view" accessibilityRole="tablist" accessibilityLabel="Ansicht" style={{ flexDirection: 'row', gap: 6, alignSelf: 'flex-start', backgroundColor: C.card, borderRadius: R.pill, padding: 4 }}>
+        {(
+          [
+            ['all', 'Alle Rezepte', 'book-outline'],
+            ['moments', 'Genussmomente', 'sparkles-outline'],
+          ] as const
+        ).map(([v, label, icon]) => {
+          const on = (view ?? 'all') === v;
+          return (
+            <Pressable key={v} testID={`recipes-view-${v}`} accessibilityRole="tab" aria-selected={on} onPress={() => { setQuery({ view: v }); scrollRef.current?.scrollTo({ y: 0, animated: false }); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 14, borderRadius: R.pill, backgroundColor: on ? C.navy : 'transparent' }}>
+              <Ionicons name={icon} size={16} color={on ? C.white : C.navy} />
+              <Text style={[F.small, { fontFamily: FONT[700], color: on ? C.white : C.navy }]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {moments ? <MomentsView recipes={Object.values(recipes)} width={width} /> : <>
       <Field label="Suchen nach Name oder Zutat" placeholder="z. B. Skyr, Linsen, Crêpes" value={q} onChangeText={(v) => setQuery({ q: v })} testID="recipe-search" returnKeyType="search" />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
         <Chip testID="filter-fav" label="Favoriten" icon="heart-outline" selected={fav} onPress={() => setQuery({ fav: !fav })} />
@@ -210,9 +230,11 @@ export function RecipeList() {
           }
         />
       )}
+      </>}
     </ScrollView>
   );
 }
+
 export function RecipeDetail({ id, initialServings }: { id: string; initialServings?: number }) {
   const all = useAllRecipes();
   const r = all[id];
@@ -223,6 +245,8 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
   const upsertFam = useFamily((s) => s.upsertRecipe);
   const isFamilyRecipe = !!famRecipes[id];
   const [servings, setServings] = useState(initialServings ?? r?.servings ?? 1);
+  // Rezeptmenge (Salat, Dip, Platte): Original oder doppelt – immer vom gespeicherten Original aus
+  const [factor, setFactor] = useState<BatchFactor>(() => (r && initialServings ? batchFactor(r, initialServings) : 1));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [picks, setPicks] = useState<Picks>({});
   const [openAlt, setOpenAlt] = useState<string | undefined>();
@@ -238,8 +262,9 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
   if (!r || !shown || !verdict) return <Empty icon="restaurant-outline" title="Rezept nicht gefunden" text="Es wurde gelöscht oder noch nicht ausgewählt." />;
   // Kuchen: fest 1 Kuchen = 12 Stücke, Zutaten für den ganzen Kuchen (keine Portionsanpassung)
   const cake = isCake(r);
-  const sv = cake ? CAKE_PIECES : servings;
-  const scaled = cake ? shown.ingredients : scaleIngredients(shown, servings);
+  const batch = isBatch(r);
+  const sv = cake ? CAKE_PIECES : batch ? batchServings(r, factor) : servings;
+  const scaled = cake ? shown.ingredients : batch ? scaleBatch(shown.ingredients, factor) : scaleIngredients(shown, servings);
   const chk = checkRecipe(r, rules);
   const save = (x: Recipe) => (isFamilyRecipe ? upsertFam(x) : store.upsertRecipe(x));
   const base = r.variantOf ? all[r.variantOf] : undefined;
@@ -326,12 +351,14 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
               <Text style={[F.body, F.num]}>{r.minutes} Min.</Text>
             </Row>
           ) : null}
-          <Row gap={6} style={{ alignItems: 'center' }}>
-            <Ionicons name={cake ? 'pie-chart-outline' : 'people-outline'} size={19} color={C.navy} />
-            <Text style={[F.body, F.num]} testID="detail-portions">
-              {cake ? CAKE_LABEL : `${fmtNum(servings, 1)} ${servings === 1 ? 'Portion' : 'Portionen'}`}
-            </Text>
-          </Row>
+          {!r.isIdea && (
+            <Row gap={6} style={{ alignItems: 'center' }}>
+              <Ionicons name={cake ? 'pie-chart-outline' : batch ? 'albums-outline' : 'people-outline'} size={19} color={C.navy} />
+              <Text style={[F.body, F.num]} testID="detail-portions">
+                {cake ? CAKE_LABEL : batch ? (factor === 2 ? 'Doppelte Rezeptmenge' : 'Originalmenge') : `${fmtNum(servings, 1)} ${servings === 1 ? 'Portion' : 'Portionen'}`}
+              </Text>
+            </Row>
+          )}
         </Row>
         <Row gap={6} testID="detail-kinds">
           {kindsOf(r).map((k) => (
@@ -344,10 +371,13 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
               <Tag key={t} label={t} />
             ))}
         </Row>
+        <MomentTags recipe={r} />
       </View>
 
 
-      <NutritionFocus recipe={shown} servings={sv} onServings={cake ? undefined : setServings} need={{ protein: need.protein, kcal: need.kcal }} part="top" />
+      {batch ? null : (
+        !r.isIdea && <NutritionFocus recipe={shown} servings={sv} onServings={cake ? undefined : setServings} need={{ protein: need.protein, kcal: need.kcal }} part="top" />
+      )}
       {base && (
         <Pressable testID="variant-base" accessibilityRole="link" onPress={() => ui.push({ name: 'recipe', id: base.id })}>
           <Notice tone="pink" icon="git-branch-outline" text={`Deine Variante von „${base.title}“ – das Original bleibt unverändert.`} />
@@ -360,13 +390,25 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
         </Pressable>
       ))}
       {r.isIdea && (
-        <Notice tone="pink" icon="bulb-outline" text="Rezeptidee aus einem Link. Ergänze Zutaten und Schritte, damit das Rezept geplant werden kann.">
+        <Notice testID="detail-inspiration" tone="pink" icon="bulb-outline" text="Food-Inspiration – noch kein vollständiges Rezept. Ergänze Zutaten und Mengen, damit sie für Einkauf und Planung genutzt werden kann.">
           <Button label="Jetzt ergänzen" small kind="accent" onPress={() => ui.open({ type: 'editor', recipeId: r.id })} />
         </Notice>
       )}
       {isFamilyRecipe && <Notice icon="people-outline" text="Gemeinsames Familienrezept – Änderungen sehen alle Familienmitglieder." />}
       <Card>
-        <SectionTitle title="Zutaten" sub={cake ? `für den ganzen Kuchen (${CAKE_PIECES} Stücke)` : `für ${fmtNum(servings, 1)} Portionen`} />
+        {batch ? (
+          <View style={{ gap: S.sm }} testID="detail-batch">
+            <Text style={F.h3}>Rezeptmenge</Text>
+            <BatchToggle value={factor} onChange={setFactor} />
+            <Text style={[F.small, F.num]} testID="detail-batch-sub">
+              {factor} × Originalrezept
+            </Text>
+            <View style={{ height: 1, backgroundColor: C.line, marginVertical: 4 }} />
+            <Text style={F.h3}>Zutaten</Text>
+          </View>
+        ) : r.isIdea && !r.ingredients.length ? null : (
+          <SectionTitle title="Zutaten" sub={cake ? `für den ganzen Kuchen (${CAKE_PIECES} Stücke)` : `für ${fmtNum(servings, 1)} Portionen`} />
+        )}
         {altSuggestions.length > 0 && <AltToggle on={altMode} onPress={() => { setAltMode(!altMode); setOpenAlt(undefined); }} />}
         {scaled.map((i) => {
           const ing = ingredientNutrition(i);
@@ -440,6 +482,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
           </View>
         )}
       </Card>
+      {batch && <BatchNutritionCard recipe={shown} factor={factor} />}
       {shown.steps.length > 0 && (
         <Card testID="detail-steps">
           <SectionTitle title="Zubereitung" />
@@ -453,12 +496,13 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
           ))}
         </Card>
       )}
+      <PresentationCard recipe={r} />
       {canPlan && (
         <Text style={F.tiny} testID="detail-storage">
           Lagerung: {storageText(r, store.profile)}
         </Text>
       )}
-      <NutritionFocus recipe={shown} servings={sv} need={{ protein: need.protein, kcal: need.kcal }} part="more" testID="nutrition-more" />
+      {!batch && !r.isIdea && <NutritionFocus recipe={shown} servings={sv} need={{ protein: need.protein, kcal: need.kcal }} part="more" testID="nutrition-more" />}
       <Row gap={4} testID="detail-more-actions">
         <Button testID="recipe-duplicate" icon="copy-outline" label="Duplizieren" kind="ghost" small onPress={() => { const nid = store.duplicateRecipe(r.id); if (nid) { ui.showToast('Kopie angelegt'); ui.open({ type: 'editor', recipeId: nid }); } }} />
         {canPlan && fam.active && <Button testID="recipe-adapt" icon="people-outline" label="Für Personen anpassen" kind="ghost" small onPress={() => ui.open({ type: 'adapt', recipeId: r.id })} />}

@@ -18,6 +18,9 @@ import { computeNeeds } from '../../domain/needs';
 import { Recipe, Unit } from '../../domain/types';
 import { amountMissing, fmtAmount } from '../../domain/units';
 import { AmountFixCard } from '../AmountFix';
+import { BatchNutritionCard, MomentPicker } from '../moments';
+import { Moments, cleanMoments, suggestMoments } from '../../domain/moments';
+import { isBatch } from '../../domain/quantity';
 import { ImportError, ImportFailure, WebDraft, detectSource, draftFromText, extractUrl, importFromUrl, siteName } from '../../domain/webImport';
 import { useFamily } from '../../store/family';
 import { useStore } from '../../store/store';
@@ -64,7 +67,7 @@ const FAIL_TEXT: Record<ImportError | 'instagram', string> = {
 
 const toRecipe = (
   d: WebDraft,
-  o: { title: string; servings: number; photo?: string; kinds: RecipeKind[]; catOverrides?: Recipe['catOverrides'] },
+  o: { title: string; servings: number; photo?: string; kinds: RecipeKind[]; catOverrides?: Recipe['catOverrides']; moments?: Moments },
   now = Date.now(),
 ): Recipe => ({
   id: uid('r'),
@@ -83,6 +86,7 @@ const toRecipe = (
   sourceUrl: d.sourceUrl,
   importInfo: { from: d.from === 'text' ? 'text' : d.from, taken: d.taken, missing: d.missing, site: d.site },
   catOverrides: o.catOverrides,
+  moments: cleanMoments(o.moments),
   occasion: o.kinds.includes('finger') ? { finger: true } : undefined,
   createdAt: now,
   updatedAt: now,
@@ -157,6 +161,9 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const [servingsSet, setServingsSet] = useState(false);
   const [photo, setPhoto] = useState<string | undefined>();
   const [kinds, setKinds] = useState<RecipeKind[]>([]);
+  // Genussmomente: automatisch vorgeschlagen, vom Nutzer bestätigt oder geändert
+  const [moments, setMoments] = useState<Moments>({ occasions: [], types: [] });
+  const [sugMoments, setSugMoments] = useState<Moments | undefined>();
   const [overrides, setOverrides] = useState<Recipe['catOverrides']>();
   const [picks, setPicks] = useState<Picks>({});
   const [altMode, setAltMode] = useState(false);
@@ -176,7 +183,11 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     setServings(merged.servings ?? 2);
     setServingsSet(!!merged.servings);
     setPhoto(merged.photoCandidates[0]);
-    setKinds(suggestKinds({ title: merged.title, ingredients: merged.ingredients, servings: merged.servings ?? 2, steps: merged.steps }));
+    const k = suggestKinds({ title: merged.title, ingredients: merged.ingredients, servings: merged.servings ?? 2, steps: merged.steps });
+    setKinds(k);
+    const sm = suggestMoments({ title: merged.title, tags: merged.tags ?? [], kinds: k });
+    setSugMoments(sm);
+    setMoments(sm ?? { occasions: [], types: [] });
     setPicks({});
     setOverrides(undefined);
     setFail(undefined);
@@ -301,8 +312,10 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
 
   // Kuchen (erkannt oder gewählt): fest 1 Kuchen = 12 Stücke, Zutatenmengen bleiben (ganzer Kuchen)
   const cake = kinds.includes('cake');
-  const sv = cake ? CAKE_PIECES : servings;
-  const base = useMemo(() => (draft ? toRecipe(draft, { title, servings: sv, photo, kinds, catOverrides: overrides }) : undefined), [draft, title, sv, photo, kinds, overrides]);
+  // Salat, Dip, Snackplatte: feste Rezeptmenge (Original/doppelt) – keine Portionszahl nötig
+  const batch = isBatch({ kinds });
+  const sv = cake ? CAKE_PIECES : batch && !servingsSet ? 1 : servings;
+  const base = useMemo(() => (draft ? toRecipe(draft, { title, servings: sv, photo, kinds, catOverrides: overrides, moments }) : undefined), [draft, title, sv, photo, kinds, overrides, moments]);
   const verdict = useMemo(() => (base ? profileVerdict(base, rules) : undefined), [base, rules]);
   const pickList = Object.entries(picks).map(([ingredientId, opt]) => ({ ingredientId, opt }));
   const adapted = useMemo(() => (base && pickList.length ? applyAlternatives(base, pickList) : base), [base, picks]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -336,7 +349,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     ui.showToast('Als Rezeptidee gespeichert');
   };
 
-  const canSave = !!draft && draft.ingredients.length > 0 && kinds.length > 0 && !!title.trim() && (servingsSet || cake);
+  const canSave = !!draft && draft.ingredients.length > 0 && kinds.length > 0 && !!title.trim() && (servingsSet || cake || batch);
 
   return (
     <Sheet
@@ -533,6 +546,11 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                   <Ionicons name="pie-chart-outline" size={19} color={C.navy} />
                   <Text style={[F.body, F.num]} testID="import-cake-pieces">{CAKE_LABEL}</Text>
                 </Row>
+              ) : batch ? (
+                <Row gap={6} style={{ alignItems: 'center' }}>
+                  <Ionicons name="albums-outline" size={19} color={C.navy} />
+                  <Text style={[F.body, F.num]} testID="import-batch">Rezeptmenge: Originalmenge{servingsSet ? ` (laut Quelle ${servings} Portionen)` : ''}</Text>
+                </Row>
               ) : (
               <Row gap={4} style={{ alignItems: 'center' }}>
                 <Ionicons name="people-outline" size={19} color={C.navy} />
@@ -553,7 +571,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
               {draft.site && !photo && <Text style={[F.small, { color: C.muted }]}>{draft.site}</Text>}
             </Row>
             {draft.missing.length > 0 && <Text style={[F.tiny, { color: C.ink }]}>Nicht in der Quelle: {draft.missing.join(', ')} – bitte prüfen.</Text>}
-            {!servingsSet && !cake && (
+            {!servingsSet && !cake && !batch && (
               <Row gap={8}>
                 <Text style={[F.tiny, { color: C.ink, flex: 1 }]}>Portionszahl steht nicht in der Quelle – bitte festlegen.</Text>
                 <Button testID="import-servings-ok" small kind="soft" label={`${servings} passt`} onPress={() => setServingsSet(true)} />
@@ -561,7 +579,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
             )}
           </View>
 
-          <NutritionFocus recipe={{ ...adapted, servings: sv }} need={{ protein: need.protein, kcal: need.kcal }} testID="import-nutrition" />
+          {batch ? <BatchNutritionCard recipe={adapted} factor={1} testID="import-nutrition" /> : <NutritionFocus recipe={{ ...adapted, servings: sv }} need={{ protein: need.protein, kcal: need.kcal }} testID="import-nutrition" />}
 
           <ProfileCard verdict={verdict} testID="import-status" />
 
@@ -666,7 +684,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
           <Pressable
             testID="import-edit"
             accessibilityRole="button"
-            onPress={() => ui.open({ type: 'editor', draft: { ...draft, catOverrides: overrides, title, servings: cake ? CAKE_PIECES : servingsSet ? servings : draft.servings, photoUri: photo, kinds, mealTypes: slotsOfKinds(kinds) } })}
+            onPress={() => ui.open({ type: 'editor', draft: { ...draft, catOverrides: overrides, title, servings: cake ? CAKE_PIECES : servingsSet ? servings : batch ? 1 : draft.servings, photoUri: photo, kinds, mealTypes: slotsOfKinds(kinds), moments: cleanMoments(moments) } })}
             style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}
           >
             <Ionicons name="create-outline" size={18} color={C.navy} />
@@ -680,6 +698,11 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                 <PillChoice key={k} testID={`import-kind-${k}`} label={KIND_LABEL[k]} on={kinds.includes(k)} onPress={() => setKinds(kinds.includes(k) ? kinds.filter((x) => x !== k) : [...kinds, k])} />
               ))}
             </Row>
+          </View>
+          <View style={{ gap: S.sm }} testID="import-moments">
+            <Text style={[F.h2, { fontFamily: FONT[600] }]}>Genussmomente (optional)</Text>
+            <Text style={F.small}>{sugMoments ? 'Vorschlag aus Titel und Rezeptart (✦) – bitte bestätigen oder ändern.' : 'Für besondere Anlässe, Gastgeben und Buffet – erscheint zusätzlich unter „Genussmomente“.'}</Text>
+            <MomentPicker value={moments} onChange={setMoments} all={Object.values(allRecipes)} suggested={sugMoments} testID="import-moments-picker" />
           </View>
           {famOk && (
             <Row>

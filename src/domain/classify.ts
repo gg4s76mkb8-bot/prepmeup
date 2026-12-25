@@ -235,13 +235,16 @@ export function cardCategories(cats: CatResult[]): CatResult[] {
 
 // ---------- Rezeptarten ----------
 
-export type RecipeKind = 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'cake' | 'dessert' | 'pastry' | 'drink' | 'side' | 'finger' | 'lunchbox';
-export const KINDS: RecipeKind[] = ['breakfast', 'lunch', 'dinner', 'snack', 'cake', 'dessert', 'pastry', 'drink', 'side', 'finger', 'lunchbox'];
+export type RecipeKind = 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'salad' | 'dip' | 'platter' | 'cake' | 'dessert' | 'pastry' | 'drink' | 'side' | 'finger' | 'lunchbox';
+export const KINDS: RecipeKind[] = ['breakfast', 'lunch', 'dinner', 'snack', 'salad', 'dip', 'platter', 'cake', 'dessert', 'pastry', 'drink', 'side', 'finger', 'lunchbox'];
 export const KIND_LABEL: Record<RecipeKind, string> = {
   breakfast: 'Frühstück',
   lunch: 'Mittagessen',
   dinner: 'Abendessen',
   snack: 'Snack',
+  salad: 'Salat',
+  dip: 'Dips & Aufstriche',
+  platter: 'Snackplatte & Buffet',
   cake: 'Kuchen',
   dessert: 'Dessert',
   pastry: 'Gebäck',
@@ -255,6 +258,9 @@ export const KIND_ICON: Record<RecipeKind, string> = {
   lunch: 'restaurant-outline',
   dinner: 'moon-outline',
   snack: 'nutrition-outline',
+  salad: 'leaf-outline',
+  dip: 'color-fill-outline',
+  platter: 'grid-outline',
   cake: 'pie-chart-outline',
   dessert: 'ice-cream-outline',
   pastry: 'cafe-outline',
@@ -270,6 +276,9 @@ export const KIND_SLOTS: Record<RecipeKind, Slot[]> = {
   lunch: ['lunch'],
   dinner: ['dinner'],
   snack: ['snack'],
+  salad: ['lunch', 'dinner'],
+  dip: ['snack'],
+  platter: ['snack'],
   cake: ['snack'],
   dessert: ['snack'],
   pastry: ['snack'],
@@ -309,11 +318,14 @@ export function suggestKinds(recipe: Pick<Recipe, 'title' | 'ingredients' | 'ser
   if (T(t, /muffin|keks|cookie|plätzchen|brötchen|croissant|scone|zimtschnecke|waffel|brot\b|bagel|hefezopf|gebäck/)) out.add('pastry');
   if (T(t, /dessert|pudding|mousse|tiramisu|panna cotta|crumble|nicecream|(?<![rpw])eis\b|creme\b|parfait|kompott/)) out.add('dessert');
   if (T(t, /porridge|oats|overnight|granola|müsli|muesli|pancake|pfannkuchen|omelett|rührei|frühstück|breakfast|french toast|chia ?pudding|bowl mit (skyr|quark|joghurt)/)) out.add('breakfast');
-  if (T(t, /energy ?balls?|riegel|bites|kugeln|snack|dip\b|hummus|cracker|chips/)) out.add('snack');
+  if (T(t, /energy ?balls?|riegel|bites|kugeln|snack|cracker|chips/)) out.add('snack');
+  if (T(t, /dips?\b|hummus|aufstrich|guacamole|tzatziki|baba ?ganoush|muhammara|aioli/)) out.add('dip');
+  if (T(t, /salat(?!e?dressing)/) && !T(t, /salatdressing|dressing/)) out.add('salad');
+  if (T(t, /platte|board\b|charcuterie|grazing|snackbrett|käsebrett|buffet|antipasti/)) out.add('platter');
   if (T(t, /beilage|püree|ofengemüse|kartoffelsalat|krautsalat|gurkensalat|reis\b|rotkohl|side/)) out.add('side');
   if (T(t, /fingerfood|spieß|spiess|häppchen|mini[- ]|röllchen|wraps? ?bites|muffins? herzhaft|pizzaschnecken|frikadelle|bällchen/)) out.add('finger');
   if (T(t, /lunchbox|brotdose|meal ?prep|wrap|salat to go|pastasalat|nudelsalat|bowl/)) out.add('lunchbox');
-  if (out.size === 0 || [...out].every((k) => k === 'lunchbox' || k === 'side')) {
+  if (out.size === 0 || [...out].every((k) => k === 'lunchbox' || k === 'side' || k === 'salad')) {
     const n = recipeNutrition({ ...(recipe as Recipe), manualPerServing: undefined }).perServing;
     const sweet = [...ids].some((id) => FOOD_BY_ID[id]?.addedSugar || ['banane', 'beeren', 'heidelbeeren', 'datteln'].includes(id));
     const breakfasty = ['haferflocken', 'haferflocken_gf', 'skyr', 'magerquark', 'joghurt', 'hirseflocken', 'chiasamen'].some((id) => ids.has(id));

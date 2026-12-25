@@ -778,6 +778,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check(hit === want.length, `Bring!-Screenshot: ${hit}/${want.length} Zutaten mit Menge erkannt`);
     check(!/Zurück|Liste hinzufügen|Portionen\s*$|13:13|LTE/m.test(ingTxt), 'Bring!-Screenshot: keine Bedienelemente oder Statusleiste als Zutat');
     check(/4 Portionen/.test(await id('import-review').innerText()), 'Bring!-Screenshot: 4 Portionen übernommen');
+    check(/Rezeptmenge: Originalmenge/.test(await id('import-batch').innerText()) && (await id('import-servings-minus').count()) === 0, 'Salat: feste Rezeptmenge statt Portions-Stepper');
     await id('import-ingredients').scrollIntoViewIfNeeded();
     await shot('23c-bring-screenshot-zutaten');
     await id('sheet-close').click();
@@ -1906,6 +1907,184 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('recipe-search').fill('');
   }
 
+  // ── Genussmomente: Rubrik im Reiter „Rezepte“, Rezeptmenge Original/doppelt, Verzehrmenge ──
+  {
+    await page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem('prepmeup-v1'));
+      const i = (id, name, amount, unit, foodId) => ({ id, name, amount, unit, foodId });
+      const now = Date.now();
+      raw.state.recipes.gm_salat = {
+        id: 'gm_salat', title: 'Mediterraner Nudelsalat', servings: 1, steps: ['Nudeln kochen und abkühlen lassen.', 'Alles mischen.'], category: 'Salat', mealTypes: ['lunch', 'dinner'], kinds: ['salad'], tags: [], favorite: false, createdAt: now, updatedAt: now,
+        moments: { occasions: ['bbq', 'summer'], types: ['salad', 'buffet'] },
+        ingredients: [i('s1', 'Glutenfreie Nudeln', 250, 'g', 'nudeln_gf'), i('s2', 'Gurke', 1, 'Stück', 'gurke'), i('s3', 'Paprika', 2, 'Stück', 'paprika'), i('s4', 'Olivenöl', 3, 'EL', 'olivenoel')],
+      };
+      raw.state.recipes.gm_dip = {
+        id: 'gm_dip', title: 'Cremiger Kräuterdip', servings: 1, steps: ['Verrühren.'], category: 'Dips & Aufstriche', mealTypes: ['snack'], kinds: ['dip'], tags: [], favorite: false, createdAt: now - 1, updatedAt: now - 1,
+        moments: { occasions: ['girls', 'christmas'], types: ['dips', 'finger'] },
+        presentation: { text: 'In einer flachen Schale mit Olivenöl-Spirale und frischen Kräutern servieren.' },
+        ingredients: [i('d1', 'Frischkäse', 200, 'g', 'frischkaese'), i('d2', 'Schnittlauch', 10, 'g', 'schnittlauch')],
+      };
+      raw.state.recipes.gm_idee = {
+        id: 'gm_idee', title: 'Snackbrett Mädelsabend', servings: 1, steps: [], ingredients: [], category: 'Sonstiges', mealTypes: [], kinds: [], tags: [], favorite: false, isIdea: true, createdAt: now - 2, updatedAt: now - 2,
+        moments: { occasions: ['girls'], types: ['platter'] },
+      };
+      localStorage.setItem('prepmeup-v1', JSON.stringify(raw));
+    });
+    await page.reload();
+    await id('tab-rezepte').waitFor();
+    await id('tab-rezepte').click();
+    const count0 = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes).length);
+    await id('recipes-view-moments').click();
+    await id('moments-view').waitFor();
+    const head = await id('moments-view').innerText();
+    check(/Genussmomente/.test(head) && /Besondere Anlässe\. Liebevolle Details\. Gemeinsam genießen\./.test(head), 'Genussmomente: Rubrik im Reiter „Rezepte“ mit Untertitel (kein neuer Hauptreiter)');
+    check((await page.locator('[data-testid^="tab-"]', { hasText: 'Genussmomente' }).count()) === 0, 'Keine zusätzliche Navigation unten');
+    check((await id('moments-tiles').getAttribute('data-cols')) === '2' && (await id('moment-tile-girls').count()) === 1 && (await id('moment-tile-bbq').count()) === 1, 'Smartphone: Kacheln zweispaltig, je Anlass mit Rezepten');
+    const t1 = await id('moment-tile-girls').boundingBox();
+    const t2 = await id('moment-tile-christmas').boundingBox();
+    check(t1 && t2 && Math.abs(t1.width - t2.width) < 2 && t1.width > 140, `Einheitliche Bildkacheln (${t1 && Math.round(t1.width)} px)`);
+    check((await page.locator('[data-testid="moments-grid"] [data-testid^="moment-recipe-"]').count()) === 3, 'Alle Genussmomente: drei Rezepte');
+    check(/Inspiration/.test(await id('moment-recipe-gm_idee').innerText()), 'Reine Food-Inspiration gekennzeichnet');
+    check(!/kcal|Protein/.test(await id('moments-view').innerText()), 'Vorschau ohne Nährwertangaben');
+    await shot('33a-genussmomente');
+    await id('moment-tile-girls').click();
+    await page.waitForTimeout(250);
+    check((await id('moments-title').innerText()) === 'Mädelsabend' && (await page.locator('[data-testid="moments-grid"] [data-testid^="moment-recipe-"]').count()) === 2, 'Anlass antippen → nur passende Rezepte (ein Rezept in mehreren Anlässen)');
+    await shot('33b-genussmomente-maedelsabend');
+    await id('moments-all').click();
+    // Rezept mit Rezeptmenge: Original/doppelt
+    await id('moment-recipe-gm_salat').click();
+    await id('recipe-detail').waitFor();
+    await page.waitForTimeout(300);
+    const ingTxt = async () => (await page.locator('[data-testid^="ing-s"]').allInnerTexts()).join(' | ').replace(/\n/g, ' ');
+    check((await id('detail-batch').count()) === 1 && (await id('detail-servings-minus').count()) === 0, 'Salat: Original/doppelt statt Portions-Stepper');
+    check((await id('batch-factor-1').getAttribute('aria-checked')) === 'true', 'Standard: Originalmenge');
+    let t = await ingTxt();
+    check(/250 g/.test(t) && /1 Stück/.test(t) && /2 Stück/.test(t) && /3 EL/.test(t), `Originalmenge (${t})`);
+    check(/Pro 100 g/.test(await id('batch-nutrition').innerText()) && /Gesamte Rezeptmenge/.test(await id('batch-nutrition').innerText()), 'Nährwerte pro 100 g und für die gesamte Rezeptmenge');
+    check(/Grillabend/.test(await id('detail-moments').innerText()), 'Dezente Anlass-Kennzeichnung im Rezept');
+    await id('detail-batch').scrollIntoViewIfNeeded();
+    await shot('33c-salat-originalmenge');
+    await id('batch-factor-2').click();
+    await page.waitForTimeout(200);
+    t = await ingTxt();
+    check(/500 g/.test(t) && /2 Stück Gurke|2 Stück.*Gurke/.test(t) && /4 Stück/.test(t) && /6 EL/.test(t) && (await id('detail-batch-sub').innerText()) === '2 × Originalrezept', `Doppelte Menge (${t})`);
+    await shot('33d-salat-doppelt');
+    await id('batch-factor-1').click();
+    await id('batch-factor-2').click();
+    await id('batch-factor-2').click();
+    t = await ingTxt();
+    check(/500 g/.test(t) && !/1000 g|1 kg/.test(t), 'Nicht mehrfach verdoppelt');
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes.gm_salat.ingredients.map((x) => x.amount).join(','));
+    check(stored === '250,1,2,3', 'Originalrezept bleibt unverändert gespeichert');
+    // Bearbeiten: Mengenmodell sichtbar und änderbar
+    await id('recipe-edit').click();
+    await id('editor-sheet').waitFor();
+    check((await id('editor-model-batch').getAttribute('aria-checked')) === 'true' && (await id('editor-servings-minus').count()) === 0 && (await id('editor-batch-note').count()) === 1, 'Editor: Rezeptmenge ohne Personenzahl');
+    await id('editor-model-servings').click();
+    check((await id('editor-servings-minus').count()) === 1, 'Editor: Mengenmodell manuell auf Portionen umstellbar');
+    await page.locator('text=Abbrechen').last().click();
+    await page.waitForTimeout(300);
+    await id('back').click();
+    await page.waitForTimeout(300);
+    // Anrichten & Präsentieren
+    await id('moment-recipe-gm_dip').click();
+    await id('recipe-detail').waitFor();
+    check(/Anrichten & Präsentieren/.test(await id('detail-presentation').innerText()) && /Olivenöl-Spirale/.test(await id('detail-presentation').innerText()), 'Bereich „Anrichten & Präsentieren“');
+    await id('back').click();
+    await page.waitForTimeout(300);
+    // gleiches Rezept auch in der normalen Übersicht – kein doppelter Datensatz
+    await id('recipes-view-all').click();
+    await id('recipe-search').fill('Nudelsalat');
+    await page.waitForTimeout(300);
+    check((await id('recipe-gm_salat').count()) === 1, 'Rezept erscheint auch in „Alle Rezepte“');
+    await id('recipe-search').fill('');
+    // Neuer Genussmoment: Vorschlag, eigener Anlass, reine Inspiration
+    await id('recipes-view-moments').click();
+    await page.locator('[data-testid="moments-new"]').first().click();
+    await id('editor-sheet').waitFor();
+    await id('editor-title').fill('Mini-Caprese-Spieße');
+    await page.waitForTimeout(200);
+    await id('editor-moments-suggest').click();
+    check((await id('moment-finger').getAttribute('aria-checked')) === 'true' && (await id('moment-antipasti').getAttribute('aria-checked')) === 'true', 'Vorschlag aus dem Titel: Fingerfood, Antipasti');
+    await id('moment-girls').click();
+    await id('moment-add-occasions').click();
+    await id('moment-new-occasions').fill('Jubiläum');
+    await id('moment-new-occasions-ok').click();
+    await id('editor-presentation-text').fill('Auf einem Holzbrett im Kreis anrichten.');
+    await id('editor-model-inspiration').click();
+    await id('editor-moments').scrollIntoViewIfNeeded();
+    await shot('33e-editor-genussmomente');
+    await id('editor-save').click();
+    await id('recipe-detail').waitFor();
+    const saved = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes).find((r) => r.title === 'Mini-Caprese-Spieße'));
+    check(!!saved && saved.isIdea === true && saved.moments.occasions.join() === 'girls,c:Jubiläum' && saved.moments.types.join() === 'finger,antipasti' && /Holzbrett/.test(saved.presentation.text), 'Gespeichert: Inspiration mit Anlässen, eigener Kategorie und Präsentation');
+    check((await id('detail-inspiration').count()) === 1, 'Inspiration: Hinweis zum Ergänzen statt Nährwerten');
+    await id('back').click();
+    await page.waitForTimeout(300);
+    check((await id('moment-tile-c:Jubiläum').count()) === 1, 'Eigener Anlass erscheint als Kachel');
+    const count1 = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes).length);
+    check(count1 === count0 + 1, 'Genau ein neuer Datensatz');
+    // Wochenplan: Salat mit eigener Verzehrmenge
+    await id('recipes-view-all').click();
+    await id('tab-woche').click();
+    await page.waitForTimeout(300);
+    await id('week-menu').click();
+    await id('menu-add-meal').click();
+    await id('picker-sheet').waitFor();
+    await id('pick-slot-lunch').click();
+    await id('picker-search').fill('Nudelsalat');
+    await page.waitForTimeout(200);
+    await id('pick-gm_salat').click();
+    await page.waitForTimeout(400);
+    const tile = page.locator('[data-testid^="meal-"]', { hasText: 'Mediterraner Nudelsalat' }).first();
+    check(/Verzehrmenge offen/.test(await tile.innerText()) && /Originalmenge/.test(await tile.innerText()), 'Wochenplan: Salat ohne Verzehrmenge zählt nicht für die Ziele');
+    await tile.locator('[data-testid^="more-"]').click();
+    await id('entry-sheet').waitFor();
+    check((await id('entry-batch').count()) === 1 && (await id('entry-servings-minus').count()) === 0, 'Eintrag: Original/doppelt statt Portionen');
+    await id('entry-grams').fill('250');
+    await page.waitForTimeout(250);
+    check(/Beitrag: [\d,]+ g Protein · [\d.]+ kcal/.test(await id('entry-intake').innerText()), `Eigene Verzehrmenge zählt (${await id('entry-intake').innerText()})`);
+    await id('entry-factor-2').click();
+    await page.waitForTimeout(200);
+    const e = await page.evaluate(() => {
+      const st = JSON.parse(localStorage.getItem('prepmeup-v1')).state;
+      const all = Object.values(st.weeks ?? {}).flatMap((w) => [...(w.accepted?.entries ?? []), ...(w.draft?.entries ?? [])]);
+      return all.find((x) => x.recipeId === 'gm_salat');
+    });
+    check(!!e && e.servings === 2 && e.eatGrams === 250, `Doppelte Menge für Einkauf, 250 g persönlich (${e && `${e.servings}/${e.eatGrams}`})`);
+    await shot('33f-wochenplan-salat');
+    await id('entry-remove').click();
+    await page.waitForTimeout(300);
+    // zweites Farbschema
+    await page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem('prepmeup-v1'));
+      raw.state.profile.theme = 'harbor';
+      localStorage.setItem('prepmeup-v1', JSON.stringify(raw));
+    });
+    await page.reload();
+    await id('tab-rezepte').waitFor();
+    await id('tab-rezepte').click();
+    await id('recipes-view-moments').click();
+    await id('moments-view').waitFor();
+    await page.waitForTimeout(300);
+    await shot('33g-genussmomente-harbor');
+    await id('moment-recipe-gm_salat').click();
+    await id('recipe-detail').waitFor();
+    await page.waitForTimeout(300);
+    await shot('33h-salat-harbor');
+    await id('back').click();
+    await page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem('prepmeup-v1'));
+      raw.state.profile.theme = 'candy';
+      localStorage.setItem('prepmeup-v1', JSON.stringify(raw));
+    });
+    await page.reload();
+    await id('tab-rezepte').waitFor();
+    await id('tab-rezepte').click();
+    await id('recipes-view-all').click();
+  }
+
   // ── iPad: Kartenraster neben der Hauptnavigation, eigene Detailseite ──
   for (const [w, h, name, cols] of [[1180, 820, 'quer', '3'], [820, 1180, 'hoch', '2']]) {
     await page.setViewportSize({ width: w, height: h });
@@ -1937,6 +2116,16 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       await shot(`20e-einkauf-ipad-${name}`);
     }
     await id('tab-rezepte').click();
+    {
+      await id('recipes-view-moments').click();
+      await id('moments-view').waitFor();
+      await page.waitForTimeout(300);
+      const c = await id('moments-tiles').getAttribute('data-cols');
+      check(c === (name === 'quer' ? '4' : '3'), `iPad ${name}: Genussmomente im größeren Raster (${c} Spalten)`);
+      await shot(`33i-genussmomente-ipad-${name}`);
+      await id('recipes-view-all').click();
+      await page.waitForTimeout(200);
+    }
     await id('recipe-grid').waitFor();
     await id('recipe-search').fill('');
     await page.waitForTimeout(300);

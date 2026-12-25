@@ -363,6 +363,22 @@ Weitere Wege:
 |---|---|
 | ![Vorlage](docs/screenshots/23d-bring-vorlage-nachgestellt.png) | ![Ergebnis](docs/screenshots/23c-bring-screenshot-zutaten.png) |
 
+### Genussmomente
+
+- Eigene Rubrik im Reiter „Rezepte“ (Umschalter „Alle Rezepte · Genussmomente“, kein neuer Hauptreiter): „Besondere Anlässe. Liebevolle Details. Gemeinsam genießen.“
+- Bildorientiert: abgerundete Kacheln je Anlass bzw. Rezeptart (Smartphone 2 Spalten, iPad 3–4), kurze Namen, dezente Ernährungs-Icons, keine Nährwerte oder Warnungen in der Vorschau. Es werden nur hinterlegte Rezeptfotos verwendet, sonst der Prepmeup-Platzhalter.
+- Anlässe (Weihnachten, Silvester, Ostern, Valentinstag, Mädelsabend, Babyparty, Geburtstag, Hochzeit, Sommerfest, Grillabend, Picknick, Brunch, Dinnerparty) und Rezeptarten (Fingerfood, Dips & Aufstriche, Snackplatten, Antipasti, Salate, Buffet, Süße Kleinigkeiten, Desserts, Kuchen & Gebäck, Getränke & Mocktails, Kreative Frühstücksideen) – Mehrfachauswahl und eigene Kategorien (`src/domain/moments.ts`).
+- Zuordnung beim Anlegen, Bearbeiten und bei allen Importen; Importe schlagen passende Kategorien vor (✦), der Nutzer bestätigt oder ändert. Ein Rezept bleibt ein einziger Datensatz und erscheint in beiden Ansichten.
+- „Anrichten & Präsentieren“ mit Text und Fotos; reine Food-Inspirationen („Nur Inspiration“) sind gekennzeichnet und werden erst nach Ergänzung für Einkauf und Planung genutzt.
+- Eventplanung: Rezepte mit passendem Anlass werden zuerst vorgeschlagen, neue Anlässe (u. a. Babyparty mit „Schwangerschaftstauglich“), gemeinsame Event-Einkaufsliste. Buffet-Mengen zählen nie als persönlich gegessen.
+
+### Mengenmodelle
+
+- Klassische Mahlzeiten: Portionen · Kuchen: 1 Kuchen = 12 Stücke · Salate, Dips & Aufstriche, Snackplatten & Buffet: **Originalmenge oder doppelte Menge** (keine Personenzahl) · Inspirationen: keine Pflichtmengen (`src/domain/quantity.ts`).
+- Gespeichert wird immer das Original; verdoppelt wird nur beim Anzeigen und Übernehmen (Einkauf, Wochenplan, Meal Prep, Event) – nie mehrfach.
+- Nährwerte ohne angenommene Portion: pro 100 g und für die gesamte Rezeptmenge. Im Wochenplan kann die eigene Verzehrmenge in g eingetragen werden – nur sie zählt für die persönlichen Ziele; ohne Angabe zählt nichts. Der automatische Wochenplan plant solche Rezepte nicht selbst ein.
+- Im Bearbeitungsmodus lässt sich das Mengenmodell umstellen (z. B. Salat als Hauptmahlzeit). Bestehende Rezepte behalten ihre Portionen.
+
 ### Mengen und Einheiten ergänzen
 
 - **Eine zentrale Einheitenliste** (`UNIT_GROUPS` in `src/domain/units.ts`) für Rezepteditor und alle Importe (Bring!, Link, Screenshot, Text): g, kg, ml, l, Stück, EL, TL, Prise, Messerspitze, Tropfen, Schuss, Päckchen, Packung, Becher, Dose, Glas, Handvoll, Bund, Zweig, Blatt, Scheibe, Zehe und **nach Geschmack**.

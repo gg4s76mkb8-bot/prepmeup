@@ -12,6 +12,7 @@
 import { Diner, adaptForDiner, componentOf } from './adaptation';
 import { FOOD_BY_ID, Food, Micro } from './foods';
 import { Nutr, ZERO, add, recipeNutrition } from './nutrition';
+import { entryIntake, isBatch } from './quantity';
 import { Deviation, deviation } from './protein';
 import { MICROS, MICRO_LABEL, MICRO_SOURCES_TEXT } from './references';
 import { checkIngredient } from './rules';
@@ -75,7 +76,8 @@ export function personDay(plan: WeekPlan | undefined, day: number, diner: Diner,
     const a = adaptForDiner(r, d, e.slot);
     // ohne Personenzuordnung: Portionszahl des Eintrags proportional (bisheriges Verhalten)
     const n = e.people?.length || portion ? a.nutrition : recipeNutrition({ ...r, servings: r.servings }).perServing;
-    const nn = e.people?.length || portion ? n : scaleN(n, e.servings);
+    // Rezeptmenge (Salat, Dip, Platte): nur die angegebene Verzehrmenge zählt – sonst nichts
+    const nn = isBatch(r) ? entryIntake(e, r).nutr : e.people?.length || portion ? n : scaleN(n, e.servings);
     planned = add(planned, nn);
     plannedMeals++;
     if (e.eaten?.[diner.id]) {
@@ -203,7 +205,7 @@ export function suggestForGap(
   }
   // 4) Snack aus der Rezeptsammlung
   const planned = new Set(todays.map((e) => e.recipeId));
-  const cands = Object.values(recipes).filter((r) => !r.isIdea && checkForRules(r, diner.rules!).status === 'suitable');
+  const cands = Object.values(recipes).filter((r) => !r.isIdea && !isBatch(r) && checkForRules(r, diner.rules!).status === 'suitable');
   const snack = cands
     .filter((r) => r.mealTypes.includes('snack') && !planned.has(r.id))
     .map((r) => ({ r, p: recipeNutrition(r).perServing.protein }))

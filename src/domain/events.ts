@@ -16,8 +16,26 @@ import { defaultRules } from './rules';
 import { IngredientSource } from './shopping';
 import { checkForRules } from './suitability';
 import { DietRules, PantryItem, Recipe, Slot } from './types';
+import { EVENT_OCCASION, MOMENT_TYPES, hasMoment, momentLabel } from './moments';
+import { isBatch } from './quantity';
+
+/** Zutaten, die in der Schwangerschaft gemieden werden sollten (Listerien, Toxoplasmen, Salmonellen). */
+const PREGNANCY_RISK = /rohmilch|räucherlachs|graved|lachs geräuchert|sushi|sashimi|tatar|mett\b|carpaccio|salami|rohschinken|parmaschinken|serrano|prosciutto|camembert|brie\b|gorgonzola|roquefort|feta aus rohmilch|frische eier roh|rohes? ei|mascarpone-creme mit ei|tiramisu|alkohol|sekt|prosecco|wein\b|rum\b|likör/;
+export function pregnancyRisks(r: Pick<Recipe, 'ingredients' | 'title'>): string[] {
+  const ings = [...new Set(r.ingredients.map((i) => i.name).filter((n) => PREGNANCY_RISK.test(n.toLowerCase())))];
+  // Titel nur, wenn keine Zutat den Hinweis schon erklärt (z. B. Tiramisu ohne Zutatenliste)
+  return ings.length ? ings : PREGNANCY_RISK.test(r.title.toLowerCase()) ? [r.title] : [];
+}
 
 export type EventCategory =
+  | 'christmas'
+  | 'newyear'
+  | 'easter'
+  | 'valentine'
+  | 'babyshower'
+  | 'wedding'
+  | 'summer'
+  | 'dinnerparty'
   | 'girls'
   | 'brunch'
   | 'birthday'
@@ -44,6 +62,14 @@ export const EVENT_CATEGORIES: { id: EventCategory; label: string; icon: string;
   { id: 'bbq', label: 'Grillabend', icon: 'flame-outline', foods: ['Hauptgericht', 'Salat', 'Fingerfood'] },
   { id: 'picnic', label: 'Picknick', icon: 'sunny-outline', foods: ['Fingerfood', 'Salat', 'Snack', 'Brotdose'] },
   { id: 'party', label: 'Party', icon: 'musical-notes-outline', foods: ['Fingerfood', 'Snack', 'Salat'] },
+  { id: 'christmas', label: 'Weihnachten', icon: 'snow-outline', foods: ['Fingerfood', 'Dessert', 'Kuchen & Gebäck'] },
+  { id: 'newyear', label: 'Silvester', icon: 'sparkles-outline', foods: ['Fingerfood', 'Dips & Aufstriche', 'Snackplatte & Buffet'] },
+  { id: 'easter', label: 'Ostern', icon: 'egg-outline', foods: ['Frühstück', 'Kuchen & Gebäck', 'Fingerfood'] },
+  { id: 'valentine', label: 'Valentinstag', icon: 'heart-outline', foods: ['Dessert', 'Fingerfood'] },
+  { id: 'babyshower', label: 'Babyparty', icon: 'balloon-outline', foods: ['Fingerfood', 'Kuchen & Gebäck', 'Salat', 'Getränke'] },
+  { id: 'wedding', label: 'Hochzeit', icon: 'diamond-outline', foods: ['Fingerfood', 'Snackplatte & Buffet', 'Kuchen & Gebäck'] },
+  { id: 'summer', label: 'Sommerfest', icon: 'sunny-outline', foods: ['Salat', 'Fingerfood', 'Dips & Aufstriche'] },
+  { id: 'dinnerparty', label: 'Dinnerparty', icon: 'restaurant-outline', foods: ['Abendessen', 'Dessert', 'Fingerfood'] },
   { id: 'cake', label: 'Kuchen zum Mitbringen', icon: 'pie-chart-outline', foods: ['Kuchen & Gebäck'] },
   { id: 'buffet', label: 'Fingerfood und Buffet', icon: 'restaurant-outline', foods: ['Fingerfood', 'Salat', 'Snack'] },
   { id: 'kitaBreakfast', label: 'Kindergartenfrühstück', icon: 'happy-outline', foods: ['Frühstück', 'Brotdose', 'Snack'] },
@@ -85,6 +111,8 @@ export interface EventRequirements {
     noPork: boolean;
     diet: 'omni' | 'vegetarian' | 'vegan' | 'pescetarian';
     blocked: { key: string; name: string }[];
+    /** schwangerschaftstauglich (z. B. Babyparty): Rohmilchkäse, roher Fisch, Rohwurst, rohe Eier vermeiden */
+    pregnancy?: boolean;
   };
   /** persönliche Vorlieben (Bonus) */
   likes: string[];
@@ -255,10 +283,23 @@ export function rankEventRecipes(
     let score = check.status === 'suitable' ? 4 : check.status === 'adapt' ? 2 : 0.5;
     if (check.status === 'adapt') reasons.push('mit Anpassung geeignet');
     if (check.status === 'unknown') reasons.push('Verträglichkeit nicht ausreichend bekannt');
-    const fits = wanted.some((w) => r.category === w || r.tags.includes(w));
+    const occ = EVENT_OCCASION[ev.category];
+    if (occ && hasMoment(r, occ)) {
+      score += 4;
+      reasons.push(`Genussmoment: ${momentLabel(occ)}`);
+    }
+    const typeHit = MOMENT_TYPES.some((t) => hasMoment(r, t.id) && wanted.some((w) => w.toLowerCase().startsWith(t.label.toLowerCase().slice(0, 5))));
+    const fits = typeHit || wanted.some((w) => r.category === w || r.tags.includes(w));
     if (fits) {
       score += 3;
       reasons.push('passt zum Anlass');
+    }
+    if (ev.req.must.pregnancy) {
+      const risk = pregnancyRisks(r);
+      if (risk.length) {
+        score -= 5;
+        reasons.push(`Schwangerschaft: ${risk.slice(0, 2).join(', ')} prüfen`);
+      }
     }
     const keys = r.ingredients.map((i) => foodKeyOf(i));
     const pan = keys.filter((k) => pantry.has(k)).length;
@@ -339,10 +380,12 @@ export function eventSources(ev: PlanEvent, date: string, day: number, recipes: 
  * fließt nicht vollständig in die eigene Bilanz.
  */
 export function personalIntake(ev: PlanEvent, occ: { day: number; date: string }, recipes: Record<string, Recipe>, personId = 'me'): ExtraIntake | undefined {
-  if (ev.myPortion <= 0 || !ev.recipes.length) return undefined;
-  const total = ev.recipes.reduce((s, er) => s + er.servings, 0) || 1;
+  // Rezeptmengen (Salat, Dip, Platte fürs Buffet) zählen nie als persönlich gegessene Menge
+  const own = ev.recipes.filter((er) => recipes[er.recipeId] && !isBatch(recipes[er.recipeId]));
+  if (ev.myPortion <= 0 || !own.length) return undefined;
+  const total = own.reduce((s, er) => s + er.servings, 0) || 1;
   let n = { protein: 0, kcal: 0, fat: 0, carbs: 0, fiber: 0, veg: 0, fruit: 0 };
-  for (const er of ev.recipes) {
+  for (const er of own) {
     const r = recipes[er.recipeId];
     if (!r) continue;
     // eigene Portion anteilig auf die gewählten Rezepte verteilt

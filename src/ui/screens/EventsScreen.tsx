@@ -1,4 +1,9 @@
 /** Ereignisse und Anlässe: Liste und Editor (inkl. Rezeptauswahl und Rezeptgenerierung). */
+import { batchFactor, batchServings, isBatch } from '../../domain/quantity';
+import { eventSources } from '../../domain/events';
+import { requirementsFromSources } from '../../domain/shopping';
+import { fmtQty } from '../../domain/units';
+import { BatchToggle } from '../moments';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -116,7 +121,10 @@ export function EventSheet({ s }: { s: Extract<SheetState, { type: 'event' }> })
     [showGen, templates, rules, ev, genSeed],
   );
 
-  const addRecipe = (r: Recipe) => up({ recipes: [...ev.recipes.filter((x) => x.recipeId !== r.id), { recipeId: r.id, servings: eventPortions(ev) }] });
+  // Rezeptmenge (Salat, Dip, Platte): Originalmenge statt Portionen pro Gast
+  const addRecipe = (r: Recipe) => up({ recipes: [...ev.recipes.filter((x) => x.recipeId !== r.id), { recipeId: r.id, servings: isBatch(r) ? batchServings(r, 1) : eventPortions(ev) }] });
+  // gemeinsame Event-Einkaufsliste über alle gewählten Rezepte
+  const shopping = useMemo(() => requirementsFromSources(eventSources(ev, ev.date, 0, recipes)).sort((a, b) => a.name.localeCompare(b.name, 'de')), [ev, recipes]);
 
   const importParticipants = () => {
     const ps = ev.participants.map((id) => fam.diners[id]?.rules).filter(Boolean);
@@ -192,7 +200,7 @@ export function EventSheet({ s }: { s: Extract<SheetState, { type: 'event' }> })
         <Text style={F.h3}>Kategorie</Text>
         <Row>
           {EVENT_CATEGORIES.map((c) => (
-            <Chip key={c.id} testID={`evcat-${c.id}`} label={c.label} icon={c.icon as IconName} selected={ev.category === c.id} onPress={() => up({ category: c.id, title: ev.title === 'Neues Ereignis' || EVENT_CATEGORIES.some((x) => x.label === ev.title) ? c.label : ev.title })} />
+            <Chip key={c.id} testID={`evcat-${c.id}`} label={c.label} icon={c.icon as IconName} selected={ev.category === c.id} onPress={() => up({ category: c.id, title: ev.title === 'Neues Ereignis' || EVENT_CATEGORIES.some((x) => x.label === ev.title) ? c.label : ev.title, ...(c.id === 'babyshower' && !must.pregnancy ? { req: { ...ev.req, must: { ...must, pregnancy: true } } } : {}) })} />
           ))}
         </Row>
       </View>
@@ -254,6 +262,7 @@ export function EventSheet({ s }: { s: Extract<SheetState, { type: 'event' }> })
         <Toggle label="Histaminarm" on={must.histamine} onPress={() => setMust({ histamine: !must.histamine })} />
         <Toggle label="Laktosefrei" on={must.lactoseFree} onPress={() => setMust({ lactoseFree: !must.lactoseFree })} />
         <Toggle label="Ohne Schweinefleisch" on={must.noPork} onPress={() => setMust({ noPork: !must.noPork })} />
+        <Toggle testID="event-pregnancy" label="Schwangerschaftstauglich (z. B. Babyparty)" on={!!must.pregnancy} onPress={() => setMust({ pregnancy: !must.pregnancy })} />
         <Segmented
           label="Ernährungsform"
           value={must.diet}
@@ -333,14 +342,35 @@ export function EventSheet({ s }: { s: Extract<SheetState, { type: 'event' }> })
         <SectionTitle title="Rezepte" sub={`${fmtNum(eventPortions(ev))} Portionen für ${ev.adults + ev.children} Personen${cost ? ` · ca. ${fmtNum(cost)} €` : ''}`} />
         {ev.recipes.map((er) => {
           const r = recipes[er.recipeId];
+          const setSv = (v: number) => up({ recipes: ev.recipes.map((x) => (x.recipeId === er.recipeId ? { ...x, servings: v } : x)) });
           return (
-            <Row key={er.recipeId} style={{ flexWrap: 'nowrap' }}>
-              <Text style={[F.body, { flex: 1, fontFamily: FONT[700] }]}>{r?.title ?? 'Rezept fehlt'}</Text>
-              <Stepper label="Portionen" value={er.servings} onChange={(v) => up({ recipes: ev.recipes.map((x) => (x.recipeId === er.recipeId ? { ...x, servings: v } : x)) })} step={1} min={1} max={200} />
+            <Row key={er.recipeId} style={{ flexWrap: 'wrap' }} testID={`event-recipe-${er.recipeId}`}>
+              <Text style={[F.body, { flex: 1, minWidth: 140, fontFamily: FONT[700] }]}>{r?.title ?? 'Rezept fehlt'}</Text>
+              {r && isBatch(r) ? (
+                <BatchToggle testID={`event-factor-${er.recipeId}`} value={batchFactor(r, er.servings)} onChange={(f) => setSv(batchServings(r, f))} />
+              ) : (
+                <Stepper label="Portionen" value={er.servings} onChange={setSv} step={1} min={1} max={200} />
+              )}
               <Button small kind="ghost" label="Entfernen" onPress={() => up({ recipes: ev.recipes.filter((x) => x.recipeId !== er.recipeId) })} />
             </Row>
           );
         })}
+        {shopping.length > 0 && (
+          <View testID="event-shopping" style={{ gap: 4, padding: S.md, borderRadius: R.md, backgroundColor: C.card }}>
+            <Row gap={8} style={{ flexWrap: 'nowrap' }}>
+              <Ionicons name="cart-outline" size={18} color={C.navy} />
+              <Text style={[F.h3, { flex: 1 }]}>Event-Einkaufsliste</Text>
+              <Text style={F.tiny}>{shopping.length} Artikel</Text>
+            </Row>
+            {shopping.map((q) => (
+              <Row key={q.key} style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
+                <Text style={[F.small, { flex: 1 }]}>{q.name}</Text>
+                <Text style={[F.small, F.num, { color: C.navy }]}>{Object.entries(q.qty).map(([u, v]) => fmtQty(v, u)).join(' + ') || (q.amountMissing ? 'Menge fehlt' : 'nach Geschmack')}</Text>
+              </Row>
+            ))}
+            <Text style={F.tiny}>Nach dem Speichern steht alles in der Woche des Ereignisses auch auf deiner Einkaufsliste – dort nach diesem Ereignis filterbar. Salate, Dips und Platten zählen nicht in deine persönliche Bilanz.</Text>
+          </View>
+        )}
         <Text style={F.h3}>Vorschläge aus deiner Sammlung</Text>
         {ranked.length === 0 && <Text style={F.small}>Keine passenden Rezepte in der Sammlung – erzeuge neue Vorschläge.</Text>}
         {ranked.map((x) => (

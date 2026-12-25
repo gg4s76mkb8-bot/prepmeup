@@ -1,4 +1,5 @@
 import { DAY_LONG, addDays, cookDayLabel, fmtDate, weekLabel } from './dates';
+import { amountText, batchFactor, isBatch, scaleBatch } from './quantity';
 import { CAKE_LABEL, CAKE_PIECES, isCake, normalizeCake } from './cake';
 import { scaleIngredients } from './nutrition';
 import { weekSummary } from './planner';
@@ -20,8 +21,9 @@ export function recipeShareText(r: Recipe, servings = r.servings, _profile?: Pro
     servings = CAKE_PIECES;
   }
   out.push('');
-  out.push(`ZUTATEN (${cake ? `für ${CAKE_LABEL}` : `für ${fmtNum(servings, 1)} Portion${servings === 1 ? '' : 'en'}`})`);
-  for (const i of scaleIngredients(r, servings)) out.push(`• ${i.amount !== undefined ? `${fmtAmount(i.amount, i.unit)} ` : ''}${i.name}`);
+  const batch = isBatch(r);
+  out.push(`ZUTATEN (${cake ? `für ${CAKE_LABEL}` : batch ? amountText(r, servings) : `für ${fmtNum(servings, 1)} Portion${servings === 1 ? '' : 'en'}`})`);
+  for (const i of batch ? scaleBatch(r.ingredients, batchFactor(r, servings)) : scaleIngredients(r, servings)) out.push(`• ${i.amount !== undefined ? `${fmtAmount(i.amount, i.unit)} ` : ''}${i.name}`);
   if (r.steps.length) {
     out.push('');
     out.push('ZUBEREITUNG');

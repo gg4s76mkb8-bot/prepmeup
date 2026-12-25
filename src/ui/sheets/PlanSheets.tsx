@@ -5,6 +5,8 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { DAY_LONG, DAY_SHORT, cookDayLabel } from '../../domain/dates';
 import { recipeNutrition } from '../../domain/nutrition';
+import { BatchFactor, batchFactor, batchServings, entryIntake, isBatch } from '../../domain/quantity';
+import { BatchToggle } from '../moments';
 import { dayBalance, plannable } from '../../domain/planner';
 import { mealTargets, proteinTarget } from '../../domain/protein';
 import { Recipe, SLOTS, SLOT_LABEL, Slot } from '../../domain/types';
@@ -96,7 +98,8 @@ export function PickerSheet({ s }: { s: Extract<SheetState, { type: 'picker' }> 
       store.setServings(week, kind, s.entryId, servings);
       ui.showToast(`Getauscht: ${r.title}`);
     } else {
-      store.addEntry(week, kind, day, slot, r.id, servings);
+      // Rezeptmenge (Salat, Dip, Platte): Originalmenge – Verzehrmenge in g optional im Eintrag
+      store.addEntry(week, kind, day, slot, r.id, isBatch(r) ? batchServings(r, 1) : servings);
       ui.showToast(`${r.title} am ${DAY_LONG[day]} eingeplant`);
     }
     ui.close();
@@ -152,13 +155,38 @@ export function EntrySheet({ s }: { s: Extract<SheetState, { type: 'entry' }> })
   return (
     <Sheet visible title={r?.title ?? 'Mahlzeit'} onClose={ui.close} testID="entry-sheet">
       <Text style={F.small}>
-        {DAY_LONG[e.day]} · {SLOT_LABEL[e.slot]} · {fmtNum(n?.perServing.protein ?? 0)} g Protein pro {portionWord(store.recipes[e.recipeId])}
+        {DAY_LONG[e.day]} · {SLOT_LABEL[e.slot]}
+        {r && !isBatch(r) ? ` · ${fmtNum(n?.perServing.protein ?? 0)} g Protein pro ${portionWord(store.recipes[e.recipeId])}` : ''}
       </Text>
-      <Row style={{ justifyContent: 'space-between' }}>
-        <Text style={F.h3}>Portionen</Text>
-        <Stepper testID="entry-servings" label="Portionen" value={e.servings} onChange={(v) => store.setServings(week, kind, e.id, v)} />
-      </Row>
-      <Text style={[F.small, F.num]}>Beitrag: {fmtNum((n?.perServing.protein ?? 0) * e.servings)} g Protein</Text>
+      {r && isBatch(r) ? (
+        <View style={{ gap: S.sm }} testID="entry-batch">
+          <Text style={F.h3}>Rezeptmenge</Text>
+          <BatchToggle testID="entry-factor" value={batchFactor(r, e.servings)} onChange={(f: BatchFactor) => store.setServings(week, kind, e.id, batchServings(r, f))} />
+          <Text style={F.tiny}>Für Einkauf und Vorbereitung. In deine Ziele fließt nur deine eigene Verzehrmenge ein.</Text>
+          <Field
+            label="Meine Verzehrmenge in g (optional)"
+            placeholder="z. B. 250"
+            keyboardType="number-pad"
+            value={e.eatGrams ? String(e.eatGrams) : ''}
+            onChangeText={(v) => store.setEatGrams(week, kind, e.id, Number(v.replace(/[^0-9]/g, '')) || undefined)}
+            testID="entry-grams"
+          />
+          <Text style={[F.small, F.num]} testID="entry-intake">
+            {(() => {
+              const x = entryIntake(e, r);
+              return x.unknown ? (e.eatGrams ? 'Nährwerte pro 100 g nicht berechenbar – zählt nicht für deine Ziele.' : 'Ohne Verzehrmenge zählt dieser Salat nicht für deine Ziele.') : `Beitrag: ${fmtNum(x.nutr.protein)} g Protein · ${fmtNum(x.nutr.kcal)} kcal`;
+            })()}
+          </Text>
+        </View>
+      ) : (
+        <>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Text style={F.h3}>Portionen</Text>
+            <Stepper testID="entry-servings" label="Portionen" value={e.servings} onChange={(v) => store.setServings(week, kind, e.id, v)} />
+          </Row>
+          <Text style={[F.small, F.num]}>Beitrag: {fmtNum((n?.perServing.protein ?? 0) * e.servings)} g Protein</Text>
+        </>
+      )}
       {batch && <Notice icon="flame-outline" text={`Teil einer Meal-Prep-Charge (${cookDayLabel(batch.cookDay)} gekocht). Beim Verschieben bleibt die Zuordnung erhalten.`} />}
       <Row>
         <Button icon="swap-horizontal" label="Austauschen" kind="soft" onPress={() => ui.open({ type: 'picker', day: e.day, slot: e.slot, mode: 'swap', entryId: e.id })} testID="entry-swap" />
@@ -213,6 +241,9 @@ export function BatchSheet({ s }: { s: Extract<SheetState, { type: 'batch' }> })
   const keep = fridgeDays(store.profile);
   const late = assign.filter((a) => a.day > cookDay + keep);
   const n = recipe ? recipeNutrition(recipe) : undefined;
+  // Rezeptmenge (Salat, Dip, Platte): Original oder doppelt kochen, auf die Tage verteilt
+  const batchR = isBatch(recipe);
+  const share = (list: typeof assign) => (batchR && list.length ? list.map((a) => ({ ...a, servings: Math.round((total / list.length) * 100) / 100 })) : list);
   const occupiedOther = assign.filter((a) => plan?.entries.some((e) => e.day === a.day && e.slot === a.slot && e.batchId !== existing?.id));
 
   return (
@@ -229,7 +260,7 @@ export function BatchSheet({ s }: { s: Extract<SheetState, { type: 'batch' }> })
             label="Charge speichern"
             disabled={!recipe || assign.length === 0}
             onPress={() => {
-              store.saveBatch(week, kind, { id: existing?.id, recipeId: recipeId!, cookDay, totalServings: Math.max(total, assigned) }, assign);
+              store.saveBatch(week, kind, { id: existing?.id, recipeId: recipeId!, cookDay, totalServings: batchR ? total : Math.max(total, assigned) }, share(assign));
               ui.close();
               ui.showToast('Meal Prep eingeplant');
             }}
@@ -263,6 +294,13 @@ export function BatchSheet({ s }: { s: Extract<SheetState, { type: 'batch' }> })
               ))}
             </Row>
           </View>
+          {batchR ? (
+            <View style={{ gap: S.sm }} testID="batch-amount">
+              <Text style={F.h3}>Rezeptmenge kochen</Text>
+              <BatchToggle testID="batch-factor" value={batchFactor(recipe, total)} onChange={(f) => setTotal(batchServings(recipe, f))} />
+              <Text style={F.tiny}>Eingekauft wird einmal für die gesamte Menge. Deine Verzehrmenge in g trägst du im Wochenplan ein.</Text>
+            </View>
+          ) : (
           <Row style={{ justifyContent: 'space-between' }}>
             <View style={{ flex: 1 }}>
               <Text style={F.h3}>Portionen kochen</Text>
@@ -270,6 +308,7 @@ export function BatchSheet({ s }: { s: Extract<SheetState, { type: 'batch' }> })
             </View>
             <Stepper testID="batch-total" label="Portionen kochen" value={total} onChange={setTotal} step={1} min={1} />
           </Row>
+          )}
           <View style={{ gap: S.sm }}>
             <Text style={F.h3}>Essen an diesen Tagen</Text>
             <Row gap={6}>
@@ -283,7 +322,7 @@ export function BatchSheet({ s }: { s: Extract<SheetState, { type: 'batch' }> })
               ))}
             </Row>
           </View>
-          {assign.map((a, idx) => (
+          {!batchR && assign.map((a, idx) => (
             <Row key={`${a.day}-${a.slot}`} style={{ justifyContent: 'space-between', backgroundColor: C.card, padding: S.sm, paddingLeft: S.md, borderRadius: R.md }}>
               <View style={{ flex: 1 }}>
                 <Text style={F.h3}>
@@ -294,10 +333,10 @@ export function BatchSheet({ s }: { s: Extract<SheetState, { type: 'batch' }> })
               <Stepper label={`Portionen ${DAY_LONG[a.day]}`} value={a.servings} onChange={(v) => setAssign((cur) => cur.map((x, j) => (j === idx ? { ...x, servings: v } : x)))} />
             </Row>
           ))}
-          <Notice
+          {!batchR && <Notice
             icon="calculator-outline"
             text={`${cookDayLabel(cookDay)}: ${fmtNum(Math.max(total, assigned), 1)} Portionen kochen · ${fmtNum(assigned, 1)} eingeplant${total - assigned > 0 ? ` · ${fmtNum(total - assigned, 1)} übrig (einfrieren oder später einplanen)` : ''}${assigned > total ? ' · Kochmenge wird auf die eingeplanten Portionen erhöht' : ''}`}
-          />
+          />}
           {occupiedOther.length > 0 && <Notice tone="warn" text={`Ersetzt bestehende Mahlzeiten: ${occupiedOther.map((a) => `${DAY_SHORT[a.day]} ${SLOT_LABEL[a.slot]}`).join(', ')}`} />}
           {assign.some((a) => a.day <= cookDay) && <Notice tone="warn" text="Mindestens ein Tag liegt vor oder auf dem Kochtag." />}
           {late.length > 0 && (

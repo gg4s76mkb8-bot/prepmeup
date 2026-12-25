@@ -10,6 +10,7 @@ import { Diner } from './adaptation';
 import { addDays, parseYmd, ymd } from './dates';
 import { Recurrence } from './events';
 import { recipeNutrition } from './nutrition';
+import { isBatch } from './quantity';
 import { checkForRules } from './suitability';
 import { Profile, Recipe, Slot } from './types';
 import { fmtNum } from './units';
@@ -121,7 +122,7 @@ export function sportAdvice(day: number, weekSessions: (SportSession & { day: nu
   const hydrationMl = Math.round((profile.weightKg * 35 + (minutes / 60) * 600) / 50) * 50;
   const proteinPerMeal = Math.round(profile.weightKg * 0.3);
   const notes: string[] = [];
-  const ok = recipes.filter((r) => diner.rules && checkForRules(r, diner.rules).status === 'suitable');
+  const ok = recipes.filter((r) => !isBatch(r) && diner.rules && checkForRules(r, diner.rules).status === 'suitable');
   let pre: SportAdvice['pre'];
   let post: SportAdvice['post'];
   if (training) {

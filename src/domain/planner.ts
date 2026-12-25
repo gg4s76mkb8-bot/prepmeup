@@ -1,6 +1,7 @@
 import { classifyRecipe, dietOfTag } from './classify';
 import { FOOD_BY_ID, Food, foodKeyOf } from './foods';
 import { Nutr, ZERO, add, recipeNutrition, scale } from './nutrition';
+import { autoPlanOk, entryIntake, isBatch } from './quantity';
 import { Deviation, deviation, energyEstimate, mealTargets, proteinTarget } from './protein';
 import { autoPlannable, checkIngredient, checkRecipe, rulesOf } from './rules';
 import { MICROS, MICRO_LABEL, MICRO_SOURCES_TEXT } from './references';
@@ -58,7 +59,7 @@ export interface DayBalance {
 export function entryNutr(e: PlanEntry, recipes: Record<string, Recipe>): Nutr {
   const r = recipes[e.recipeId];
   if (!r) return ZERO;
-  return scale(recipeNutrition(r).perServing, e.servings);
+  return entryIntake(e, r).nutr;
 }
 
 export function dayBalance(plan: WeekPlan | undefined, day: number, recipes: Record<string, Recipe>, profile: Profile): DayBalance {
@@ -77,7 +78,13 @@ export function dayBalance(plan: WeekPlan | undefined, day: number, recipes: Rec
     const r = recipes[e.recipeId];
     if (!r) continue;
     const rn = recipeNutrition(r);
-    const n = scale(rn.perServing, e.servings);
+    const intake = entryIntake(e, r);
+    const n = intake.nutr;
+    // Rezeptmenge (Salat, Dip, Platte) ohne eigene Verzehrmenge: zählt nicht – keine falsche Zielerreichung
+    if (intake.unknown) {
+      provisional = true;
+      missingValues.push(`${r.title}: Verzehrmenge in g fehlt`);
+    }
     nutr = add(nutr, n);
     bySlot[e.slot] = add(bySlot[e.slot], n);
     if (rn.provisional) {
@@ -343,7 +350,7 @@ export function generateWeek(input: GenerateInput): WeekPlan {
   const MS = Object.fromEntries(SLOTS.map((x, i) => [x, Math.min(1, (profile.mealShares[x] / shareSum) * (1 + i * 0.6))])) as Record<Slot, number>;
   const rules = rulesOf(profile);
   // Verbindliche Regeln: nur eindeutig freigegebene Rezepte – keine stille Lockerung
-  const pool = input.recipes.filter((r) => plannable(r) && passesFilters(r, profile.dietFilters) && autoPlannable(r, rules));
+  const pool = input.recipes.filter((r) => plannable(r) && autoPlanOk(r) && passesFilters(r, profile.dietFilters) && autoPlannable(r, rules));
   const month = Number(weekStart.slice(5, 7));
   // Ziele (Mehrfachauswahl) als weiche Gewichtung – verbindliche Regeln bleiben unberührt
   const W = planningWeights(profile);
@@ -408,7 +415,7 @@ export function generateWeek(input: GenerateInput): WeekPlan {
     used.set(e.recipeId, (used.get(e.recipeId) ?? 0) + 1);
     if (isMeatRecipe(r)) meatMeals++;
     for (const i of r.ingredients) inUse.add(foodKeyOf(i));
-    dayN[e.day] = add(dayN[e.day], scale(nutr.get(r.id) ?? recipeNutrition(r).perServing, e.servings));
+    dayN[e.day] = add(dayN[e.day], isBatch(r) ? entryIntake(e, r).nutr : scale(nutr.get(r.id) ?? recipeNutrition(r).perServing, e.servings));
   };
   entries.forEach(track);
 

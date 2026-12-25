@@ -33,6 +33,9 @@ export function allPhotos(r: Pick<Recipe, 'photoUri' | 'photoCandidates'>): stri
  * Hauptbild: das gewählte Titelbild, sonst das erste vorhandene Foto.
  * (Fehlte die Titelbild-Referenz, obwohl Fotos vorhanden sind, erschien früher nur der Platzhalter.)
  */
+/** Alle gespeicherten Bilder eines Rezepts inkl. „Anrichten & Präsentieren“ (für Upload und Synchronisierung). */
+export const mediaOf = (r: Pick<Recipe, 'photoUri' | 'photoCandidates' | 'presentation'>): string[] => [...new Set([...allPhotos(r), ...(r.presentation?.photos ?? [])])];
+
 export const mainPhoto = (r: Pick<Recipe, 'photoUri' | 'photoCandidates'>): string | undefined => allPhotos(r)[0];
 
 /**

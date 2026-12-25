@@ -3,6 +3,9 @@ import { RecipeBadge } from '../recipeParts';
 import { KINDS, KIND_LABEL, RecipeKind, ingredientsKey, kindsFromSlots, kindsOf, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { SortableList } from '../SortableList';
 import { SuggestLine, UnitPanel } from '../AmountFix';
+import { MomentPicker } from '../moments';
+import { Moments, cleanMoments, inMoments, momentLabel, suggestMoments } from '../../domain/moments';
+import { isBatch } from '../../domain/quantity';
 import { preferredUnits } from '../../domain/amountSuggest';
 import { moveItem } from '../../domain/move';
 import { CAKE_LABEL, CAKE_PIECES } from '../../domain/cake';
@@ -71,10 +74,22 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   const mealTypes = useMemo(() => slotsOfKinds(kinds), [kinds]);
   // Kuchen: fest 1 Kuchen = 12 Stücke – keine Portionsänderung, Zutatenmengen = ganzer Kuchen
   const cake = kinds.includes('cake');
+  // Mengenmodell: aus der Rezeptart (Salat, Dip, Snackplatte ⇒ Rezeptmenge) oder ausdrücklich gewählt
+  const [modelChoice, setModelChoice] = useState<Recipe['amountModel']>(existing?.amountModel);
+  const batch = isBatch({ kinds, amountModel: modelChoice });
+  // reine Food-Inspiration: keine verpflichtenden Mengen, erst nach Ergänzung für Einkauf und Planung
+  const [inspiration, setInspiration] = useState<boolean>(!!existing?.isIdea && (existing.ingredients.length > 0 || existing.steps.length > 0));
+  // Genussmomente (Mehrfachauswahl) und „Anrichten & Präsentieren“
+  const [moments, setMoments] = useState<Moments>(() => existing?.moments ?? draft?.moments ?? { occasions: [], types: [] });
+  const [momentsOpen, setMomentsOpen] = useState(!!s.moments || inMoments({ moments: existing?.moments ?? draft?.moments }));
+  const [presText, setPresText] = useState(existing?.presentation?.text ?? '');
+  const [presPhotos, setPresPhotos] = useState<string[]>(existing?.presentation?.photos ?? []);
+  const allRecipes = useMemo(() => Object.values(store.recipes), [store.recipes]);
   const category = kinds[0] ? KIND_LABEL[kinds[0]] : (existing?.category ?? 'Sonstiges');
   // „Glutenfrei“, „Laktosefrei“, „Vegan“ sind Ernährungskennzeichnungen (Badge) – keine freien Merkmale
   const [tags, setTags] = useState<string[]>(() => (existing?.tags ?? draft?.tags ?? []).filter((t) => !dietOfTag(t)));
   const [newTag, setNewTag] = useState('');
+  const suggestedMoments = useMemo(() => suggestMoments({ title, tags, kinds }), [title, tags, kinds]);
   const [sourceUrl, setSourceUrl] = useState(existing?.sourceUrl ?? draft?.sourceUrl ?? '');
   const [manualP, setManualP] = useState(numStr(existing?.manualPerServing?.protein));
   // Manuelle Ernährungskennzeichnungen (true = gewählt, false = bewusst entfernt) – bleiben bei Zutatenänderungen erhalten
@@ -144,7 +159,11 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       id: existing?.id ?? uid('r'),
       title: title.trim(),
       photoUri,
-      servings: cake ? CAKE_PIECES : (servings ?? 1),
+      // Rezeptmenge: interne Bezugsgröße bleibt erhalten (neue Rezepte: 1) – keine Personenzahl nötig
+      servings: cake ? CAKE_PIECES : (servings ?? existing?.servings ?? 1),
+      amountModel: modelChoice,
+      moments: cleanMoments(moments),
+      presentation: presText.trim() || presPhotos.length ? { text: presText.trim() || undefined, photos: presPhotos.length ? presPhotos : undefined } : undefined,
       ingredients,
       steps: cleanSteps,
       minutes: toNum(minutes),
@@ -161,7 +180,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       occasion: existing?.occasion,
       manualPerServing: mp !== undefined || mk !== undefined ? { protein: mp, kcal: mk } : undefined,
       sourceUrl: sourceUrl.trim() || undefined,
-      isIdea: ingredients.length === 0 && cleanSteps.length === 0 ? true : undefined,
+      isIdea: inspiration || (ingredients.length === 0 && cleanSteps.length === 0) ? true : undefined,
       // gewählte Alternativen bleiben, solange Zutaten und Schritte unverändert sind; sonst gilt die bearbeitete Fassung als neues Original
       swap:
         existing?.swap && ingredientsKey({ ingredients }) === ingredientsKey(existing) && cleanSteps.join('\n') === existing.steps.map((x) => x.trim()).filter(Boolean).join('\n')
@@ -172,7 +191,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
-  }, [ings, overrides, manualP, manualK, steps, existing, title, photoUri, photos, servings, cake, minutes, category, mealTypes, kinds, tags, sourceUrl, draft]);
+  }, [ings, overrides, manualP, manualK, steps, existing, title, photoUri, photos, servings, cake, minutes, category, mealTypes, kinds, tags, sourceUrl, draft, modelChoice, moments, presText, presPhotos, inspiration]);
   // Manuelle Kennzeichnungen bleiben bei Zutatenänderungen erhalten – Widersprüche zeigt der Bereich „Ernährungskennzeichnung“
   const recipe = recipeBase;
   const suggested = useMemo(() => (kinds.length ? [] : suggestKinds(recipe)), [kinds.length, recipe]);
@@ -181,7 +200,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
 
   const problems: string[] = [];
   if (!title.trim()) problems.push('Titel fehlt');
-  if (servings === undefined && !cake && !recipe.isIdea) problems.push('Portionszahl bitte angeben – sie stand nicht in der Quelle');
+  if (servings === undefined && !cake && !batch && !recipe.isIdea) problems.push('Portionszahl bitte angeben – sie stand nicht in der Quelle');
   if (!recipe.isIdea && kinds.length === 0) problems.push('Mindestens eine Rezeptart wählen');
   const openIssues = ings.filter((i) => i.name.trim() && (toNum(i.amount) === undefined || i.issues.length > 0)).length;
 
@@ -225,6 +244,29 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       setPhotoError(e instanceof Error ? e.message : 'Das Foto konnte nicht gespeichert werden.');
     } finally {
       setPhotoBusy(false);
+    }
+  };
+
+  const [presBusy, setPresBusy] = useState(false);
+  /** Foto für „Anrichten & Präsentieren“ – ebenfalls sofort im Medienspeicher */
+  const pickPresPhoto = async () => {
+    setPhotoError(undefined);
+    let res: ImagePicker.ImagePickerResult;
+    try {
+      res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+    } catch {
+      setPhotoError('Die Fotoauswahl konnte nicht geöffnet werden. Bitte erlaube den Zugriff auf deine Fotos und versuche es erneut.');
+      return;
+    }
+    if (res.canceled || !res.assets[0]) return;
+    setPresBusy(true);
+    try {
+      const ref = await savePhoto(res.assets[0].uri, { width: res.assets[0].width });
+      setPresPhotos((l) => (l.includes(ref) ? l : [...l, ref]));
+    } catch (e) {
+      setPhotoError(e instanceof Error ? e.message : 'Das Foto konnte nicht gespeichert werden.');
+    } finally {
+      setPresBusy(false);
     }
   };
 
@@ -318,8 +360,23 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       {photoError && <Notice tone="pink" icon="alert-circle-outline" text={photoError} testID="photo-error" />}
       <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }} gap={S.lg}>
         <View style={{ gap: 6 }}>
-          <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>{cake ? 'Rezeptmenge' : 'Portionen (Rezeptmenge)'}</Text>
-          {cake ? (
+          <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>{cake || batch ? 'Rezeptmenge' : 'Portionen (Rezeptmenge)'}</Text>
+          {!cake && (
+            <Row gap={6} testID="editor-model">
+              <Chip testID="editor-model-servings" label="Portionen" selected={!batch && !inspiration} onPress={() => { setInspiration(false); setModelChoice(isBatch({ kinds }) ? 'servings' : undefined); }} />
+              <Chip testID="editor-model-batch" label="Original/doppelt" selected={batch && !inspiration} onPress={() => { setInspiration(false); setModelChoice(isBatch({ kinds }) ? undefined : 'batch'); }} />
+              <Chip testID="editor-model-inspiration" label="Nur Inspiration" selected={inspiration} onPress={() => setInspiration(!inspiration)} />
+            </Row>
+          )}
+          {inspiration ? (
+            <Text style={[F.tiny, { color: C.muted, maxWidth: 360 }]} testID="editor-inspiration-note">
+              Ohne Pflichtangaben speicherbar. Erst mit Zutaten und Mengen für Einkauf und Planung nutzbar.
+            </Text>
+          ) : batch ? (
+            <Text style={[F.tiny, { color: C.muted, maxWidth: 360 }]} testID="editor-batch-note">
+              Zutaten = Originalmenge. Beim Anzeigen und Einplanen wählst du Original- oder doppelte Menge – keine Personenzahl nötig.
+            </Text>
+          ) : cake ? (
             <View testID="editor-cake-pieces" style={{ gap: 2 }}>
               <Text style={[F.body, F.num, { fontFamily: FONT[600], color: C.navy }]}>{CAKE_LABEL}</Text>
               <Text style={[F.tiny, { color: C.muted }]}>Zutaten für den ganzen Kuchen</Text>
@@ -347,6 +404,52 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
             <Ionicons name="sparkles-outline" size={16} color={C.navy} />
             <Text style={[F.small, { color: C.navy, textDecorationLine: 'underline' }]}>Vorschlag übernehmen: {suggested.map((k) => KIND_LABEL[k]).join(', ')}</Text>
           </Pressable>
+        )}
+      </View>
+      <View style={{ gap: S.md, backgroundColor: C.card, borderRadius: R.lg, padding: S.lg, borderWidth: 1, borderColor: C.line }} testID="editor-moments">
+        <Pressable testID="editor-moments-toggle" accessibilityRole="button" aria-expanded={momentsOpen} onPress={() => setMomentsOpen(!momentsOpen)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 }}>
+          <Ionicons name="sparkles-outline" size={20} color={C.navy} />
+          <View style={{ flex: 1 }}>
+            <Text style={F.h3}>Genussmomente</Text>
+            <Text style={F.tiny}>{inMoments({ moments }) ? [...moments.occasions, ...moments.types].map(momentLabel).join(' · ') : 'Optional: für besondere Anlässe, Gastgeben und Buffet'}</Text>
+          </View>
+          <Ionicons name={momentsOpen ? 'chevron-up' : 'chevron-down'} size={20} color={C.muted} />
+        </Pressable>
+        {!momentsOpen && suggestedMoments && !inMoments({ moments }) && (
+          <Pressable testID="editor-moments-suggest" accessibilityRole="button" onPress={() => { setMoments(suggestedMoments); setMomentsOpen(true); }} style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+            <Ionicons name="sparkles-outline" size={16} color={C.navy} />
+            <Text style={[F.small, { color: C.navy, textDecorationLine: 'underline' }]}>Vorschlag: {[...suggestedMoments.occasions, ...suggestedMoments.types].map(momentLabel).join(', ')}</Text>
+          </Pressable>
+        )}
+        {momentsOpen && (
+          <>
+            {suggestedMoments && !inMoments({ moments }) && (
+              <Button testID="editor-moments-suggest" small kind="soft" icon="sparkles-outline" label={`Vorschlag übernehmen: ${[...suggestedMoments.occasions, ...suggestedMoments.types].map(momentLabel).join(', ')}`} onPress={() => setMoments(suggestedMoments)} />
+            )}
+            <MomentPicker value={moments} onChange={setMoments} all={allRecipes} suggested={suggestedMoments} testID="editor-moments-picker" />
+            <View style={{ gap: 6 }} testID="editor-presentation">
+              <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Anrichten & Präsentieren (optional)</Text>
+              <AutoGrowInput
+                testID="editor-presentation-text"
+                value={presText}
+                onChangeText={setPresText}
+                placeholder="z. B. Dip in einer flachen Schale mit Olivenöl-Spirale, Kräutern und Granatapfelkernen servieren …"
+                placeholderTextColor={C.placeholder}
+                accessibilityLabel="Anrichten und Präsentieren"
+                minHeight={72}
+                style={{ borderRadius: R.md, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, padding: 12, fontSize: 16, color: C.navy, fontFamily: FONT[500] }}
+              />
+              <Row gap={8}>
+                {presPhotos.map((u, i) => (
+                  <View key={u}>
+                    <RecipePhoto uri={u} style={{ width: 76, height: 76, borderRadius: R.sm, backgroundColor: C.sandDeep }} fallback={<View style={{ width: 76, height: 76, borderRadius: R.sm, backgroundColor: C.sandDeep }} />} />
+                    <PhotoX testID={`editor-pres-photo-remove-${i}`} label={`Präsentationsfoto ${i + 1} entfernen`} small onPress={() => setPresPhotos(presPhotos.filter((x) => x !== u))} />
+                  </View>
+                ))}
+                <Button testID="editor-pres-photo" small kind="ghost" icon="image-outline" label={presBusy ? 'Foto wird gespeichert …' : 'Foto zur Präsentation'} disabled={presBusy} onPress={pickPresPhoto} />
+              </Row>
+            </View>
+          </>
         )}
       </View>
       <DietSection recipe={recipe} onOverride={setOverride} />

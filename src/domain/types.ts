@@ -125,6 +125,12 @@ export interface Recipe {
    * picks: Zutat-ID des Originals → gewähltes Lebensmittel.
    */
   swap?: { base: { ingredients: Ingredient[]; steps: string[] }; picks: Record<string, string> };
+  /** Genussmomente: Anlässe und Rezeptarten (Mehrfachauswahl, eigene als „c:Name“) – leer = nur normale Übersicht */
+  moments?: import('./moments').Moments;
+  /** „Anrichten & Präsentieren“: Hinweise und Fotos zur Präsentation */
+  presentation?: { text?: string; photos?: string[] };
+  /** ausdrücklich gewähltes Mengenmodell (sonst aus der Rezeptart): Portionen oder Rezeptmenge */
+  amountModel?: 'servings' | 'batch';
   /** Gehört zur gemeinsamen Familiensammlung */
   familyId?: string;
   ownerId?: string;
@@ -178,6 +184,8 @@ export interface PlanEntry {
   variantFor?: Record<string, string>;
   /** Vorschlag eines Familienmitglieds (noch nicht bestätigt) */
   suggestedBy?: string;
+  /** Rezeptmenge (Salat, Dip, Platte): eigene Verzehrmenge in g – nur sie zählt für die persönlichen Ziele */
+  eatGrams?: number;
 }
 
 export interface PrepBatch {
