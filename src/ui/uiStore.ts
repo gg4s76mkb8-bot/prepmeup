@@ -39,12 +39,18 @@ export type Route =
   | { name: 'help' }
   | { name: 'family' };
 
+/** Tag und Mahlzeit, in die ein neu angelegtes Rezept direkt eingeplant wird */
+export interface PlanTarget {
+  day: number;
+  slot: Slot;
+}
+
 export type SheetState =
   | { type: 'picker'; day: number; slot: Slot; mode: 'add' | 'swap'; entryId?: string }
   | { type: 'entry'; entryId: string }
   | { type: 'batch'; batchId?: string; recipeId?: string }
-  | { type: 'editor'; recipeId?: string; draft?: RecipeDraft; /** neues Rezept direkt für die Genussmomente */ moments?: boolean }
-  | { type: 'import'; initialText?: string; /** Einstieg aus dem Plus-Menü */ start?: 'link' | 'instagram' | 'bring' | 'shots' }
+  | { type: 'editor'; recipeId?: string; draft?: RecipeDraft; /** aus einer offenen Mahlzeit: nach dem Speichern dort einplanen */ planFor?: PlanTarget; /** neues Rezept direkt für die Genussmomente */ moments?: boolean }
+  | { type: 'import'; planFor?: PlanTarget; initialText?: string; /** Einstieg aus dem Plus-Menü */ start?: 'link' | 'instagram' | 'bring' | 'shots' }
   | { type: 'share'; title: string; text: string; hint?: string }
   | { type: 'print' }
   | { type: 'event'; eventId?: string; scope: 'me' | 'family'; date?: string }

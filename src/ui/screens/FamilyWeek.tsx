@@ -18,18 +18,44 @@ import { useAllRecipes, useFamilyCtx } from '../people';
 import { C, F, FONT, R, S } from '../theme';
 import { useUi } from '../uiStore';
 
+/** Kompakt: eine Zeile „Planen für · …“ – die Auswahl klappt erst beim Antippen auf. */
 export function AudiencePicker() {
   const ui = useUi();
   const fam = useFamilyCtx();
+  const [open, setOpen] = useState(false);
   if (!fam.active) return null;
   return (
     <View style={{ gap: S.sm }} testID="audience-picker">
-      <Text style={F.eyebrow}>Für wen planst du?</Text>
-      <Row>
-        {(Object.keys(AUDIENCE_LABEL) as Audience[]).map((a) => (
-          <Chip key={a} testID={`audience-${a}`} label={AUDIENCE_LABEL[a]} selected={ui.audience === a} onPress={() => ui.setAudience(a, a === 'custom' && !ui.custom.length ? [fam.myId] : undefined)} />
-        ))}
-      </Row>
+      <Pressable
+        testID="audience-toggle"
+        accessibilityRole="button"
+        aria-expanded={open}
+        accessibilityLabel={`Planen für: ${AUDIENCE_LABEL[ui.audience]} – ändern`}
+        onPress={() => setOpen(!open)}
+        style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: S.sm, minHeight: 40, alignSelf: 'flex-start', paddingHorizontal: S.md, borderRadius: R.pill, backgroundColor: C.card, borderWidth: 1, borderColor: C.line }, pressed && { opacity: 0.75 }]}
+      >
+        <Ionicons name="people-outline" size={17} color={C.navy} />
+        <Text style={[F.small, { color: C.navy }]}>
+          Planen für · <Text style={{ fontFamily: FONT[700] }}>{AUDIENCE_LABEL[ui.audience]}</Text>
+        </Text>
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color={C.navy} />
+      </Pressable>
+      {open && (
+        <Row>
+          {(Object.keys(AUDIENCE_LABEL) as Audience[]).map((a) => (
+            <Chip
+              key={a}
+              testID={`audience-${a}`}
+              label={AUDIENCE_LABEL[a]}
+              selected={ui.audience === a}
+              onPress={() => {
+                ui.setAudience(a, a === 'custom' && !ui.custom.length ? [fam.myId] : undefined);
+                if (a !== 'custom') setOpen(false);
+              }}
+            />
+          ))}
+        </Row>
+      )}
       {ui.audience === 'custom' && (
         <Row>
           {(fam.family?.members ?? []).filter((m) => m.status === 'active').map((m) => (

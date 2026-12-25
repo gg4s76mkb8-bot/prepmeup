@@ -16,6 +16,7 @@ import { uid } from '../../domain/dates';
 import { fetchInstagramOEmbed, ideaFromLink } from '../../domain/instagram';
 import { computeNeeds } from '../../domain/needs';
 import { Recipe, Unit } from '../../domain/types';
+import { planAfterSave } from '../hooks';
 import { amountMissing, fmtAmount } from '../../domain/units';
 import { AmountFixCard } from '../AmountFix';
 import { BatchNutritionCard, MomentPicker } from '../moments';
@@ -334,7 +335,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     const r = withSwaps({ ...base, importInfo: info, photoUri: kept, photoCandidates: swapPhoto(base.photoCandidates, base.photoUri, kept), title: title.trim() || base.title }, Object.fromEntries(pickList.map((p) => [p.ingredientId, p.opt.foodId])));
     if (toFamily && famOk) upsertFam({ ...r, familyId: fam.family?.id });
     else store.upsertRecipe(r);
-    const msg = 'Rezept gespeichert';
+    const msg = !(toFamily && famOk) && planAfterSave(s.planFor, r) ? 'Rezept gespeichert und eingeplant' : 'Rezept gespeichert';
     ui.close();
     ui.openRecipe(r.id);
     ui.showToast(msg);
@@ -684,7 +685,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
           <Pressable
             testID="import-edit"
             accessibilityRole="button"
-            onPress={() => ui.open({ type: 'editor', draft: { ...draft, catOverrides: overrides, title, servings: cake ? CAKE_PIECES : servingsSet ? servings : batch ? 1 : draft.servings, photoUri: photo, kinds, mealTypes: slotsOfKinds(kinds), moments: cleanMoments(moments) } })}
+            onPress={() => ui.open({ type: 'editor', planFor: s.planFor, draft: { ...draft, catOverrides: overrides, title, servings: cake ? CAKE_PIECES : servingsSet ? servings : batch ? 1 : draft.servings, photoUri: photo, kinds, mealTypes: slotsOfKinds(kinds), moments: cleanMoments(moments) } })}
             style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}
           >
             <Ionicons name="create-outline" size={18} color={C.navy} />

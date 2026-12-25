@@ -257,35 +257,81 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
 
   // ── Wochenplan ──
   await id('tab-woche').click();
-  // ── Wochenübersicht: Struktur, Menü, kompakte Hinweise ──
+  // ── Wochenübersicht: erst planen, dann optimieren ──
   {
     check((await id('week-label').innerText()).match(/^\d+\. (\p{L}+\. )?– \d+\. \p{L}+/u) !== null, `Kalenderwoche kompakt („${await id('week-label').innerText()}“)`);
-    const order = await page.evaluate(() => ['week-label', 'day-strip', 'goals-week', 'day-plan', 'action-shopping'].map((t) => document.querySelector(`[data-testid="${t}"]`)?.getBoundingClientRect().top ?? -1));
-    check(order.every((y, i) => y >= 0 && (i === 0 || y > order[i - 1])), 'Reihenfolge: Woche → Wochentage → Ziele → Mahlzeiten → Einkaufsliste');
+    const order = await page.evaluate(() => ['week-label', 'day-strip', 'goals-week', 'week-mode', 'day-plan', 'mealprep', 'action-shopping'].map((t) => document.querySelector(`[data-testid="${t}"]`)?.getBoundingClientRect().top ?? -1));
+    check(order.every((y, i) => y >= 0 && (i === 0 || y > order[i - 1])), 'Reihenfolge: Woche → Tage → Ziele → Tag/Woche → Mahlzeiten → Meal Prep → Einkaufsliste');
+    check(order[4] < 640, `Mahlzeiten direkt sichtbar, ohne durch Hinweise zu scrollen (Tag beginnt bei ${Math.round(order[4])} px)`);
     for (const t of ['goal-bar-protein', 'goal-bar-veg', 'goal-bar-fruit']) check(/Prozent des Wochenziels geplant/.test(await id(t).getAttribute('aria-label')), `Wochenziel ${t.replace('goal-bar-', '')}: geplanter Fortschritt in %`);
-    check((await id('goals-week').innerText()).includes('Geplante Werte, noch nicht gegessen'), 'Ziele als geplante (nicht verzehrte) Werte gekennzeichnet');
+    const gbox = await id('goals-week').boundingBox();
+    const gy = await page.evaluate(() => ['goal-bar-protein', 'goal-bar-veg', 'goal-bar-fruit'].map((t) => Math.round(document.querySelector(`[data-testid="${t}"]`).getBoundingClientRect().top)));
+    check(new Set(gy).size === 1 && gbox.height < 140, `Wochenziele kompakt nebeneinander (${Math.round(gbox.height)} px hoch)`);
+    const gtext = await id('goals-week').innerText();
+    check(/geplant/.test(gtext) && !/Mit kleinen Ergänzungen/.test(gtext), 'Ziele als geplante Werte gekennzeichnet, ohne Motivationstext');
     check((await id('goals-detail').count()) === 0, 'Weitere Nährwerte erst beim Antippen');
-    check((await page.locator('[data-testid="action-print"], [data-testid="share-week"], [data-testid="action-import"]').count()) === 0, 'Drucken, Teilen, Import nicht als große Buttons, sondern im Menü');
+    check((await page.locator('[data-testid="action-print"], [data-testid="share-week"], [data-testid="action-import"], [data-testid="rule-badges"]').count()) === 0, 'Drucken, Teilen, Import, Verträglichkeiten nicht dauerhaft sichtbar, sondern im Menü');
+    check((await page.locator('text=Rezept finden').count()) === 0 && (await page.locator('text=Importieren').count()) === 0, 'Keine wiederkehrenden Buttons „Rezept finden“/„Importieren“ an offenen Mahlzeiten');
     await id('week-menu').click();
     const menu = await id('week-menu-list').innerText();
     await page.waitForTimeout(450);
     await shot('05e-woche-menue');
-    check(['Rezept importieren', 'Woche neu vorschlagen', 'Woche teilen', 'Drucken', 'Meal Prep planen', 'Mahlzeit hinzufügen'].every((x) => menu.includes(x)), 'Drei-Punkte-Menü: Import, Neu vorschlagen, Teilen, Drucken, Meal Prep');
+    check(['Rezept importieren', 'Woche', 'Verträglichkeiten ansehen', 'Woche teilen', 'drucken', 'Meal Prep planen', 'Mahlzeit hinzufügen'].every((x) => menu.includes(x)) && /Woche (automatisch planen|neu vorschlagen)/.test(menu), 'Drei-Punkte-Menü: automatisch planen, Mahlzeit, Import, Meal Prep, Verträglichkeiten, Teilen, Drucken');
+    await id('menu-rules').click();
+    await id('rules-detail').waitFor();
+    check(/Histaminarm|Glutenfrei|Gesperrt/.test(await id('rules-detail').innerText()), 'Menü → „Verträglichkeiten ansehen“ zeigt aktive Regeln');
+    await id('sheet-close').click();
+    await page.waitForTimeout(250);
+    await id('week-menu').click();
     await id('menu-propose-week').click();
     await page.waitForTimeout(400);
-    check((await id('draft-banner').count()) === 1 && (await id('draft-banner').innerText()).includes('Dein Wochenentwurf ist bereit.'), 'Kompakte Entwurfsleiste nach „Woche neu vorschlagen“');
+    check((await id('draft-row').count()) === 1 && (await id('draft-row').innerText()).includes('Wochenentwurf bearbeiten') && (await id('draft-banner').count()) === 0, 'Entwurf als kompakte Zeile „Wochenentwurf bearbeiten“');
+    check((await id('draft-status').innerText()).includes('Entwurf'), 'Status „Entwurf“ am Tag eindeutig erkennbar');
+    await id('draft-row').click();
+    await id('draft-banner').waitFor();
+    const ds = await id('draft-banner').innerText();
+    check(['Plan übernehmen', 'Woche neu vorschlagen', 'Entwurf bearbeiten', 'Fixierte Mahlzeiten'].every((x) => ds.includes(x)), 'Entwurf-Sheet: übernehmen, neu vorschlagen, bearbeiten – fixierte bleiben');
+    await page.waitForTimeout(350);
+    await shot('05g-woche-entwurf');
+    await id('draft-edit').click();
+    await page.waitForTimeout(250);
+    check((await id('draft-banner').count()) === 0 && (await id('draft-row').count()) === 1, 'Entwurf bleibt Entwurf (nicht automatisch übernommen)');
     if (await id('plan-hints').count()) {
-      check((await page.locator('[data-testid^="hint-"]').count()) === 0, 'Hinweise zusammengefasst und eingeklappt');
+      check((await page.locator('[data-testid^="hint-"]').count()) === 0, 'Planungshinweise in einer geschlossenen Zeile');
+      check(/^Planungshinweise · /.test((await id('plan-hints-count').innerText()).trim()), `Zeile „${(await id('plan-hints-count').innerText()).replace(/\s+/g, " ").trim()}“`);
       await id('plan-hints-toggle').click();
-      check((await page.locator('[data-testid^="hints-"]').count()) >= 1, 'Hinweise aufgeklappt, nach Ursache gruppiert');
+      check((await page.locator('[data-testid^="hints-"]').count()) >= 1, 'Hinweise aufgeklappt, nach Art gruppiert');
+      check((await page.locator('[data-testid^="hint-missing"]').count()) <= 1, 'Offene Mahlzeiten höchstens als eine zusammengefasste Meldung');
+      await id('plan-hints').scrollIntoViewIfNeeded();
       await shot('05b-woche-hinweise');
       await id('plan-hints-toggle').click();
     }
-    if (await id('rule-badges').count()) {
-      await id('rule-badges').click();
-      check(/Histaminarm|Glutenfrei|Gesperrt/.test(await id('rules-detail').innerText()), '„Deine Verträglichkeiten“ zeigt aktive Regeln beim Antippen');
-      await id('rule-badges').click();
+    // Verträglichkeitskonflikt direkt an der Mahlzeit
+    let conflictDay = -1;
+    for (let d = 0; d < 7 && conflictDay < 0; d++) {
+      await id(`day-${d}`).click();
+      if (await page.locator('[data-testid^="meal-check-"]').count()) conflictDay = d;
     }
+    if (conflictDay >= 0) {
+      const pill = page.locator('[data-testid^="meal-check-"]').first();
+      check(/\d+ Zutat(en)? prüfen/.test(await pill.innerText()), `Hinweis an der Mahlzeit: „${(await pill.innerText()).replace(/\s+/g, " ").trim()}“`);
+      await pill.click();
+      await id('check-sheet').waitFor();
+      check((await id('check-list').innerText()).trim().length > 10 && (await id('check-swap').count()) === 1, 'Antippen zeigt Zutaten, Gründe und Alternative');
+      await page.waitForTimeout(350);
+      await shot('05h-woche-zutaten-pruefen');
+      await id('sheet-close').click();
+      await page.waitForTimeout(250);
+    } else console.log('  (kein Verträglichkeitskonflikt im Plan – Hinweis an der Mahlzeit nicht geprüft)');
+    // Wochenübersicht auf dem Smartphone
+    await id('week-mode').locator('text=Wochenübersicht').click();
+    await page.waitForTimeout(250);
+    check((await page.locator('[data-testid^="grid-day-"]').count()) === 7 && (await id('day-plan').count()) === 0, 'Wochenübersicht: alle sieben Tage untereinander');
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Wochenübersicht ohne horizontales Scrollen');
+    await shot('05f-woche-uebersicht');
+    await id('grid-day-2').click();
+    await page.waitForTimeout(250);
+    check((await id('day-2').getAttribute('aria-selected')) === 'true' && (await id('day-plan').count()) === 1, 'Tag in der Wochenübersicht antippen → Tagesansicht');
   }
   let total = 0;
   for (let d = 0; d < 7; d++) {
@@ -298,6 +344,35 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await shot('05-woche');
   await id('day-plan').scrollIntoViewIfNeeded();
   await shot('05d-woche-mahlzeiten');
+  // Offene Mahlzeit: kompakte Karte → Bottom Sheet mit vier Wegen
+  {
+    let slotDay = -1;
+    for (let d = 0; d < 7 && slotDay < 0; d++) {
+      await id(`day-${d}`).click();
+      if (await page.locator('[data-testid="add-breakfast"], [data-testid="add-lunch"], [data-testid="add-dinner"], [data-testid="add-snack"]').count()) slotDay = d;
+    }
+    if (slotDay >= 0) {
+      const slotEl = page.locator('[data-testid="add-breakfast"], [data-testid="add-lunch"], [data-testid="add-dinner"], [data-testid="add-snack"]').first();
+      const slotId = await slotEl.getAttribute('data-testid');
+      const sb = await slotEl.boundingBox();
+      check(/Noch offen/.test(await slotEl.innerText()) && sb.height < 80, `Offene Mahlzeit als kompakte Karte (${Math.round(sb.height)} px)`);
+      await slotEl.click();
+      await id('slot-sheet').waitFor();
+      const st = await id('slot-sheet').innerText();
+      check(['Aus meinen Rezepten wählen', 'Passendes Rezept vorschlagen', 'Rezept importieren', 'Neues Rezept erstellen'].every((x) => st.includes(x)), 'Bottom Sheet: wählen, vorschlagen, importieren, neu erstellen');
+      await page.waitForTimeout(350);
+      await shot('05i-woche-mahlzeit-hinzufuegen');
+      await id('slot-suggest').click();
+      await page.waitForTimeout(400);
+      const slot = slotId.replace('add-', '');
+      if (await id('picker-sheet').count()) {
+        check(true, 'Kein passendes Rezept → Auswahl geöffnet');
+        await id('sheet-close').click();
+      } else check((await page.locator(`[data-testid="meal-${slotDay}-${slot}"]`).count()) === 1, 'Passendes Rezept direkt an Tag und Mahlzeit eingeplant');
+      await page.waitForTimeout(250);
+    } else console.log('  (keine offene Mahlzeit im Plan – Bottom Sheet nicht geprüft)');
+    await id('day-0').click();
+  }
   await id('week-goals').click();
   const meter = async () => num(await id('meter-protein').getAttribute('aria-label'));
   const p1 = await meter();
@@ -351,9 +426,34 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('toast').waitFor();
   check((await id('toast').innerText()) === 'Rezept angelegt', 'Importiertes Rezept gespeichert');
 
+  await id('draft-row').click();
   await id('accept-draft').click();
   await page.waitForTimeout(300);
-  check((await id('draft-banner').count()) === 0, 'Entwurfsleiste verschwindet nach der Übernahme');
+  check((await id('draft-row').count()) === 0 && (await id('draft-status').count()) === 0, 'Entwurfszeile und Status verschwinden nach der Übernahme');
+  // Mahlzeit mit unklarer Zutat einplanen → kurzer Hinweis direkt an der Mahlzeit
+  {
+    await id('day-6').click();
+    await id('week-menu').click();
+    await id('menu-add-meal').click();
+    await id('picker-sheet').waitFor();
+    await id('pick-slot-breakfast').click();
+    await id('picker-search').fill('Quark-Bowl');
+    await page.waitForTimeout(200);
+    await page.locator('[data-testid^="pick-r"]').first().click();
+    await page.waitForTimeout(300);
+    const pills = page.locator('[data-testid^="meal-check-6-"]');
+    if (await pills.count()) {
+      check(/\d+ Zutat(en)? prüfen/.test(await pills.first().innerText()), `Hinweis an der Mahlzeit: „${(await pills.first().innerText()).replace(/\s+/g, " ").trim()}“`);
+      await pills.first().click();
+      await id('check-sheet').waitFor();
+      check((await id('check-list').innerText()).trim().length > 10 && (await id('check-swap').count()) === 1, 'Antippen zeigt Zutaten, Gründe und Alternative');
+      await page.waitForTimeout(350);
+      await shot('05h-woche-zutaten-pruefen');
+      await id('sheet-close').click();
+      await page.waitForTimeout(250);
+    } else console.log('  (Quark-Bowl ohne Verträglichkeitshinweis eingeplant)');
+    check((await page.locator('[data-testid^="meal-6-"]').count()) >= 1, 'Mahlzeit über das Menü eingeplant');
+  }
 
 
   // ── Kalender: Symbole statt Icon-Namen ──
@@ -640,7 +740,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     // Verträglichkeiten
     await id('row-tolerances').click();
     await id('tolerance-card').waitFor();
-    check((await id('section-personal').count()) === 0 && (await id('int-histamine').getAttribute('aria-checked')) === 'true' && /Histaminarm/.test(await id('row-tolerances-sub').innerText()), `Verträglichkeiten: Zusammenfassung „${(await id('row-tolerances-sub').innerText()).trim()}“`);
+    check((await id('section-personal').count()) === 0 && (await id('int-histamine').getAttribute('aria-checked')) === 'true' && /Histaminarm/.test(await id('row-tolerances-sub').innerText()), `Verträglichkeiten: Zusammenfassung „${(await id('row-tolerances-sub').innerText()).replace(/\s+/g, " ").trim()}“`);
     check((await id('histamine-mode').count()) === 1 && /ärztlich|Arzt|medizin/i.test(await id('histamine-mode').innerText()), 'Sicherheitshinweis Histamin bleibt sichtbar');
     check(!/Aktiviert den Histaminfilter/.test(await id('tolerance-card').innerText()), 'Allgemeine Erklärungen hinter dem Info-Icon');
     await shot('06g-profil-vertraeglichkeit');
@@ -1122,6 +1222,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await shot('08-familie');
 
   await id('tab-woche').click();
+  check((await id('audience-family').count()) === 0, 'Personenauswahl kompakt als eine Zeile');
+  await id('audience-toggle').click();
   await id('audience-family').click();
   await id('family-week').waitFor();
   await id('family-propose').click();
@@ -1645,6 +1747,24 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(300);
     await id('mealprep-toggle').click();
     check((await id('mealprep').innerText()).includes('Joghurt-Bowl'), 'Wochenplan/Meal Prep nutzt das Rezept mit Alternative');
+    {
+      let pills = 0;
+      for (let d = 0; d < 7 && !pills; d++) {
+        await id(`day-${d}`).click();
+        pills = await page.locator('[data-testid^="meal-check-"]').count();
+      }
+      if (pills) {
+        const pill = page.locator('[data-testid^="meal-check-"]').first();
+        check(/\d+ Zutat(en)? prüfen/.test(await pill.innerText()), `Hinweis direkt an der Mahlzeit: „${(await pill.innerText()).replace(/\s+/g, " ").trim()}“`);
+        await pill.click();
+        await id('check-sheet').waitFor();
+        check((await id('check-list').innerText()).trim().length > 10 && (await id('check-swap').count()) === 1, 'Antippen zeigt Zutaten, Gründe und Alternative');
+        await page.waitForTimeout(350);
+        await shot('05h-woche-zutaten-pruefen');
+        await id('sheet-close').click();
+        await page.waitForTimeout(250);
+      } else console.log('  (Meal-Prep-Woche ohne Verträglichkeitshinweis)');
+    }
     check((await page.locator('[data-testid^="mealprep-"][data-testid*="-"]:not([data-testid="mealprep-toggle"])').count()) >= 0, 'Meal-Prep-Kennzeichnung an der Mahlzeit');
     // zurück zum Original
     await id('tab-rezepte').click();
@@ -2343,6 +2463,10 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('day-goals').waitFor();
     await openDesign();
     await shot('06j-profil-harbor');
+    await id('tab-woche').click();
+    await id('day-plan').waitFor();
+    check((await id('goals-week').count()) === 1 && (await id('week-mode').count()) === 1, 'Harbor Blue: Wochenseite mit Zielen und Tag/Woche-Umschaltung');
+    await shot('05j-woche-harbor');
     await id('tab-rezepte').click();
     await id('cat-moments').click();
     await id('moments-view').waitFor();
@@ -2390,7 +2514,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       await id('tab-woche').click();
       await page.waitForTimeout(300);
       await shot('11-ipad-quer');
-      await id('week-mode').locator('text=Ganze Woche').click();
+      await id('week-mode').locator('text=Wochenübersicht').click();
       await page.waitForTimeout(300);
       const cols = await page.evaluate(() => new Set([0, 1, 2, 3, 4, 5, 6].map((d) => Math.round(document.querySelector(`[data-testid="grid-day-${d}"]`).getBoundingClientRect().top))).size);
       check(cols === 1, 'iPad quer: alle sieben Tage nebeneinander');

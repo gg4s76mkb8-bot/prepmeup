@@ -22,6 +22,7 @@ import { allPhotos, mainPhoto, photoList } from '../../domain/photos';
 import { recipeNutrition } from '../../domain/nutrition';
 import { checkIngredient, glutenOf, rulesOf } from '../../domain/rules';
 import { Ingredient, Recipe, Unit } from '../../domain/types';
+import { planAfterSave } from '../hooks';
 import { LOOSE_UNITS, noFixedAmount, fmtFraction, fmtNum, fractionUnit, parseAmount, unitConversion, unitLabel } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { AutoGrowInput, Button, Chip, Field, IconButton, Notice, Row, Sheet, Stepper, Tag } from '../components';
@@ -70,7 +71,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   };
   const [servings, setServings] = useState<number | undefined>(existing && !existing.isIdea ? existing.servings : draft?.servings ?? (draft || existing?.isIdea ? undefined : 2));
   const [minutes, setMinutes] = useState(numStr(existing?.minutes ?? draft?.minutes));
-  const [kinds, setKinds] = useState<RecipeKind[]>(existing ? kindsOf(existing) : (draft?.kinds ?? kindsFromSlots(draft?.mealTypes ?? [])));
+  const [kinds, setKinds] = useState<RecipeKind[]>(existing ? kindsOf(existing) : (draft?.kinds ?? kindsFromSlots(draft?.mealTypes ?? (s.planFor ? [s.planFor.slot] : []))));
   const mealTypes = useMemo(() => slotsOfKinds(kinds), [kinds]);
   // Kuchen: fest 1 Kuchen = 12 Stücke – keine Portionsänderung, Zutatenmengen = ganzer Kuchen
   const cake = kinds.includes('cake');
@@ -217,7 +218,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
     const removed = !kept && !!existing && !!mainPhoto(existing) ? Date.now() : kept ? undefined : existing?.photoRemovedAt;
     store.upsertRecipe({ ...recipe, photoUri: kept, photoCandidates: recipe.photoCandidates ? [...new Set(keptList)] : undefined, photoRemovedAt: removed });
     ui.close();
-    ui.showToast(existing ? 'Rezept gespeichert' : recipe.isIdea ? 'Als Rezeptidee gespeichert' : 'Rezept angelegt');
+    const planned = !existing && planAfterSave(s.planFor, recipe);
+    ui.showToast(existing ? 'Rezept gespeichert' : recipe.isIdea ? 'Als Rezeptidee gespeichert' : planned ? 'Rezept angelegt und eingeplant' : 'Rezept angelegt');
     ui.openRecipe(recipe.id);
   };
 
