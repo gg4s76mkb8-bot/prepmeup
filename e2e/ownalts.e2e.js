@@ -170,7 +170,7 @@ const salad = (id, title) => ({
   await id(W).waitFor();
   const items = (await page.locator(`[data-testid^="${W}-item-"]`).allInnerTexts()).map((t) => t.trim());
   check(/Feta laktosefrei/.test(items[1] ?? ''), `Eigene Alternative im Rad eines anderen Rezepts, direkt nach dem Original (${items.join(' · ')})`);
-  await pickItem(W, 'own_feta_laktosefrei');
+  check((await id(W).getAttribute('data-value')) === 'own_feta_laktosefrei', 'Eigene Alternative passt zur Laktoseintoleranz und ist automatisch vorausgewählt');
   check((await id(`${W}-amount`).innerText()).includes('150 g Feta laktosefrei'), 'Gemerkte Mengenanpassung (200 g → 150 g) gilt auch hier');
   await id(`${W}-confirm`).click();
   await page.waitForTimeout(300);

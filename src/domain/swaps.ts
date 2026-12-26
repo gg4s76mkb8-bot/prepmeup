@@ -94,13 +94,16 @@ export function swapSuggestions(r: Recipe, rules: DietRules, opts: { includeAll?
     const options = [orig, ...alts].map((o, i) => ({ ...o, props: labels[i] }));
     const origIssues = ok(ing);
     const fitIdx = cands.findIndex((c) => !c.issues.length);
+    // eigene Alternative bevorzugen, wenn sie zu den Unverträglichkeiten passt (nie eine mit Konflikt)
+    const ownIdx = cands.findIndex((c) => mine.has(c.id) && !c.issues.length);
     out.push({
       ingredientId: ing.id,
       from: ing.name,
       reason: origIssues.length ? 'passt nicht zu deinem Profil' : 'Alternative möglich',
       level: origIssues.some((x) => x.level === 'block') ? 'block' : 'review',
       options,
-      best: origIssues.length && fitIdx >= 0 ? fitIdx + 1 : 0,
+      best: origIssues.length && ownIdx >= 0 ? ownIdx + 1 : origIssues.length && fitIdx >= 0 ? fitIdx + 1 : 0,
+      preferred: ownIdx >= 0 ? ownIdx + 1 : undefined,
     });
   }
   return out;

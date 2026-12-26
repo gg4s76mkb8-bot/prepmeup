@@ -123,6 +123,11 @@ export interface AltSuggestion {
   options: AltOption[];
   /** vorausgewählte Option (passendste Alternative) */
   best: number;
+  /**
+   * Eigene, dauerhaft gemerkte Alternative, die zum Profil passt (ohne Konflikt) – wird im Rad
+   * vorausgewählt, solange für dieses Rezept noch nichts gewählt ist.
+   */
+  preferred?: number;
 }
 
 const round = (v: number, unit: Unit) => (unit === 'g' || unit === 'ml' ? (v >= 50 ? Math.round(v / 5) * 5 : Math.round(v)) : Math.round(v * 4) / 4);

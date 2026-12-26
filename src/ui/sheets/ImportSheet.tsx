@@ -645,7 +645,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                     <AltWheel
                       s={alt}
                       testID={`import-alt-wheel-${i.id}`}
-                      initial={picked ? optKey(picked) : undefined}
+                      initial={picked ? optKey(picked) : alt.preferred !== undefined ? optKey(alt.options[alt.preferred]) : undefined}
                       onConfirm={(o) => {
                         setPicks((p) => {
                           const n = { ...p };

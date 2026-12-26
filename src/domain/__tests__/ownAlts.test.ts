@@ -57,6 +57,21 @@ describe('Eigene Zutatenalternativen', () => {
     expect(searchFoods('feta lak')[0].id).toBe(fetaLf.id);
   });
 
+  it('Vorauswahl: eigene Alternative nur, wenn sie zum Profil passt', () => {
+    registerOwn({ [fetaLf.id]: fetaLf }, { [alt.id]: alt });
+    const r = recipe('r2', 'Ofengemüse mit Feta');
+    const pick = (rules: DietRules) => swapSuggestions(r, rules).find((x) => x.ingredientId === 'i1')!;
+    // Laktoseintoleranz: passt ⇒ vorausgewählt (auch vor Tofu, der ebenfalls passt)
+    expect(pick(lactose).preferred).toBe(1);
+    expect(pick(lactose).best).toBe(1);
+    // ohne Einschränkung: gemerkte Gewohnheit wird ebenfalls vorgeschlagen
+    expect(pick(defaultRules()).preferred).toBe(1);
+    // Histaminintoleranz: laktosefreier Feta bleibt histaminreich ⇒ keine Vorauswahl, passendere Alternative als Empfehlung
+    const strict = pick({ ...lactose, histamine: 'strict' });
+    expect(strict.preferred).toBeUndefined();
+    expect(strict.options[strict.best].foodId).not.toBe(fetaLf.id);
+  });
+
   it('Übernahme aktualisiert Zutaten, Schritte, Nährwerte, Labels und Einkaufsliste – Original bleibt wiederherstellbar', () => {
     registerOwn({ [fetaLf.id]: fetaLf }, { [alt.id]: { ...alt, ratio: 0.75 } });
     const r = recipe('r1', 'Feta-Salat');

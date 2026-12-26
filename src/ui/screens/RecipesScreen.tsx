@@ -262,7 +262,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
                   s={alt}
                   ing={originalOf(r).ingredients.find((x) => x.id === i.id)}
                   testID={`alt-wheel-${i.id}`}
-                  initial={picked ? altKey(picked) : 'orig'}
+                  initial={picked ? altKey(picked) : alt.preferred !== undefined ? altKey(alt.options[alt.preferred]) : 'orig'}
                   onConfirm={(o) => {
                     pickAlt(i.id, o);
                     setOpenAlt(undefined);
