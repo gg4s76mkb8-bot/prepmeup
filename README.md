@@ -438,9 +438,24 @@ Allgemeine Hinweise zu Gluten/Zöliakie stehen im Profil; konkrete Hinweise je Z
 
 ### Aus Bring! importieren
 
-Bring! bietet keine öffentliche Schnittstelle, um Rezepte eines Kontos auszulesen. Prepmeup fragt deshalb keine Bring!-Zugangsdaten ab und nutzt keine inoffiziellen Schnittstellen. Über „Aus Bring! importieren“ im Import:
+| Screenshots | Text prüfen | Rezept | Gespeichert |
+| --- | --- | --- | --- |
+| ![Screenshots](docs/screenshots/40-bring-screenshots.png) | ![Text](docs/screenshots/41-bring-text.png) | ![Rezept](docs/screenshots/42-bring-rezept.png) | ![Gespeichert](docs/screenshots/43-bring-gespeichert.png) |
 
-1. **Teilen-Link:** In Bring! Rezept öffnen → Teilen → Link einfügen (oder direkt an Prepmeup teilen). Enthält der Link die Originalseite (Parameter `url`), lädt Prepmeup diese wie jeden Weblink – mit Foto (dauerhaft im Medienspeicher), Zutaten, Mengen, Portionen, Schritten und Zeit. Nährwerte, Badges, Hinweise und Alternativen werden automatisch berechnet.
+Bring! bietet keine öffentliche Schnittstelle, um Rezepte eines Kontos auszulesen. Prepmeup fragt deshalb keine Bring!-Zugangsdaten ab und nutzt keine inoffiziellen Schnittstellen.
+
+**Geführter Import über Screenshots** („+“ → „Bring!-Rezept importieren“ oder „Aus Bring! importieren“). Es gibt kein Linkfeld. Oben zeigt eine dezente Fortschrittsanzeige „Screenshots → Text → Rezept“, der aktive Schritt steht in der Akzentfarbe des gewählten Designs. Die Hauptaktion liegt jeweils in der fixierten Leiste am unteren Rand. Sie verdeckt keine Inhalte, und beim Schrittwechsel öffnet sich die neue Ansicht oben.
+
+1. **Screenshots hinzufügen:** mehrere Bilder auf einmal, nummerierte Vorschau, Entfernen über ×. Hauptaktion: „Text aus Screenshots lesen“. Die Erkennung läuft auf dem Gerät. In der App ohne Texterkennung geht es mit „Weiter zum Text“ weiter (Live Text kopieren und einfügen).
+2. **Erkannten Text prüfen:** Der Text lässt sich korrigieren. Hauptaktion: „Text optimieren“.
+3. **Rezept überprüfen:** Titel (lange Namen werden umbrochen), Zutaten, Mengen, Einheiten und Zubereitung. Fehlende Angaben lassen sich gezielt ergänzen, Mengenvorschläge und Alternativen bleiben erhalten. Hauptaktion: „Rezept speichern“.
+4. **„Dein Rezept wurde gespeichert!“:** Danach öffnet sich das Rezept.
+
+Beim Zurückgehen („‹ Screenshots“, „‹ Text“) bleiben Screenshots und korrigierter Text erhalten. Bereits gelesene Screenshots werden nicht erneut gelesen, nur neu hinzugefügte. Texterkennung, Aufbereitung und Speicherung sind dieselben wie beim übrigen Import. Test: `npm run test:e2e-bring` (Smartphone, iPad, Candy und Harbor).
+
+Daneben gibt es weiterhin:
+
+1. **Teilen-Link** (über „Rezept über Link importieren“): In Bring! Rezept öffnen → Teilen → Link einfügen (oder direkt an Prepmeup teilen). Enthält der Link die Originalseite (Parameter `url`), lädt Prepmeup diese wie jeden Weblink – mit Foto (dauerhaft im Medienspeicher), Zutaten, Mengen, Portionen, Schritten und Zeit. Nährwerte, Badges, Hinweise und Alternativen werden automatisch berechnet.
 2. **Eigene Bring!-Rezepte und Vorlagen:** Der Teilen-Link aus der App ist ein Kurzlink (`getbring.onelink.me/…`). Er führt auf Inhalte, die Bring! nur angemeldet in der eigenen App freigibt. Prepmeup erkennt solche Links und führt direkt zum Text-/Screenshot-Import: Zutaten und Schritte in Bring! kopieren oder einen Screenshot wählen.
 
 Fehlende Angaben werden markiert, nie erfunden. Ist ein Rezept schon vorhanden (gleiche Originalseite oder gleicher Titel), weist der Import darauf hin. Mehrere Rezepte werden nacheinander übernommen. Der Export Prepmeup → Bring! bleibt unverändert.
@@ -474,7 +489,7 @@ Weitere Wege:
 
 ![Mehrere Screenshots](docs/screenshots/23a-import-mehrere-screenshots.png)
 
-**Screenshots aus Apps (z. B. Bring!-Vorlagen):** Zutat und Menge dürfen in getrennten Zeilen stehen („Brokkoli“ / „250 g“) oder nebeneinander. Bedienelemente („Zurück“, „Zur Liste hinzufügen“, Portionsregler) werden entfernt, „4 Portionen“ wird zur Portionszahl. Vor der Erkennung wird das Bild vergrößert, in Graustufen umgewandelt und im Kontrast verstärkt (Dunkelmodus wird erkannt); typische Lesefehler bei Mengen werden korrigiert (z. B. „%“ → „½“, „250 9“ → „250 g“). Getestet mit nachgestellten Vorlagen-Screenshots (hell und dunkel) und mit echten Bring!-Screenshots einer Vorlage (3 Bilder: Beschreibung mit Fließtext-Zubereitung, Zutaten-Kacheln mit heller Schrift, „Das hast du vermutlich“): Titel, Portionen, alle 10 Zutaten mit Mengen (auch „Gute Prise“ → 1 Prise, „Ein Schuss“ → 1 Schuss) und 5 Zubereitungsschritte; Nährwertangaben, Bedienelemente und Überlappungen beim Scrollen werden entfernt. Die Bildvorbereitung vergleicht jeden Punkt mit seinem Hintergrund (ohne Schriftpunkte) – so wird helle Schrift auf farbigen Kacheln genauso gelesen wie dunkle Schrift auf hellem Grund. Grenzen: Ein Komma in sehr kleiner grauer Schrift kann verloren gehen („1,5 TL“ → „15 TL“) – deshalb erst prüfen, dann „Text aufbereiten“.
+**Screenshots aus Apps (z. B. Bring!-Vorlagen):** Zutat und Menge dürfen in getrennten Zeilen stehen („Brokkoli“ / „250 g“) oder nebeneinander. Bedienelemente („Zurück“, „Zur Liste hinzufügen“, Portionsregler) werden entfernt, „4 Portionen“ wird zur Portionszahl. Vor der Erkennung wird das Bild vergrößert, in Graustufen umgewandelt und im Kontrast verstärkt (Dunkelmodus wird erkannt); typische Lesefehler bei Mengen werden korrigiert (z. B. „%“ → „½“, „250 9“ → „250 g“). Getestet mit nachgestellten Vorlagen-Screenshots (hell und dunkel) und mit echten Bring!-Screenshots einer Vorlage (3 Bilder: Beschreibung mit Fließtext-Zubereitung, Zutaten-Kacheln mit heller Schrift, „Das hast du vermutlich“): Titel, Portionen, alle 10 Zutaten mit Mengen (auch „Gute Prise“ → 1 Prise, „Ein Schuss“ → 1 Schuss) und 5 Zubereitungsschritte; Nährwertangaben, Bedienelemente und Überlappungen beim Scrollen werden entfernt. Die Bildvorbereitung vergleicht jeden Punkt mit seinem Hintergrund (ohne Schriftpunkte) – so wird helle Schrift auf farbigen Kacheln genauso gelesen wie dunkle Schrift auf hellem Grund. Grenzen: Ein Komma in sehr kleiner grauer Schrift kann verloren gehen („1,5 TL“ → „15 TL“) – deshalb erst prüfen, dann „Text aufbereiten“ bzw. „Text optimieren“.
 
 | Vorlage (nachgestellt) | Ergebnis |
 |---|---|

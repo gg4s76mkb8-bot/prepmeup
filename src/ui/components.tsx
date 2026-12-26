@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { createContext, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Modal,
   Platform,
@@ -453,6 +453,7 @@ export function Sheet({
   children,
   footer,
   testID,
+  scrollKey,
 }: {
   visible: boolean;
   title: string;
@@ -460,9 +461,15 @@ export function Sheet({
   children: React.ReactNode;
   footer?: React.ReactNode;
   testID?: string;
+  /** Wechselt der Wert (z. B. nächster Schritt), springt die Ansicht an den Anfang */
+  scrollKey?: string;
 }) {
   const insets = useSafeAreaInsets();
   const [scrollLocked, setScrollLocked] = useState(false);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  useEffect(() => {
+    if (scrollKey !== undefined) scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [scrollKey]);
   return (
     <Modal
       visible={visible}
@@ -479,7 +486,7 @@ export function Sheet({
             </Text>
             <IconButton testID="sheet-close" icon="close" label="Schließen" onPress={onClose} bg={C.coast} />
           </View>
-          <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.lg, paddingBottom: 40 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" scrollEnabled={!scrollLocked}>
+          <ScrollView ref={scrollRef} contentContainerStyle={{ padding: S.lg, gap: S.lg, paddingBottom: 40 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" scrollEnabled={!scrollLocked}>
             <ScrollLock.Provider value={setScrollLocked}>{children}</ScrollLock.Provider>
           </ScrollView>
           {footer ? <View style={[st.sheetFoot, { paddingBottom: Math.max(insets.bottom, 12) }]}>{footer}</View> : null}

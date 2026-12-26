@@ -110,6 +110,50 @@ function Steps({ phase }: { phase: Phase }) {
   );
 }
 
+type WizStep = 'shots' | 'text' | 'recipe';
+const WIZ: { id: WizStep; label: string }[] = [
+  { id: 'shots', label: 'Screenshots' },
+  { id: 'text', label: 'Text' },
+  { id: 'recipe', label: 'Rezept' },
+];
+
+/** Bring!-Import: dezente Fortschrittsanzeige „Screenshots → Text → Rezept“ – aktiver Schritt in der Akzentfarbe */
+function BringProgress({ at }: { at: WizStep }) {
+  const idx = WIZ.findIndex((w) => w.id === at);
+  return (
+    <Row gap={6} testID="bring-progress" style={{ flexWrap: 'nowrap', alignSelf: 'center' }}>
+      {WIZ.map((w, i) => {
+        const active = i === idx;
+        const done = i < idx;
+        return (
+          <React.Fragment key={w.id}>
+            <View
+              testID={`bring-progress-${w.id}`}
+              accessibilityLabel={`Schritt ${i + 1} von 3: ${w.label}${active ? ' (aktuell)' : done ? ' (erledigt)' : ''}`}
+              aria-current={active ? 'step' : undefined}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: R.pill, backgroundColor: active ? C.pink : 'transparent' }}
+            >
+              {done && <Ionicons name="checkmark" size={13} color={C.navy} />}
+              <Text style={{ fontFamily: FONT[active ? 700 : 500], fontSize: 13, color: active ? C.ink : done ? C.navy : C.muted }}>{w.label}</Text>
+            </View>
+            {i < WIZ.length - 1 && <Ionicons name="chevron-forward" size={12} color={C.muted} accessibilityElementsHidden />}
+          </React.Fragment>
+        );
+      })}
+    </Row>
+  );
+}
+
+/** Zurück zum vorherigen Schritt – Eingaben bleiben erhalten */
+function BackLink({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable testID="bring-back" accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}>
+      <Ionicons name="chevron-back" size={16} color={C.navy} />
+      <Text style={[F.small, { color: C.navy }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 /** Auswahl-Pille wie in der Vorlage: gewählt = Navy mit Häkchen, sonst weiß. */
 function PillChoice({ label, on, onPress, testID }: { label: string; on: boolean; onPress: () => void; testID?: string }) {
   return (
@@ -158,6 +202,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     if (draft && stepKeys.length !== draft.steps.length) setStepKeys(draft.steps.map(() => uid('s')));
   }, [draft, stepKeys.length]);
   const [title, setTitle] = useState('');
+  const [titleH, setTitleH] = useState(36);
   const [servings, setServings] = useState(2);
   const [servingsSet, setServingsSet] = useState(false);
   const [photo, setPhoto] = useState<string | undefined>();
@@ -172,6 +217,12 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const [toFamily, setToFamily] = useState(false);
   const [bringMode, setBringMode] = useState(s.start === 'bring');
   const [viaBring, setViaBring] = useState(false);
+  // Bring!-Import über Screenshots: eigener, geführter Ablauf ohne Linkfeld (gleiche Texterkennung, Aufbereitung, Speicherung)
+  const [wiz, setWiz] = useState(s.start === 'bring');
+  const [wizStep, setWizStep] = useState<'shots' | 'text'>('shots');
+  const [savedId, setSavedId] = useState<string | undefined>();
+  // bereits gelesene Screenshots – beim Zurückgehen wird nichts doppelt gelesen oder überschrieben
+  const readUris = useRef(new Set<string>());
   const allRecipes = useAllRecipes();
   const url = extractUrl(link);
   const busy = useRef(0);
@@ -276,14 +327,23 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
 
   const readShots = async () => {
     if (!shots.length) return;
+    // geführter Bring!-Import: nur neu hinzugefügte Screenshots lesen, korrigierten Text behalten
+    const todo = wiz ? shots.filter((u) => !readUris.current.has(u)) : shots;
+    if (!todo.length) {
+      setWizStep('text');
+      return;
+    }
     try {
       setOcrStep(0);
-      const parts = await recognizeImages(shots, setOcrStep);
+      const parts = await recognizeImages(todo, setOcrStep);
       const got = mergeShots(parts.filter(Boolean));
       if (!got) ui.showToast('In den Screenshots wurde kein Text erkannt – bitte Text einfügen');
-      else setText([text.trim(), got].filter(Boolean).join('\n\n'));
+      else setText((t) => [t.trim(), got].filter(Boolean).join('\n\n'));
+      for (const u of todo) readUris.current.add(u);
+      if (wiz) setWizStep('text');
     } catch (e) {
       ui.showToast(e instanceof Error ? e.message : 'Texterkennung nicht verfügbar');
+      if (wiz) setWizStep('text');
     } finally {
       setOcrStep(undefined);
     }
@@ -335,6 +395,16 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     const r = withSwaps({ ...base, importInfo: info, photoUri: kept, photoCandidates: swapPhoto(base.photoCandidates, base.photoUri, kept), title: title.trim() || base.title }, Object.fromEntries(pickList.map((p) => [p.ingredientId, p.opt.foodId])));
     if (toFamily && famOk) upsertFam({ ...r, familyId: fam.family?.id });
     else store.upsertRecipe(r);
+    if (wiz) {
+      // Schritt 4: kurze Bestätigung, danach öffnet sich das gespeicherte Rezept
+      if (!(toFamily && famOk)) planAfterSave(s.planFor, r);
+      setSavedId(r.id);
+      setTimeout(() => {
+        ui.close();
+        ui.openRecipe(r.id);
+      }, 1200);
+      return;
+    }
     const msg = !(toFamily && famOk) && planAfterSave(s.planFor, r) ? 'Rezept gespeichert und eingeplant' : 'Rezept gespeichert';
     ui.close();
     ui.openRecipe(r.id);
@@ -358,15 +428,106 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
       title="Rezept importieren"
       onClose={ui.close}
       testID="import-sheet"
+      scrollKey={wiz ? (savedId ? 'done' : phase === 'review' ? 'recipe' : wizStep) : phase}
       footer={
-        phase === 'review' ? (
-          <Button testID="import-save" big label="Rezept speichern" kind="accent" disabled={!canSave} onPress={save} />
+        savedId ? undefined : phase === 'review' ? (
+          <Button testID="import-save" big style={{ flexGrow: 1 }} label="Rezept speichern" kind="accent" disabled={!canSave} onPress={save} />
+        ) : wiz && wizStep === 'shots' ? (
+          OCR_AVAILABLE ? (
+            <Button
+              testID="import-read-shots"
+              big
+              style={{ flexGrow: 1 }}
+              kind="accent"
+              icon="scan-outline"
+              label={ocrStep !== undefined ? `Lese Screenshot ${ocrStep + 1} von ${shots.filter((u) => !readUris.current.has(u)).length || shots.length} …` : 'Text aus Screenshots lesen'}
+              disabled={!shots.length || ocrStep !== undefined}
+              onPress={readShots}
+            />
+          ) : (
+            <Button testID="import-read-shots" big style={{ flexGrow: 1 }} kind="accent" icon="arrow-forward" label="Weiter zum Text" onPress={() => setWizStep('text')} />
+          )
+        ) : wiz && wizStep === 'text' ? (
+          <Button testID="import-draft" big style={{ flexGrow: 1 }} kind="accent" icon="sparkles-outline" label="Text optimieren" disabled={text.trim().length < 10} onPress={() => accept(draftFromText(text, undefined, partial?.photoCandidates[0]))} />
         ) : undefined
       }
     >
-      {phase !== 'review' && <Steps phase={phase} />}
+      {wiz && !savedId && <BringProgress at={phase === 'review' ? 'recipe' : wizStep} />}
 
-      {phase !== 'review' && (
+      {savedId && (
+        <View testID="bring-saved" style={{ alignItems: 'center', gap: S.md, paddingVertical: S.xl }}>
+          <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: C.pink, alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name="checkmark" size={34} color={C.ink} />
+          </View>
+          <Text style={[F.h2, { textAlign: 'center' }]} accessibilityRole="header">Dein Rezept wurde gespeichert!</Text>
+          <Text style={[F.small, { color: C.muted }]}>Es öffnet sich gleich …</Text>
+        </View>
+      )}
+
+      {wiz && !savedId && phase !== 'review' && wizStep === 'shots' && (
+        <View style={{ gap: S.md }} testID="bring-step-shots">
+          <View style={{ gap: 4 }}>
+            <Text style={F.h3}>Screenshots hinzufügen</Text>
+            <Text style={F.small}>Rezept in Bring! öffnen und Zutaten und Zubereitung abfotografieren.</Text>
+          </View>
+          <Row gap={10} testID="import-shots" style={{ alignItems: 'flex-start' }}>
+            {shots.map((u, i) => (
+              <View key={u + i} testID={`import-shot-${i}`}>
+                <Image source={{ uri: u }} accessibilityLabel={`Screenshot ${i + 1}`} style={{ width: 84, height: 150, borderRadius: 12, backgroundColor: C.sandDeep }} resizeMode="cover" />
+                <View style={{ position: 'absolute', left: 5, top: 5, minWidth: 20, height: 20, borderRadius: 10, backgroundColor: C.navy, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ color: C.white, fontSize: 12, fontFamily: FONT[600] }}>{i + 1}</Text>
+                </View>
+                <Pressable
+                  testID={`import-shot-del-${i}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Screenshot ${i + 1} entfernen`}
+                  disabled={ocrStep !== undefined}
+                  onPress={() => setShots(shots.filter((_, j) => j !== i))}
+                  hitSlop={6}
+                  style={{ position: 'absolute', right: 4, top: 4, width: 24, height: 24, borderRadius: 12, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Ionicons name="close" size={16} color={C.navy} />
+                </Pressable>
+              </View>
+            ))}
+            {shots.length < MAX_SHOTS && (
+              <Pressable
+                testID="import-shot"
+                accessibilityRole="button"
+                accessibilityLabel={shots.length ? 'Weitere Screenshots hinzufügen' : 'Screenshots hinzufügen'}
+                disabled={ocrStep !== undefined}
+                onPress={pickShots}
+                style={({ pressed }) => ({ width: 84, height: 150, borderRadius: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: C.navy, alignItems: 'center', justifyContent: 'center', gap: 4, opacity: pressed ? 0.7 : 1, backgroundColor: C.white })}
+              >
+                <Ionicons name={shots.length ? 'add' : 'images-outline'} size={26} color={C.navy} />
+                <Text style={{ fontFamily: FONT[600], fontSize: 12, color: C.navy, textAlign: 'center' }}>{shots.length ? 'Weitere' : 'Auswählen'}</Text>
+              </Pressable>
+            )}
+          </Row>
+          <Text style={[F.tiny, { color: C.muted }]}>
+            {OCR_AVAILABLE ? 'Mehrere Bilder möglich · Erkennung auf deinem Gerät · fehlende Mengen werden markiert, nie erfunden.' : 'Mehrere Bilder möglich · im nächsten Schritt den Text aus den Screenshots einfügen (Live Text).'}
+          </Text>
+          <Pressable testID="bring-skip-shots" accessibilityRole="button" onPress={() => setWizStep('text')} hitSlop={6} style={{ alignSelf: 'flex-start' }}>
+            <Text style={[F.small, { color: C.navy, textDecorationLine: 'underline' }]}>Text direkt einfügen</Text>
+          </Pressable>
+        </View>
+      )}
+
+      {wiz && !savedId && phase !== 'review' && wizStep === 'text' && (
+        <View style={{ gap: S.md }} testID="bring-step-text">
+          <BackLink label="Screenshots" onPress={() => setWizStep('shots')} />
+          <View style={{ gap: 4 }}>
+            <Text style={F.h3}>Erkannten Text prüfen</Text>
+            <Text style={F.small}>{OCR_AVAILABLE ? 'Bei Bedarf korrigieren – Mengen, Zutaten, Schritte.' : 'Text in den Screenshots markieren, kopieren und hier einfügen.'}</Text>
+          </View>
+          <Field testID="import-caption" label="Erkannter Text" value={text} onChangeText={setText} multiline placeholder={'Titel, Zutaten mit Mengen und Zubereitung'} />
+          {!OCR_AVAILABLE && <Button testID="import-paste-text" icon="clipboard-outline" label="Aus Zwischenablage einfügen" kind="soft" small onPress={async () => { try { const t = await Clipboard.getStringAsync(); if (t.trim()) setText([text.trim(), t.trim()].filter(Boolean).join('\n\n')); } catch { ui.showToast('Zwischenablage nicht verfügbar'); } }} />}
+        </View>
+      )}
+
+      {!wiz && phase !== 'review' && <Steps phase={phase} />}
+
+      {!wiz && phase !== 'review' && (
         <View style={{ gap: S.md }}>
           <Field
             testID="import-link"
@@ -393,7 +554,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
             <Button testID="import-analyze" icon="sparkles-outline" label={phase === 'loading' ? 'Wird erkannt …' : 'Rezept erkennen'} kind="accent" disabled={!url || phase === 'loading'} onPress={() => void analyze()} />
           </Row>
           {!bringMode ? (
-            <Button testID="import-bring" icon="basket-outline" label="Aus Bring! importieren" kind="ghost" small onPress={() => { setBringMode(true); setTextMode(true); }} />
+            <Button testID="import-bring" icon="basket-outline" label="Aus Bring! importieren" kind="ghost" small onPress={() => { setBringMode(true); setWiz(true); setWizStep('shots'); }} />
           ) : (
             <View testID="import-bring-help" style={{ gap: 4, borderLeftWidth: 3, borderLeftColor: C.pink, paddingLeft: S.sm }}>
               <Text style={[F.small, { fontFamily: FONT[700], color: C.navy }]}>Aus Bring! importieren</Text>
@@ -479,8 +640,9 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
         </View>
       )}
 
-      {phase === 'review' && draft && base && adapted && verdict && (
+      {phase === 'review' && !savedId && draft && base && adapted && verdict && (
         <View style={{ gap: S.lg }} testID="import-review">
+          {wiz && <BackLink label="Text" onPress={() => { setPhase('link'); setWizStep('text'); }} />}
           {dup && (
             <Row testID="import-duplicate" gap={6} style={{ alignItems: 'center', flexWrap: 'wrap' }}>
               <Ionicons name="copy-outline" size={15} color={C.mark} accessibilityElementsHidden />
@@ -524,10 +686,15 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
               testID="import-title"
               accessibilityLabel="Rezeptname"
               value={title}
-              onChangeText={setTitle}
+              onChangeText={(v) => setTitle(v.replace(/\n+/g, ' '))}
               placeholder="Rezeptname"
               placeholderTextColor={C.placeholder}
-              style={{ fontFamily: FONT[700], fontSize: 30, lineHeight: 36, color: C.navy, padding: 0, letterSpacing: -0.4 }}
+              // lange Namen vollständig lesbar (umbrechen statt abschneiden)
+              multiline
+              blurOnSubmit
+              submitBehavior="blurAndSubmit"
+              onContentSizeChange={(e) => setTitleH(Math.max(36, Math.ceil(e.nativeEvent.contentSize.height)))}
+              style={{ fontFamily: FONT[700], fontSize: 30, lineHeight: 36, color: C.navy, padding: 0, letterSpacing: -0.4, height: titleH, textAlignVertical: 'top' }}
             />
             <ConfirmedCats cats={confirmedCategories(cats)} testID="import-cats" />
             {openCategories(cats).length > 0 && (
@@ -711,9 +878,11 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
               <PillChoice testID="import-to-family" label="Familie" on={toFamily} onPress={() => setToFamily(true)} />
             </Row>
           )}
-          <Pressable testID="import-restart" accessibilityRole="button" onPress={() => { setPhase('link'); setDraft(undefined); }}>
-            <Text style={[F.tiny, { textDecorationLine: 'underline' }]}>Anderen Link importieren</Text>
-          </Pressable>
+          {!wiz && (
+            <Pressable testID="import-restart" accessibilityRole="button" onPress={() => { setPhase('link'); setDraft(undefined); }}>
+              <Text style={[F.tiny, { textDecorationLine: 'underline' }]}>Anderen Link importieren</Text>
+            </Pressable>
+          )}
         </View>
       )}
     </Sheet>

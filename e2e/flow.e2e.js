@@ -984,8 +984,11 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   {
     await openImport();
     await id('import-bring').click();
-    const help = await id('import-bring-help').innerText();
-    check(/keine öffentliche Schnittstelle/.test(help) && /keine Bring!-Zugangsdaten/.test(help) && (await id('import-caption').count()) === 1, 'Bring!: Wege und Grenzen erklärt (Link, Text, Screenshot), keine Zugangsdaten');
+    check((await id('bring-step-shots').count()) === 1 && (await id('import-link').count()) === 0, 'Bring!: geführter Screenshot-Import ohne Linkfeld');
+    await id('sheet-close').click();
+    await page.waitForTimeout(200);
+    // Bring!-Teilen-Link mit Originalseite weiterhin über „Rezept über Link importieren“
+    await openImport();
     await id('import-link').fill('https://api.getbring.com/rest/bringrecipes/deeplink?url=https%3A%2F%2Frezepte.example%2Fspinat-pfannkuchen&source=web&baseQuantity=4');
     check((await id('import-link-status').innerText()) === 'Bring!-Link erkannt', 'Bring!-Link erkannt');
     await shot('21a-bring-import');
@@ -2318,7 +2321,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       await shot('34b-rezepte-plus-menue');
       await id('import-bring-menu').click();
       await id('import-sheet').waitFor();
-      check((await id('import-bring-help').count()) === 1, 'Bring!-Import direkt geöffnet');
+      check((await id('bring-step-shots').count()) === 1 && (await id('import-link').count()) === 0, 'Bring!-Import direkt geöffnet (Screenshots, ohne Linkfeld)');
       await id('sheet-close').click();
       await page.waitForTimeout(300);
       // Kategorie + Favorit + Filter kombinieren
