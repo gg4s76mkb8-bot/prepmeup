@@ -79,7 +79,7 @@ export function GeneratorSheet({ s }: { s: Extract<SheetState, { type: 'generato
             <Text style={F.tiny}>
               {r.minutes} Min. · je Portion {fmtNum(n.protein)} g Protein · {fmtNum(n.kcal)} kcal
             </Text>
-            <Text style={F.small}>{r.ingredients.map((i) => (noFixedAmount(i.unit) ? fmtIngredientLine(i) : `${i.amount !== undefined ? `${fmtAmount(i.amount, i.unit)} ` : ''}${i.name}`)).join(' · ')}</Text>
+            <Text style={F.small}>{r.ingredients.map((i) => (noFixedAmount(i.unit) ? fmtIngredientLine(i) : `${i.amount !== undefined ? `${fmtAmount(i.amount, i.unit, i.rangeMin)} ` : ''}${i.name}`)).join(' · ')}</Text>
             {r.steps.map((st, i) => (
               <Text key={i} style={F.tiny}>
                 {i + 1}. {st}

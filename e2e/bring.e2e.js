@@ -278,6 +278,88 @@ const num = (s) => Number(String(s).replace(/\./g, '').match(/(\d+(?:,\d+)?)/)[1
   const f2 = om2.ingredients.find((i) => i.name === 'Feta natur');
   check(f2 && f2.unit === 'nach Gefühl' && f2.amount === undefined, 'Editor: gespeichert ohne Zahl');
 
+  // ── Frikadellen: Rezeptfoto + Fließtext-Beschreibung + Bedienelemente, dann Zutatenübersicht mit „Das hast du vermutlich“ ──
+  await id('back').click();
+  const fk1 = path.join(SHOTS, 'tmp-fk1.png');
+  const fk2 = path.join(SHOTS, 'tmp-fk2.png');
+  {
+    const dark = async (file, body) => {
+      const p2 = await ctx.newPage();
+      await p2.setViewportSize({ width: 390, height: 844 });
+      await p2.setContent(`<body style="margin:0;font-family:-apple-system,Helvetica,Arial;background:#2f3a43;color:#fff">${body}</body>`);
+      await p2.screenshot({ path: file });
+      await p2.close();
+    };
+    // Fotobereich: zufällige Farbflecken und Linien (statt eines echten Fotos) – liefert typischen Zeichensalat
+    const photo = `<canvas id="ph" width="390" height="300"></canvas><script>
+      const g = document.getElementById('ph').getContext('2d'); let s = 7; const r = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+      g.fillStyle = '#3b2a1e'; g.fillRect(0, 0, 390, 300);
+      for (let i = 0; i < 900; i++) { g.fillStyle = 'hsl(' + (20 + r() * 25) + ',' + (30 + r() * 40) + '%,' + (15 + r() * 55) + '%)'; g.beginPath(); g.ellipse(r() * 390, r() * 300, 2 + r() * 14, 2 + r() * 9, r() * 3, 0, 7); g.fill(); }
+      for (let i = 0; i < 140; i++) { g.strokeStyle = r() > 0.5 ? '#f3e7d3' : '#120c08'; g.lineWidth = 1 + r() * 2; g.beginPath(); const x = r() * 390, y = r() * 300; g.moveTo(x, y); g.lineTo(x + r() * 18 - 9, y + r() * 12 - 6); g.stroke(); }
+    </script>`;
+    await dark(fk1, `${photo}
+      <div style="text-align:center;font-size:30px;font-weight:700;margin:14px 0 8px">Frikadellen</div>
+      <div style="text-align:center;font-size:16px;line-height:1.45;color:#d5dbe0;padding:0 20px">500g Hackfleisch (Rind) 1Ei1 Zwiebel 1 Koblauchzehe 1 Esslöffel Senf Salz, Pfeffer, Paprika Paniermehl 2-3 EL ( so dass die Masse gut zusammenhält) Alles vermengen und Frikadellen formen Die Frikadellen nochmal in Paniermehl wenden ( backt sich besser) Dann von beiden Seiten gut anbraten und dann so 20 bis 25 Minuten bei etwas weniger Hitze brutzeln...</div>
+      <div style="display:flex;justify-content:center;gap:12px;margin:16px 0"><span style="background:#1d262d;border-radius:22px;padding:10px 22px;font-weight:600">🔗 Öffne Website</span><span style="background:#1d262d;border-radius:22px;padding:10px 14px">⇪</span></div>
+      <div style="margin:0 16px;background:#1d262d;border-radius:14px;padding:14px 18px;display:flex;justify-content:space-between;font-size:22px;font-weight:700"><span>4 Portionen</span><span>⊖ ⊕</span></div>
+      <div style="margin:14px 16px 0;display:flex;justify-content:space-between;align-items:center;color:#c7cdd2;font-size:16px"><span>Ausgewählte Liste</span><span style="background:#3a4651;border-radius:10px;padding:8px 12px;color:#fff;font-weight:600">Wocheneinkauf ⌄</span></div>
+      <div style="margin:12px 16px;background:#3d7a6c;border-radius:24px;padding:14px;text-align:center;font-weight:600;font-size:18px">5 Artikel hinzufügen</div>`);
+    const tile = (n, a, bg = '#7fb8ae') => `<div style="background:${bg};border-radius:8px;margin:6px 14px;padding:12px 18px 12px 110px"><div style="font-size:19px;font-weight:700">${n}</div>${a ? `<div style="font-size:16px;margin-top:2px">${a}</div>` : ''}</div>`;
+    await dark(fk2, `<div style="height:10px"></div>${tile('Hackfleisch', 'Rindt 500g')}${tile('Ei', '1')}${tile('Zwiebeln', '1')}${tile('Senf', '1 EL')}${tile('Knoblauch', '1 Zehe')}
+      <div style="font-size:24px;font-weight:700;margin:18px 16px 6px">Das hast du vermutlich</div>${tile('Salz', '', '#6d7a83')}${tile('Pfeffer', '', '#6d7a83')}`);
+  }
+  await id('new-recipe').click();
+  await id('import-bring-menu').click();
+  [fc] = await Promise.all([page.waitForEvent('filechooser'), id('import-shot').click()]);
+  await fc.setFiles([fk1, fk2]);
+  await id('import-shot-1').waitFor();
+  await id('import-read-shots').click();
+  await id('bring-step-text').waitFor({ timeout: 120000 });
+  {
+    const t = await id('import-caption').inputValue();
+    const ls = t.split('\n');
+    const sec = (h) => { const i = ls.indexOf(h); const out = []; for (let k = i + 1; k < ls.length && ls[k].trim(); k++) out.push(ls[k]); return out; };
+    console.log('  Bereinigter Text:\n    ' + ls.join('\n    '));
+    check(ls[0] === 'Frikadellen', 'Frikadellen: keine Zeichenfolgen aus dem Foto vor dem Titel');
+    check(ls[1] === '4 Portionen', 'Frikadellen: „4 Portionen“ aus dem Bedienelement übernommen');
+    check(!/Öffne Website|Ausgewählte Liste|Wocheneinkauf|Artikel hinzufügen/.test(t), 'Frikadellen: keine Bring!-Bedienelemente im Text');
+    const ings = sec('Zutaten');
+    check(JSON.stringify(ings) === JSON.stringify(['500 g Hackfleisch (Rind)', '1 Ei', '1 Zwiebel', '1 Zehe Knoblauch', '1 EL Senf', 'Salz nach Gefühl', 'Pfeffer nach Gefühl', 'Paprika (Gewürz) nach Gefühl', '2–3 EL Paniermehl (so dass die Masse gut zusammenhält)']), `Frikadellen: Beschreibung und Zutatenübersicht zusammengeführt – jede Zutat einmal (${ings.join(' · ')})`);
+    check(sec('Zubereitung').length === 3 && sec('Zubereitung')[1] === '2. Die Frikadellen nochmal in Paniermehl wenden (backt sich besser).', 'Frikadellen: drei getrennte Zubereitungsschritte');
+    check((await id('import-raw').count()) === 0 && (await id('import-raw-toggle').innerText()).includes('Originaltext anzeigen'), '„Originaltext anzeigen“ – standardmäßig eingeklappt');
+    await id('import-raw-toggle').click();
+    check(/Öffne Website/.test(await id('import-raw').innerText()), 'Originaltext (unbearbeitet) aufklappbar');
+    await shot('49-bring-bereinigt');
+    await id('import-raw-toggle').click();
+  }
+  await id('import-draft').click();
+  await id('import-review').waitFor();
+  {
+    const names = (await page.locator('[data-testid^="import-name-"]').allInnerTexts()).map((x) => x.trim());
+    check(names.length === 9 && new Set(names).size === 9, `Frikadellen: 9 Zutaten ohne Dubletten (${names.join(' · ')})`);
+    const pid = (await page.locator('[data-testid^="import-ing-"]', { hasText: 'Paniermehl' }).first().getAttribute('data-testid')).replace('import-ing-', '');
+    check((await id(`import-amount-${pid}`).innerText()).trim() === '2–3 EL', 'Mengenspanne „2–3 EL“ bleibt erhalten');
+    const st = (await id('import-check').innerText()).trim();
+    if (await id('import-check-toggle').count()) await id('import-check-toggle').click();
+    const open = (await id('import-check').innerText()).replace(/\s+/g, ' ');
+    check(!/Menge fehlt|Zuordnung prüfen/.test(open), `Nur tatsächlich unklare Angaben markiert („${st.replace(/\s+/g, ' ')}“)`);
+    await id('import-ingredients').scrollIntoViewIfNeeded();
+    await shot('50-bring-frikadellen-zutaten');
+    if (!(await page.locator('[data-testid^="import-kind-"][aria-checked="true"]').count())) await id('import-kind-dinner').click();
+  }
+  await id('import-save').click();
+  await id('bring-saved').waitFor();
+  await id('recipe-detail').waitFor({ timeout: 5000 });
+  {
+    const fr = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes).find((r) => r.title === 'Frikadellen'));
+    check(fr.servings === 4 && fr.ingredients.length === 9 && fr.steps.length === 3 && fr.minutes === undefined, 'Gespeichert: 4 Portionen, 9 Zutaten, 3 Schritte, 20–25 Min. nicht als Gesamtzeit');
+    const pm = fr.ingredients.find((i) => i.name.startsWith('Paniermehl'));
+    check(pm.amount === 3 && Math.abs(pm.rangeMin - 2 / 3) < 1e-6, 'Gespeichert: Paniermehl als Spanne');
+    check(fr.ingredients.filter((i) => /hackfleisch/i.test(i.name)).length === 1, 'Hackfleisch nur einmal – Einkauf und Nährwerte nicht doppelt');
+    check(/2–3 EL/.test(await id('recipe-detail').innerText()), 'Rezeptansicht zeigt „2–3 EL Paniermehl“');
+  }
+  for (const f of [fk1, fk2]) fs.rmSync(f, { force: true });
+
   // ── andere Importwege unverändert ──
   await id('back').click();
   await id('new-recipe').click();

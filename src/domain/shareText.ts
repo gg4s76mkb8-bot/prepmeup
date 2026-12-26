@@ -23,7 +23,7 @@ export function recipeShareText(r: Recipe, servings = r.servings, _profile?: Pro
   out.push('');
   const batch = isBatch(r);
   out.push(`ZUTATEN (${cake ? `für ${CAKE_LABEL}` : batch ? amountText(r, servings) : `für ${fmtNum(servings, 1)} Portion${servings === 1 ? '' : 'en'}`})`);
-  for (const i of batch ? scaleBatch(r.ingredients, batchFactor(r, servings)) : scaleIngredients(r, servings)) out.push(`• ${noFixedAmount(i.unit) ? fmtIngredientLine(i) : `${i.amount !== undefined ? `${fmtAmount(i.amount, i.unit)} ` : ''}${i.name}`}`);
+  for (const i of batch ? scaleBatch(r.ingredients, batchFactor(r, servings)) : scaleIngredients(r, servings)) out.push(`• ${noFixedAmount(i.unit) ? fmtIngredientLine(i) : `${i.amount !== undefined ? `${fmtAmount(i.amount, i.unit, i.rangeMin)} ` : ''}${i.name}`}`);
   if (r.steps.length) {
     out.push('');
     out.push('ZUBEREITUNG');

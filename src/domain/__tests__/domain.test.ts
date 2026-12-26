@@ -255,12 +255,14 @@ Zubereitung:
       ['Eier', 2, 'Stück', 'ei'],
       ['Backpulver', 0.5, 'TL', 'backpulver'],
       ['Beeren', undefined, 'nach Gefühl', 'beeren'],
-      ['Ahornsirup', undefined, 'EL', 'ahornsirup'],
+      ['Ahornsirup', 2, 'EL', 'ahornsirup'],
     ]);
     expect(d.ingredients[4].issues).toEqual([]); // „nach Belieben“ = bewusst ohne Menge
-    expect(d.ingredients[5].issues[0]).toMatch(/Spanne/);
+    // Spanne bleibt erhalten („1–2 EL“), kein willkürlicher Einzelwert, kein Hinweis
+    expect(d.ingredients[5].rangeMin).toBe(0.5);
+    expect(d.ingredients[5].issues).toEqual([]);
     expect(d.steps).toEqual(['Alles im Mixer pürieren.', 'In einer Pfanne kleine Pancakes ausbacken.', 'Mit Beeren servieren.']);
-    expect(d.missing).toEqual(['Mengen bei 1 Zutat']);
+    expect(d.missing).toEqual([]);
     expect(d.taken).toContain('Quellenlink');
   });
   it('erkennt Zutaten ohne Überschrift und englische Einheiten', () => {

@@ -8,7 +8,7 @@ import React, { useMemo, useState } from 'react';
 import { Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { suggestAmount } from '../domain/amountSuggest';
 import { Unit } from '../domain/types';
-import { TO_TASTE, UNIT_GROUPS, fmtAmount, fmtFraction, fmtNum, fractionUnit, noFixedAmount, normUnit, parseAmount, unitLabel } from '../domain/units';
+import { TO_TASTE, UNIT_GROUPS, fmtAmount, fmtNum, noFixedAmount, normUnit, parseQty, qtyText, unitLabel } from '../domain/units';
 import { Button, Chip, Row } from './components';
 import { C, F, FONT, R, S } from './theme';
 
@@ -100,7 +100,7 @@ export function AmountFixCard({
   onMoveToSteps,
   children,
 }: {
-  ing: { name: string; foodId?: string; amount?: number; unit: Unit };
+  ing: { name: string; foodId?: string; amount?: number; unit: Unit; rangeMin?: number };
   servings?: number;
   /** Rezepttext (Zubereitung) für bessere Vorschläge */
   text?: string;
@@ -110,9 +110,9 @@ export function AmountFixCard({
   tid: string;
   ids?: Partial<IngEditIds>;
   /** Menge, Einheit und Zutatenname – jeweils unabhängig geändert (der Name nur, wenn er bearbeitet wurde); klappt zu */
-  onSave: (amount: number | undefined, unit: Unit, name?: string) => void;
+  onSave: (amount: number | undefined, unit: Unit, name?: string, rangeMin?: number) => void;
   /** sofortige Übernahme jeder Änderung (Rezepteditor) */
-  live?: (p: { amount?: number; amountText: string; unit?: Unit; name: string }) => void;
+  live?: (p: { amount?: number; rangeMin?: number; amountText: string; unit?: Unit; name: string }) => void;
   onRemove?: () => void;
   onCancel?: () => void;
   onMoveToSteps?: () => void;
@@ -124,21 +124,24 @@ export function AmountFixCard({
   const [name, setName] = useState(ing.name);
   const nameOut = name.trim() && name.trim() !== ing.name ? name.trim() : undefined;
   const sug = useMemo(() => suggestAmount({ name: name.trim() || ing.name, foodId: nameOut ? undefined : ing.foodId }, { servings, text }), [name, ing.name, ing.foodId, servings, text]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [amountText, setAmountText] = useState(ing.amount !== undefined && !noFixedAmount(ing.unit) ? (fractionUnit(normUnit(ing.unit)) ? fmtFraction(ing.amount) : fmtNum(ing.amount, 2)) : '');
+  // Spannen („2–3“) bleiben als Spanne bearbeitbar
+  const [amountText, setAmountText] = useState(qtyText(ing.amount, normUnit(ing.unit), ing.rangeMin));
   const [unit, setUnit] = useState<Unit | undefined>(missing && !live ? undefined : normUnit(ing.unit));
   const [open, setOpen] = useState(false);
-  const value = parseAmount(amountText.replace(',', '.'));
+  const qty = parseQty(amountText);
+  const value = qty.amount;
   const toTaste = noFixedAmount(unit ?? '');
   const valid = !!name.trim() && !!unit && (toTaste || (value !== undefined && value > 0));
   const stillMissing = !toTaste && (value === undefined || !unit);
   const save = () => {
     if (live) return onCancel?.();
-    if (valid) onSave(toTaste ? undefined : value, unit!, nameOut);
+    if (valid) onSave(toTaste ? undefined : value, unit!, nameOut, toTaste ? undefined : qty.rangeMin);
   };
   const push = (p: { amountText?: string; unit?: Unit; name?: string }) => {
     const at = p.amountText ?? amountText;
     const u = p.unit ?? unit;
-    live?.({ amountText: noFixedAmount(u ?? '') ? '' : at, amount: noFixedAmount(u ?? '') ? undefined : parseAmount(at.replace(',', '.')), unit: u, name: p.name ?? name });
+    const q = parseQty(at);
+    live?.({ amountText: noFixedAmount(u ?? '') ? '' : at, amount: noFixedAmount(u ?? '') ? undefined : q.amount, rangeMin: noFixedAmount(u ?? '') ? undefined : q.rangeMin, unit: u, name: p.name ?? name });
   };
   const pick = (amount: number | undefined, u: Unit) => {
     if (live) {

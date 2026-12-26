@@ -19,7 +19,7 @@ import { recipeNutrition } from '../../domain/nutrition';
 import { checkIngredient, glutenOf, rulesOf } from '../../domain/rules';
 import { Ingredient, Recipe, Unit } from '../../domain/types';
 import { planAfterSave } from '../hooks';
-import { LOOSE_UNITS, noFixedAmount, normUnit, fmtAmount, fmtFraction, fmtIngredientLine, fmtNum, fractionUnit, parseAmount, unitConversion } from '../../domain/units';
+import { LOOSE_UNITS, noFixedAmount, normUnit, fmtAmount, fmtFraction, fmtIngredientLine, fmtNum, fractionUnit, parseAmount, parseQty, qtyText, unitConversion } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { AutoGrowInput, Button, Chip, Field, IconButton, Notice, Row, Sheet, Stepper, Tag } from '../components';
 import { C, F, R, S, FONT } from '../theme';
@@ -45,7 +45,9 @@ interface EditIng {
 const toNum = (s: string): number | undefined => parseAmount(s);
 const numStr = (n?: number) => (n === undefined ? '' : String(Math.round(n * 100) / 100).replace('.', ','));
 /** Mengen in Küchenmaßen als Bruch vorbelegen (0,5 Päckchen → ½) */
-const amountStr = (n: number | undefined, unit: Unit) => (n === undefined ? '' : fractionUnit(unit) ? fmtFraction(n) : numStr(n));
+const amountStr = (n: number | undefined, unit: Unit, rangeMin?: number) => (n === undefined ? '' : rangeMin ? qtyText(n, unit, rangeMin) : fractionUnit(unit) ? fmtFraction(n) : numStr(n));
+/** Menge aus dem Eingabefeld, auch als Spanne („2–3“) */
+const qtyOf = (s: string) => parseQty(s);
 
 export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }> }) {
   const ui = useUi();
@@ -108,7 +110,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
     (draft?.ingredients ?? existing?.ingredients ?? []).map((i: Ingredient & { issues?: string[] }) => ({
       id: i.id,
       name: i.name,
-      amount: noFixedAmount(i.unit) ? '' : amountStr(i.amount, i.unit),
+      amount: noFixedAmount(i.unit) ? '' : amountStr(i.amount, i.unit, i.rangeMin),
       unit: normUnit(i.unit),
       sizeAmount: numStr(i.unitSize?.amount),
       sizeUnit: i.unitSize?.unit ?? 'g',
@@ -153,7 +155,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       .map((i) => ({
         id: i.id,
         name: i.name.trim(),
-        amount: noFixedAmount(i.unit) ? undefined : toNum(i.amount),
+        amount: noFixedAmount(i.unit) ? undefined : qtyOf(i.amount).amount,
+        rangeMin: noFixedAmount(i.unit) ? undefined : qtyOf(i.amount).rangeMin,
         unit: i.unit,
         unitSize: LOOSE_UNITS.includes(i.unit) && toNum(i.sizeAmount) ? { amount: toNum(i.sizeAmount)!, unit: i.sizeUnit } : undefined,
         foodId: i.foodId,
@@ -214,7 +217,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   if (!recipe.isIdea && kinds.length === 0) problems.push('Mindestens eine Rezeptart wählen');
   // offene Angaben – immer aus dem aktuellen Bearbeitungsstand (nicht aus dem ursprünglichen Import)
   const checkIssues = (i: EditIng) => i.issues.filter((x) => !/Nährwert/.test(x));
-  const noAmountOf = (i: EditIng) => toNum(i.amount) === undefined && !noFixedAmount(i.unit);
+  const noAmountOf = (i: EditIng) => qtyOf(i.amount).amount === undefined && !noFixedAmount(i.unit);
   const conflicts = useMemo(() => dietConflicts(classifyRecipe(recipe)), [recipe]);
   const openAt = (key: string, then?: () => void) => {
     then?.();
@@ -236,8 +239,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   const rawOf = useMemo(() => Object.fromEntries((draft?.ingredients ?? []).map((i) => [i.id, i.raw])), [draft]);
   const ingToStep = (i: EditIng) => {
     const before = { ings, stepItems };
-    const a = toNum(i.amount);
-    const text = (rawOf[i.id] || fmtIngredientLine({ name: i.name, amount: a, unit: i.unit })).trim();
+    const q = qtyOf(i.amount);
+    const text = (rawOf[i.id] || fmtIngredientLine({ name: i.name, amount: q.amount, unit: i.unit, rangeMin: q.rangeMin })).trim();
     setIngs((cur) => cur.filter((x) => x.id !== i.id));
     setStepItems((cur) => [...cur, { id: uid('s'), text }]);
     setOpenIng(undefined);
@@ -250,7 +253,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
     const before = { ings, stepItems };
     // Menge, Einheit und Name neu erkennen – zur Bestätigung geöffnet
     const p = parseIngredientLine(st.text);
-    const ni = newIng({ id: p.id, name: p.name, amount: noFixedAmount(p.unit) ? '' : amountStr(p.amount, p.unit), unit: normUnit(p.unit), foodId: p.foodId, issues: p.issues.filter((x) => !/Menge fehlt/.test(x)) });
+    const ni = newIng({ id: p.id, name: p.name, amount: noFixedAmount(p.unit) ? '' : amountStr(p.amount, p.unit, p.rangeMin), unit: normUnit(p.unit), foodId: p.foodId, issues: p.issues.filter((x) => !/Menge fehlt/.test(x)) });
     rawOf[ni.id] = st.text;
     setStepItems((cur) => cur.filter((x) => x.id !== st.id));
     setIngs((cur) => [...cur, ni]);
@@ -490,7 +493,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
           {ings.map((i, idx) => {
             const food = i.foodId ? FOOD_BY_ID[i.foodId] : undefined;
             const noAmount = noAmountOf(i);
-            const a = toNum(i.amount);
+            const q = qtyOf(i.amount);
+            const a = q.amount;
             const open = openIng === i.id;
             const asIng = recipe.ingredients.find((x) => x.id === i.id);
             const iss = asIng ? checkIngredient(asIng, rules) : [];
@@ -551,7 +555,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
                 testID={`ing-${idx}`}
                 amountTestID={`ing-row-${idx}`}
                 nameTestID={`ing-label-${idx}`}
-                amount={noFixedAmount(i.unit) ? 'Nach Gefühl' : a !== undefined ? fmtAmount(a, i.unit) : ''}
+                amount={noFixedAmount(i.unit) ? 'Nach Gefühl' : a !== undefined ? fmtAmount(a, i.unit, q.rangeMin) : ''}
                 name={i.name || 'Neue Zutat'}
                 missing={!!i.name.trim() && noAmount && !inspiration}
                 check={!noAmount && checkIssues(i).length ? checkIssues(i)[0] : undefined}
@@ -563,7 +567,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
               >
                 <AmountFixCard
                   key={i.id}
-                  ing={{ name: i.name, foodId: i.foodId, amount: a, unit: i.unit }}
+                  ing={{ name: i.name, foodId: i.foodId, amount: a, unit: i.unit, rangeMin: q.rangeMin }}
                   missing={noAmount}
                   live={(p) =>
                     update(i.id, {

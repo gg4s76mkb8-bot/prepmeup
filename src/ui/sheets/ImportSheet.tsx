@@ -8,6 +8,7 @@ import * as ImagePicker from 'expo-image-picker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { OCR_AVAILABLE, mergeShots, recognizeImages } from '../ocr';
+import { structureScreenshotText } from '../../domain/recipeText';
 import { applyAlternatives, profileVerdict } from '../../domain/alternatives';
 import { CatId, DIET_CATS, KIND_LABEL, RecipeKind, classifyRecipe, confirmedCategories, dietConflicts, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { uid } from '../../domain/dates';
@@ -235,6 +236,12 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const [savedId, setSavedId] = useState<string | undefined>();
   // bereits gelesene Screenshots – beim Zurückgehen wird nichts doppelt gelesen oder überschrieben
   const readUris = useRef(new Set<string>());
+  // bereinigte Texte und Rohtexte aller gelesenen Screenshots – für das Zusammenführen und „Originaltext anzeigen“
+  const ocrParts = useRef<string[]>([]);
+  const rawParts = useRef<string[]>([]);
+  const lastAuto = useRef('');
+  const [rawText, setRawText] = useState('');
+  const [rawOpen, setRawOpen] = useState(false);
   const allRecipes = useAllRecipes();
   const url = extractUrl(link);
   const busy = useRef(0);
@@ -354,10 +361,23 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     }
     try {
       setOcrStep(0);
-      const parts = await recognizeImages(todo, setOcrStep);
-      const got = mergeShots(parts.filter(Boolean));
-      if (!got) ui.showToast('In den Screenshots wurde kein Text erkannt – bitte Text einfügen');
-      else setText((t) => [t.trim(), got].filter(Boolean).join('\n\n'));
+      const res = await recognizeImages(todo, setOcrStep);
+      const fresh = res.map((r) => r.text).filter(Boolean);
+      ocrParts.current.push(...fresh);
+      rawParts.current.push(...res.map((r) => r.raw).filter(Boolean));
+      setRawText(rawParts.current.join('\n\n— — —\n\n'));
+      // alle Screenshots gemeinsam auswerten: Beschreibung + Zutatenübersicht abgleichen, Dubletten entfernen
+      const all = structureScreenshotText(mergeShots(ocrParts.current)).text;
+      if (!fresh.length) ui.showToast('In den Screenshots wurde kein Text erkannt – bitte Text einfügen');
+      else
+        setText((t) => {
+          // unveränderter automatischer Text ⇒ neu zusammenführen; eigene Korrekturen bleiben erhalten
+          if (!t.trim() || t === lastAuto.current) {
+            lastAuto.current = all;
+            return all;
+          }
+          return [t.trim(), structureScreenshotText(mergeShots(fresh)).text].join('\n\n');
+        });
       for (const u of todo) readUris.current.add(u);
       if (wiz) setWizStep('text');
     } catch (e) {
@@ -531,6 +551,10 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
         ...draft.ingredients
           .filter((i) => amountMissing(i) || !i.name.trim())
           .map((i) => ({ key: `ing-${i.id}`, label: i.name.trim() ? `Menge fehlt: ${i.name}` : 'Zutat ohne Namen', onPress: () => openAt(`ing-${i.id}`, () => { setIngOpen(true); setEditIng(i.id); }) })),
+        // gezielte Prüfhinweise: unterschiedliche Mengen in Beschreibung und Zutatenübersicht
+        ...draft.ingredients
+          .filter((i) => !amountMissing(i) && i.issues.some((t) => /Unterschiedliche Mengen/.test(t)))
+          .map((i) => ({ key: `ing-${i.id}`, label: `${i.name}: unterschiedliche Mengen erkannt`, onPress: () => openAt(`ing-${i.id}`, () => { setIngOpen(true); setEditIng(i.id); }) })),
         ...unclear.map((u) => ({ key: `u-${u.id}`, label: `Zuordnung prüfen: „${u.text.length > 40 ? `${u.text.slice(0, 40)}…` : u.text}“`, onPress: () => openAt('unclear') })),
         ...conflicts.map((c) => ({ key: `diet-${c.id}`, label: `„${c.label}“ passt nicht zu den Zutaten`, onPress: () => openAt('diet') })),
         ...(!steps.length ? [{ key: 'steps', label: 'Zubereitung ergänzen', onPress: () => openAt('steps', () => setStepsOpen(true)) }] : []),
@@ -652,6 +676,19 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
             <Text style={F.small}>{OCR_AVAILABLE ? 'Bei Bedarf korrigieren – Mengen, Zutaten, Schritte.' : 'Text in den Screenshots markieren, kopieren und hier einfügen.'}</Text>
           </View>
           <Field testID="import-caption" label="Erkannter Text" value={text} onChangeText={setText} multiline placeholder={'Titel, Zutaten mit Mengen und Zubereitung'} />
+          {rawText ? (
+            <View style={{ gap: 6 }}>
+              <Pressable testID="import-raw-toggle" accessibilityRole="button" aria-expanded={rawOpen} onPress={() => setRawOpen(!rawOpen)} hitSlop={6} style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Ionicons name={rawOpen ? 'chevron-up' : 'chevron-down'} size={14} color={C.muted} />
+                <Text style={[F.tiny, { color: C.muted, textDecorationLine: 'underline' }]}>{rawOpen ? 'Originaltext ausblenden' : 'Originaltext anzeigen'}</Text>
+              </Pressable>
+              {rawOpen && (
+                <Text testID="import-raw" selectable style={[F.tiny, { color: C.muted, backgroundColor: C.card, borderRadius: R.sm, padding: S.sm }]}>
+                  {rawText}
+                </Text>
+              )}
+            </View>
+          ) : null}
           {!OCR_AVAILABLE && <Button testID="import-paste-text" icon="clipboard-outline" label="Aus Zwischenablage einfügen" kind="soft" small onPress={async () => { try { const t = await Clipboard.getStringAsync(); if (t.trim()) setText([text.trim(), t.trim()].filter(Boolean).join('\n\n')); } catch { ui.showToast('Zwischenablage nicht verfügbar'); } }} />}
         </View>
       )}
@@ -720,6 +757,19 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                 multiline
                 placeholder={'Bildunterschrift, Transkript oder kopierte Seite – Hashtags, Emojis und Werbung werden automatisch entfernt.'}
               />
+              {rawText ? (
+            <View style={{ gap: 6 }}>
+              <Pressable testID="import-raw-toggle" accessibilityRole="button" aria-expanded={rawOpen} onPress={() => setRawOpen(!rawOpen)} hitSlop={6} style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Ionicons name={rawOpen ? 'chevron-up' : 'chevron-down'} size={14} color={C.muted} />
+                <Text style={[F.tiny, { color: C.muted, textDecorationLine: 'underline' }]}>{rawOpen ? 'Originaltext ausblenden' : 'Originaltext anzeigen'}</Text>
+              </Pressable>
+              {rawOpen && (
+                <Text testID="import-raw" selectable style={[F.tiny, { color: C.muted, backgroundColor: C.card, borderRadius: R.sm, padding: S.sm }]}>
+                  {rawText}
+                </Text>
+              )}
+            </View>
+          ) : null}
               <Row>
                 <Button testID="import-draft" icon="sparkles-outline" label="Text aufbereiten" kind="accent" disabled={text.trim().length < 10} onPress={() => accept(draftFromText(text, url, partial?.photoCandidates[0]))} />
                 <Button testID="import-shot" icon="images-outline" label={shots.length ? 'Weitere Screenshots' : 'Screenshots / Fotos'} kind="soft" disabled={shots.length >= MAX_SHOTS || ocrStep !== undefined} onPress={pickShots} />
@@ -921,14 +971,14 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                   const i = adapted.ingredients.find((x) => x.id === di.id) ?? di;
                   const missing = amountMissing(di);
                   // Menge, Einheit und Name unabhängig: nur geänderte Angaben werden übernommen
-                  const saveAmount = (amount: number | undefined, unit: Unit, name?: string) => {
+                  const saveAmount = (amount: number | undefined, unit: Unit, name?: string, rangeMin?: number) => {
                     setDraft((d) =>
                       d
                         ? {
                             ...d,
                             ingredients: d.ingredients.map((x) => {
                               if (x.id !== di.id) return x;
-                              const n = { ...x, amount: noFixedAmount(unit) ? undefined : amount, unit, issues: x.issues.filter((t) => !/menge|mengenangabe|belieben/i.test(t)) };
+                              const n = { ...x, amount: noFixedAmount(unit) ? undefined : amount, rangeMin: noFixedAmount(unit) ? undefined : rangeMin, unit, issues: x.issues.filter((t) => !/menge|mengenangabe|belieben/i.test(t)) };
                               if (name === undefined) return n;
                               const food = matchFood(name);
                               return { ...n, name, foodId: food?.id, issues: food ? n.issues.filter((t) => !/Nährwert/.test(t)) : n.issues };
@@ -956,10 +1006,11 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                       testID={`import-ing-${di.id}`}
                       amountTestID={`import-amount-${di.id}`}
                       nameTestID={`import-name-${di.id}`}
-                      amount={noFixedAmount(i.unit) ? 'Nach Gefühl' : i.amount !== undefined ? fmtAmount(i.amount, i.unit) : ''}
+                      amount={noFixedAmount(i.unit) ? 'Nach Gefühl' : i.amount !== undefined ? fmtAmount(i.amount, i.unit, i.rangeMin) : ''}
                       name={i.name || 'Neue Zutat'}
                       hint={hints.length ? hintText(hints) : undefined}
                       missing={missing}
+                      check={!missing ? di.issues.find((t) => /Unterschiedliche Mengen/.test(t)) : undefined}
                       open={open || openAlt === di.id}
                       onPress={() => {
                         setEditIng(open ? undefined : di.id);
@@ -972,7 +1023,13 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                       }
                     >
                       {open ? (
-                        <AmountFixCard key={di.id} ing={di} missing={missing} autoFocus={missing && !!di.name} servings={sv} text={steps.join('\n')} tid={di.id} onSave={saveAmount} onRemove={removeIng} onCancel={missing ? undefined : () => setEditIng(undefined)} onMoveToSteps={() => ingToStep(di.id)} />
+                        <AmountFixCard key={di.id} ing={di} missing={missing} autoFocus={missing && !!di.name} servings={sv} text={steps.join('\n')} tid={di.id} onSave={saveAmount} onRemove={removeIng} onCancel={missing ? undefined : () => setEditIng(undefined)} onMoveToSteps={() => ingToStep(di.id)}>
+                          {di.issues.some((t) => /Unterschiedliche Mengen/.test(t)) ? (
+                            <Text testID={`import-amount-conflict-${di.id}`} style={[F.small, { color: C.ink }]}>
+                              {di.issues.find((t) => /Unterschiedliche Mengen/.test(t))}. Mit „Übernehmen“ bestätigst du die Menge.
+                            </Text>
+                          ) : null}
+                        </AmountFixCard>
                       ) : alt && openAlt === di.id ? (
                         <AltWheel
                           s={alt}

@@ -1,0 +1,1028 @@
+[
+ {
+  "raw": "x ; > . ee\n“ ‚ Eu [, \\\nI, Rn TE , \" “ ud\n, Ur Ri R Wr u: a %\nu: Tg\"\nts, Fr 7 a EEE\nb BA EI FE u\nENTER SE EEE RE\nen SEE, 43 RZ: u\nNR € Ws ©, Fr r . x Dr de En ER\nN, RE WEL Ne Seren de\nee a RER,\ners ar ar we“ u“\n7 N, N. ac“ un,\nA IN Ns x. An!\nHal Rn.\nFrikadellen\n500g Hackfleisch (Rind) 1Ei1 Zwiebel 1 Koblauchzehe\n1 Esslöffel Senf Salz, Pfeffer, Paprika Paniermehl 2-3\nEL (so dass die Masse gut zusammenhält) Alles\nvermengen und Frikadellen formen Die Frikadellen\nnochmal in Paniermehl wenden ( backt sich besser)\nDann von beiden Seiten gut anbraten und dann so 20\nbis 25 Minuten bei etwas weniger Hitze brutzeln...\n«9° Öffne Website üb)\n\n4 Portionen GC) &)\nAusgewählte Liste Wocheneinkauf v\nFE\n| 5 Artikel hinzufügen |\n'\n",
+  "lines": [
+   {
+    "text": "x ; > . ee",
+    "conf": 49,
+    "words": [
+     {
+      "text": "x",
+      "conf": 87
+     },
+     {
+      "text": ";",
+      "conf": 5
+     },
+     {
+      "text": ">",
+      "conf": 45
+     },
+     {
+      "text": ".",
+      "conf": 58
+     },
+     {
+      "text": "ee",
+      "conf": 48
+     }
+    ]
+   },
+   {
+    "text": "“ ‚ Eu [, \\",
+    "conf": 2,
+    "words": [
+     {
+      "text": "“",
+      "conf": 0
+     },
+     {
+      "text": "‚",
+      "conf": 14
+     },
+     {
+      "text": "Eu",
+      "conf": 37
+     },
+     {
+      "text": "[,",
+      "conf": 0
+     },
+     {
+      "text": "\\",
+      "conf": 40
+     }
+    ]
+   },
+   {
+    "text": "I, Rn TE , \" “ ud",
+    "conf": 22,
+    "words": [
+     {
+      "text": "I,",
+      "conf": 76
+     },
+     {
+      "text": "Rn",
+      "conf": 4
+     },
+     {
+      "text": "TE",
+      "conf": 31
+     },
+     {
+      "text": ",",
+      "conf": 7
+     },
+     {
+      "text": "\"",
+      "conf": 0
+     },
+     {
+      "text": "“",
+      "conf": 0
+     },
+     {
+      "text": "ud",
+      "conf": 58
+     }
+    ]
+   },
+   {
+    "text": ", Ur Ri R Wr u: a %",
+    "conf": 13,
+    "words": [
+     {
+      "text": ",",
+      "conf": 4
+     },
+     {
+      "text": "Ur",
+      "conf": 10
+     },
+     {
+      "text": "Ri",
+      "conf": 0
+     },
+     {
+      "text": "R",
+      "conf": 33
+     },
+     {
+      "text": "Wr",
+      "conf": 33
+     },
+     {
+      "text": "u:",
+      "conf": 47
+     },
+     {
+      "text": "a",
+      "conf": 39
+     },
+     {
+      "text": "%",
+      "conf": 0
+     }
+    ]
+   },
+   {
+    "text": "u: Tg\"",
+    "conf": 19,
+    "words": [
+     {
+      "text": "u:",
+      "conf": 17
+     },
+     {
+      "text": "Tg\"",
+      "conf": 21
+     }
+    ]
+   },
+   {
+    "text": "ts, Fr 7 a EEE",
+    "conf": 37,
+    "words": [
+     {
+      "text": "ts,",
+      "conf": 27
+     },
+     {
+      "text": "Fr",
+      "conf": 17
+     },
+     {
+      "text": "7",
+      "conf": 56
+     },
+     {
+      "text": "a",
+      "conf": 26
+     },
+     {
+      "text": "EEE",
+      "conf": 56
+     }
+    ]
+   },
+   {
+    "text": "b BA EI FE u",
+    "conf": 10,
+    "words": [
+     {
+      "text": "b",
+      "conf": 0
+     },
+     {
+      "text": "BA",
+      "conf": 25
+     },
+     {
+      "text": "EI",
+      "conf": 8
+     },
+     {
+      "text": "FE",
+      "conf": 15
+     },
+     {
+      "text": "u",
+      "conf": 26
+     }
+    ]
+   },
+   {
+    "text": "ENTER SE EEE RE",
+    "conf": 37,
+    "words": [
+     {
+      "text": "ENTER",
+      "conf": 37
+     },
+     {
+      "text": "SE",
+      "conf": 57
+     },
+     {
+      "text": "EEE",
+      "conf": 23
+     },
+     {
+      "text": "RE",
+      "conf": 31
+     }
+    ]
+   },
+   {
+    "text": "en SEE, 43 RZ: u",
+    "conf": 21,
+    "words": [
+     {
+      "text": "en",
+      "conf": 2
+     },
+     {
+      "text": "SEE,",
+      "conf": 24
+     },
+     {
+      "text": "43",
+      "conf": 29
+     },
+     {
+      "text": "RZ:",
+      "conf": 9
+     },
+     {
+      "text": "u",
+      "conf": 41
+     }
+    ]
+   },
+   {
+    "text": "NR € Ws ©, Fr r . x Dr de En ER",
+    "conf": 27,
+    "words": [
+     {
+      "text": "NR",
+      "conf": 43
+     },
+     {
+      "text": "€",
+      "conf": 87
+     },
+     {
+      "text": "Ws",
+      "conf": 32
+     },
+     {
+      "text": "©,",
+      "conf": 3
+     },
+     {
+      "text": "Fr",
+      "conf": 5
+     },
+     {
+      "text": "r",
+      "conf": 13
+     },
+     {
+      "text": ".",
+      "conf": 0
+     },
+     {
+      "text": "x",
+      "conf": 71
+     },
+     {
+      "text": "Dr",
+      "conf": 31
+     },
+     {
+      "text": "de",
+      "conf": 30
+     },
+     {
+      "text": "En",
+      "conf": 21
+     },
+     {
+      "text": "ER",
+      "conf": 34
+     }
+    ]
+   },
+   {
+    "text": "N, RE WEL Ne Seren de",
+    "conf": 35,
+    "words": [
+     {
+      "text": "N,",
+      "conf": 58
+     },
+     {
+      "text": "RE",
+      "conf": 36
+     },
+     {
+      "text": "WEL",
+      "conf": 52
+     },
+     {
+      "text": "Ne",
+      "conf": 24
+     },
+     {
+      "text": "Seren",
+      "conf": 26
+     },
+     {
+      "text": "de",
+      "conf": 13
+     }
+    ]
+   },
+   {
+    "text": "ee a RER,",
+    "conf": 25,
+    "words": [
+     {
+      "text": "ee",
+      "conf": 24
+     },
+     {
+      "text": "a",
+      "conf": 19
+     },
+     {
+      "text": "RER,",
+      "conf": 33
+     }
+    ]
+   },
+   {
+    "text": "ers ar ar we“ u“",
+    "conf": 19,
+    "words": [
+     {
+      "text": "ers",
+      "conf": 0
+     },
+     {
+      "text": "ar",
+      "conf": 18
+     },
+     {
+      "text": "ar",
+      "conf": 14
+     },
+     {
+      "text": "we“",
+      "conf": 34
+     },
+     {
+      "text": "u“",
+      "conf": 30
+     }
+    ]
+   },
+   {
+    "text": "7 N, N. ac“ un,",
+    "conf": 33,
+    "words": [
+     {
+      "text": "7",
+      "conf": 34
+     },
+     {
+      "text": "N,",
+      "conf": 59
+     },
+     {
+      "text": "N.",
+      "conf": 11
+     },
+     {
+      "text": "ac“",
+      "conf": 34
+     },
+     {
+      "text": "un,",
+      "conf": 27
+     }
+    ]
+   },
+   {
+    "text": "A IN Ns x. An!",
+    "conf": 19,
+    "words": [
+     {
+      "text": "A",
+      "conf": 27
+     },
+     {
+      "text": "IN",
+      "conf": 46
+     },
+     {
+      "text": "Ns",
+      "conf": 5
+     },
+     {
+      "text": "x.",
+      "conf": 22
+     },
+     {
+      "text": "An!",
+      "conf": 0
+     }
+    ]
+   },
+   {
+    "text": "Hal Rn.",
+    "conf": 17,
+    "words": [
+     {
+      "text": "Hal",
+      "conf": 47
+     },
+     {
+      "text": "Rn.",
+      "conf": 0
+     }
+    ]
+   },
+   {
+    "text": "Frikadellen",
+    "conf": 90,
+    "words": [
+     {
+      "text": "Frikadellen",
+      "conf": 90
+     }
+    ]
+   },
+   {
+    "text": "500g Hackfleisch (Rind) 1Ei1 Zwiebel 1 Koblauchzehe",
+    "conf": 92,
+    "words": [
+     {
+      "text": "500g",
+      "conf": 96
+     },
+     {
+      "text": "Hackfleisch",
+      "conf": 92
+     },
+     {
+      "text": "(Rind)",
+      "conf": 92
+     },
+     {
+      "text": "1Ei1",
+      "conf": 88
+     },
+     {
+      "text": "Zwiebel",
+      "conf": 96
+     },
+     {
+      "text": "1",
+      "conf": 92
+     },
+     {
+      "text": "Koblauchzehe",
+      "conf": 92
+     }
+    ]
+   },
+   {
+    "text": "1 Esslöffel Senf Salz, Pfeffer, Paprika Paniermehl 2-3",
+    "conf": 94,
+    "words": [
+     {
+      "text": "1",
+      "conf": 92
+     },
+     {
+      "text": "Esslöffel",
+      "conf": 92
+     },
+     {
+      "text": "Senf",
+      "conf": 96
+     },
+     {
+      "text": "Salz,",
+      "conf": 96
+     },
+     {
+      "text": "Pfeffer,",
+      "conf": 96
+     },
+     {
+      "text": "Paprika",
+      "conf": 92
+     },
+     {
+      "text": "Paniermehl",
+      "conf": 90
+     },
+     {
+      "text": "2-3",
+      "conf": 96
+     }
+    ]
+   },
+   {
+    "text": "EL (so dass die Masse gut zusammenhält) Alles",
+    "conf": 89,
+    "words": [
+     {
+      "text": "EL",
+      "conf": 73
+     },
+     {
+      "text": "(so",
+      "conf": 73
+     },
+     {
+      "text": "dass",
+      "conf": 96
+     },
+     {
+      "text": "die",
+      "conf": 96
+     },
+     {
+      "text": "Masse",
+      "conf": 96
+     },
+     {
+      "text": "gut",
+      "conf": 93
+     },
+     {
+      "text": "zusammenhält)",
+      "conf": 87
+     },
+     {
+      "text": "Alles",
+      "conf": 96
+     }
+    ]
+   },
+   {
+    "text": "vermengen und Frikadellen formen Die Frikadellen",
+    "conf": 93,
+    "words": [
+     {
+      "text": "vermengen",
+      "conf": 96
+     },
+     {
+      "text": "und",
+      "conf": 92
+     },
+     {
+      "text": "Frikadellen",
+      "conf": 91
+     },
+     {
+      "text": "formen",
+      "conf": 95
+     },
+     {
+      "text": "Die",
+      "conf": 93
+     },
+     {
+      "text": "Frikadellen",
+      "conf": 92
+     }
+    ]
+   },
+   {
+    "text": "nochmal in Paniermehl wenden ( backt sich besser)",
+    "conf": 92,
+    "words": [
+     {
+      "text": "nochmal",
+      "conf": 95
+     },
+     {
+      "text": "in",
+      "conf": 93
+     },
+     {
+      "text": "Paniermehl",
+      "conf": 91
+     },
+     {
+      "text": "wenden",
+      "conf": 92
+     },
+     {
+      "text": "(",
+      "conf": 85
+     },
+     {
+      "text": "backt",
+      "conf": 85
+     },
+     {
+      "text": "sich",
+      "conf": 96
+     },
+     {
+      "text": "besser)",
+      "conf": 96
+     }
+    ]
+   },
+   {
+    "text": "Dann von beiden Seiten gut anbraten und dann so 20",
+    "conf": 95,
+    "words": [
+     {
+      "text": "Dann",
+      "conf": 96
+     },
+     {
+      "text": "von",
+      "conf": 96
+     },
+     {
+      "text": "beiden",
+      "conf": 96
+     },
+     {
+      "text": "Seiten",
+      "conf": 96
+     },
+     {
+      "text": "gut",
+      "conf": 96
+     },
+     {
+      "text": "anbraten",
+      "conf": 95
+     },
+     {
+      "text": "und",
+      "conf": 94
+     },
+     {
+      "text": "dann",
+      "conf": 94
+     },
+     {
+      "text": "so",
+      "conf": 96
+     },
+     {
+      "text": "20",
+      "conf": 95
+     }
+    ]
+   },
+   {
+    "text": "bis 25 Minuten bei etwas weniger Hitze brutzeln...",
+    "conf": 95,
+    "words": [
+     {
+      "text": "bis",
+      "conf": 96
+     },
+     {
+      "text": "25",
+      "conf": 96
+     },
+     {
+      "text": "Minuten",
+      "conf": 96
+     },
+     {
+      "text": "bei",
+      "conf": 96
+     },
+     {
+      "text": "etwas",
+      "conf": 96
+     },
+     {
+      "text": "weniger",
+      "conf": 96
+     },
+     {
+      "text": "Hitze",
+      "conf": 92
+     },
+     {
+      "text": "brutzeln...",
+      "conf": 90
+     }
+    ]
+   },
+   {
+    "text": "«9° Öffne Website üb)",
+    "conf": 57,
+    "words": [
+     {
+      "text": "«9°",
+      "conf": 62
+     },
+     {
+      "text": "Öffne",
+      "conf": 94
+     },
+     {
+      "text": "Website",
+      "conf": 96
+     },
+     {
+      "text": "üb)",
+      "conf": 0
+     }
+    ]
+   },
+   {
+    "text": "4 Portionen GC) &)",
+    "conf": 66,
+    "words": [
+     {
+      "text": "4",
+      "conf": 96
+     },
+     {
+      "text": "Portionen",
+      "conf": 96
+     },
+     {
+      "text": "GC)",
+      "conf": 0
+     },
+     {
+      "text": "&)",
+      "conf": 85
+     }
+    ]
+   },
+   {
+    "text": "Ausgewählte Liste Wocheneinkauf v",
+    "conf": 79,
+    "words": [
+     {
+      "text": "Ausgewählte",
+      "conf": 96
+     },
+     {
+      "text": "Liste",
+      "conf": 96
+     },
+     {
+      "text": "Wocheneinkauf",
+      "conf": 93
+     },
+     {
+      "text": "v",
+      "conf": 23
+     }
+    ]
+   },
+   {
+    "text": "FE",
+    "conf": 24,
+    "words": [
+     {
+      "text": "FE",
+      "conf": 24
+     }
+    ]
+   },
+   {
+    "text": "| 5 Artikel hinzufügen |",
+    "conf": 91,
+    "words": [
+     {
+      "text": "|",
+      "conf": 93
+     },
+     {
+      "text": "5",
+      "conf": 96
+     },
+     {
+      "text": "Artikel",
+      "conf": 96
+     },
+     {
+      "text": "hinzufügen",
+      "conf": 96
+     },
+     {
+      "text": "|",
+      "conf": 77
+     }
+    ]
+   },
+   {
+    "text": "'",
+    "conf": 24,
+    "words": [
+     {
+      "text": "'",
+      "conf": 24
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "raw": " —\nf Hackfleisch\n| SULEV Rindt 500g\n| Ei\n| 1\nZwiebeln |\n1\nSenf\n1EL\n| Knoblauch\nKO\nDas hast du veruutlich\n4 ET u\nIo Salz |\n",
+  "lines": [
+   {
+    "text": "—",
+    "conf": 0,
+    "words": [
+     {
+      "text": " —",
+      "conf": 0
+     }
+    ]
+   },
+   {
+    "text": "f Hackfleisch",
+    "conf": 93,
+    "words": [
+     {
+      "text": "f",
+      "conf": 90
+     },
+     {
+      "text": "Hackfleisch",
+      "conf": 96
+     }
+    ]
+   },
+   {
+    "text": "| SULEV Rindt 500g",
+    "conf": 79,
+    "words": [
+     {
+      "text": "|",
+      "conf": 94
+     },
+     {
+      "text": "SULEV",
+      "conf": 34
+     },
+     {
+      "text": "Rindt",
+      "conf": 91
+     },
+     {
+      "text": "500g",
+      "conf": 96
+     }
+    ]
+   },
+   {
+    "text": "| Ei",
+    "conf": 95,
+    "words": [
+     {
+      "text": "|",
+      "conf": 94
+     },
+     {
+      "text": "Ei",
+      "conf": 96
+     }
+    ]
+   },
+   {
+    "text": "| 1",
+    "conf": 95,
+    "words": [
+     {
+      "text": "|",
+      "conf": 95
+     },
+     {
+      "text": "1",
+      "conf": 96
+     }
+    ]
+   },
+   {
+    "text": "Zwiebeln |",
+    "conf": 95,
+    "words": [
+     {
+      "text": "Zwiebeln",
+      "conf": 96
+     },
+     {
+      "text": "|",
+      "conf": 93
+     }
+    ]
+   },
+   {
+    "text": "1",
+    "conf": 96,
+    "words": [
+     {
+      "text": "1",
+      "conf": 96
+     }
+    ]
+   },
+   {
+    "text": "Senf",
+    "conf": 96,
+    "words": [
+     {
+      "text": "Senf",
+      "conf": 96
+     }
+    ]
+   },
+   {
+    "text": "1EL",
+    "conf": 92,
+    "words": [
+     {
+      "text": "1EL",
+      "conf": 92
+     }
+    ]
+   },
+   {
+    "text": "| Knoblauch",
+    "conf": 95,
+    "words": [
+     {
+      "text": "|",
+      "conf": 94
+     },
+     {
+      "text": "Knoblauch",
+      "conf": 96
+     }
+    ]
+   },
+   {
+    "text": "KO",
+    "conf": 45,
+    "words": [
+     {
+      "text": "KO",
+      "conf": 45
+     }
+    ]
+   },
+   {
+    "text": "Das hast du veruutlich",
+    "conf": 78,
+    "words": [
+     {
+      "text": "Das",
+      "conf": 96
+     },
+     {
+      "text": "hast",
+      "conf": 96
+     },
+     {
+      "text": "du",
+      "conf": 95
+     },
+     {
+      "text": "veruutlich",
+      "conf": 25
+     }
+    ]
+   },
+   {
+    "text": "4 ET u",
+    "conf": 40,
+    "words": [
+     {
+      "text": "4",
+      "conf": 92
+     },
+     {
+      "text": "ET",
+      "conf": 15
+     },
+     {
+      "text": "u",
+      "conf": 12
+     }
+    ]
+   },
+   {
+    "text": "Io Salz |",
+    "conf": 60,
+    "words": [
+     {
+      "text": "Io",
+      "conf": 46
+     },
+     {
+      "text": "Salz",
+      "conf": 96
+     },
+     {
+      "text": "|",
+      "conf": 37
+     }
+    ]
+   }
+  ]
+ }
+]

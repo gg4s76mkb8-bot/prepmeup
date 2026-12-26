@@ -284,7 +284,7 @@ export const FOODS: Food[] = [
   f('senf', 'Senf', OS, 'spice', [6, 90, 4.5, 6, 2], '#D9A93A', { density: 1.1, aliases: ['senf', 'dijonsenf', 'dijon senf', 'mittelscharfer senf', 'mustard'], pack: { amount: 200, unit: 'ml' }, allergens: ['mustard'], histamine: 'check', histamineNote: 'enthält Essig – individuell prüfen' }),
   f('gewuerz', 'Gewürze', OS, 'spice', [0, 0, 0, 0, 0], '#B8835A', {
     generic: true,
-    aliases: ['salz', 'kräutersalz', 'pfeffer', 'kurkuma', 'zimt', 'currypulver', 'paprikapulver', 'kreuzkümmel', 'chili', 'chiliflocken', 'kala namak', 'oregano', 'vanille', 'muskat', 'meersalz', 'salt', 'pepper', 'ingwer', 'kardamom', 'gewürzmischung'],
+    aliases: ['salz', 'kräutersalz', 'pfeffer', 'kurkuma', 'zimt', 'currypulver', 'paprikapulver', 'paprika edelsüß', 'paprika rosenscharf', 'kreuzkümmel', 'chili', 'chiliflocken', 'kala namak', 'oregano', 'vanille', 'muskat', 'meersalz', 'salt', 'pepper', 'ingwer', 'kardamom', 'gewürzmischung'],
   }),
   // Getränke
   f('mandeldrink', 'Mandeldrink ungesüßt (mit Calcium)', GP, 'dairy', [0.5, 14, 1.1, 0.1, 0.3], '#F2EADF', { density: 1.02, aliases: ['mandelmilch', 'mandeldrink', 'mandel drink', 'almond milk'], pack: { amount: 1000, unit: 'ml' }, allergens: ['nuts'], micro: ['calcium'], dairy: 'plant', state: 'verzehrfertig' }),
@@ -415,6 +415,8 @@ export const normalizeName = (s: string) =>
 
 /** Findet ein Lebensmittel zu einem frei eingegebenen Zutatennamen. */
 export function matchFood(name: string): Food | undefined {
+  // „Paprika (Gewürz)“, „Paprikagewürz“: ausdrücklich als Gewürz gekennzeichnet
+  if (/\(\s*gewürz\s*\)|\p{L}gewürz\b/iu.test(name)) return FOODS.find((f) => f.id === 'gewuerz');
   // „Schinkenwürfel (veggie)“: pflanzliche Variante steht oft in Klammern – nicht wegfiltern
   const veg = /\b(veggie|vegan|vegetarisch|pflanzlich)/i.test(name) && !/\b(veggie|vegan|vegetarisch|pflanzlich)/i.test(name.replace(/\(.*?\)/g, ''));
   const n = (veg ? 'veggie ' : '') + normalizeName(name);

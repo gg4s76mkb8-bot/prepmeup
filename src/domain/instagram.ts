@@ -1,7 +1,8 @@
 import { matchFood } from './foods';
 import { uid } from './dates';
 import { Ingredient, Recipe, Slot, UNITS, Unit } from './types';
-import { TO_TASTE, amountMissing, parseAmount } from './units';
+import { TO_TASTE, amountMissing, fmtAmount, parseAmount, parseRange } from './units';
+import { OTHER_AMOUNT_RE } from './recipeText';
 import { LineKind, guessLine, lineScore } from './lineKind';
 
 const IG_RE = /https?:\/\/(?:www\.)?(?:instagram\.com|instagr\.am)\/(?:[A-Za-z0-9_.]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)[^\s]*/i;
@@ -96,7 +97,7 @@ function parseNumber(s: string): number | undefined {
   return parseAmount(s);
 }
 
-const NUM = String.raw`(\d+\s*[½¼¾⅓⅔]|\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?\s*[-–]\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?|[½¼¾⅓⅔])`;
+const NUM = String.raw`(\d+\s*[½¼¾⅓⅔]|\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?\s*(?:[-–]|bis)\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?|[½¼¾⅓⅔])`;
 const LINE_RE = new RegExp(`^${NUM}\\s*([A-Za-zäöüÄÖÜß.]+)?\\.?\\s+(.+)$`);
 const NUM_UNIT_GLUED = new RegExp(`^${NUM}(g|kg|ml|l|el|tl)\\b\\.?\\s*(.+)$`, 'i');
 
@@ -139,14 +140,19 @@ const clean = (s: string) =>
 
 /** Wandelt eine Zutatenzeile in eine Zutat um – ohne Mengen zu erfinden. */
 export function parseIngredientLine(line: string): DraftIngredient {
-  const raw = unglue(clean(line)).replace(WORD_START, (w, x: string) => `${WORD_VALUE[x.toLowerCase()] ?? x} `);
   const issues: string[] = [];
+  // abweichende Menge aus der zweiten Quelle (Bring!-Zutatenübersicht) ⇒ gezielter Prüfhinweis statt Addition
+  const other = line.match(OTHER_AMOUNT_RE);
+  const raw = unglue(clean(line.replace(OTHER_AMOUNT_RE, ''))).replace(WORD_START, (w, x: string) => `${WORD_VALUE[x.toLowerCase()] ?? x} `);
+  let rangeMin: number | undefined;
   let amount: number | undefined;
   let unit: Unit = 'Stück';
   let name = raw;
   const m = raw.match(NUM_UNIT_GLUED) ?? raw.match(LINE_RE);
   if (m) {
-    const n = parseNumber(m[1]);
+    const range = parseRange(m[1]);
+    const n = range ? range.amount : parseNumber(m[1]);
+    rangeMin = range?.rangeMin;
     const unitWord = m[2];
     const rest = m[3];
     const mapped = unitWord ? UNIT_WORDS.find(([re]) => re.test(unitWord.replace(/\.$/, ''))) : undefined;
@@ -169,7 +175,9 @@ export function parseIngredientLine(line: string): DraftIngredient {
     const tail = raw.match(new RegExp(`^(.+?)[:\\s]+${NUM}\\s*(g|kg|ml|l|el|tl|stück|stk)?\\.?$`, 'i'));
     if (tail) {
       name = tail[1];
-      amount = parseNumber(tail[2]);
+      const range = parseRange(tail[2]);
+      amount = range ? range.amount : parseNumber(tail[2]);
+      rangeMin = range?.rangeMin;
       const mapped = tail[3] ? UNIT_WORDS.find(([re]) => re.test(tail[3])) : undefined;
       unit = mapped ? mapped[1] : 'Stück';
       if (amount === undefined) issues.push('Mengenangabe unklar – bitte ergänzen');
@@ -186,7 +194,8 @@ export function parseIngredientLine(line: string): DraftIngredient {
   name = name.replace(/^(von|of)\s+/i, '').replace(/[,;]\s*$/, '').trim();
   const food = matchFood(name);
   if (!food) issues.push('Keine Nährwerte gefunden – bitte zuordnen oder korrigieren');
-  return { id: uid('i'), name: name.charAt(0).toUpperCase() + name.slice(1), amount, unit, foodId: food?.id, issues, raw };
+  if (other) issues.push(`Unterschiedliche Mengen erkannt: ${fmtAmount(amount, unit, rangeMin)} oder ${other[1].trim()} – bitte prüfen`);
+  return { id: uid('i'), name: name.charAt(0).toUpperCase() + name.slice(1), amount, unit, ...(rangeMin ? { rangeMin } : {}), foodId: food?.id, issues, raw };
 }
 
 const ING_HEAD = /^(zutaten|zutate\w*|ingredients|du brauchst|ihr braucht|für den teig|für das topping|für die sauce|einkaufsliste|das hast du (?:vermutlich|wahrscheinlich|\p{L}{5,12})(?: schon)?(?: zu ?hause)?)\b/iu;

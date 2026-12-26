@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { matchFood } from '../domain/foods';
 
 /**
  * Texterkennung für Screenshots (nur Web-Version): Tesseract liegt unter /ocr/ in der App selbst
@@ -7,7 +8,23 @@ import { Platform } from 'react-native';
  */
 export const OCR_AVAILABLE = Platform.OS === 'web' && typeof document !== 'undefined';
 
-type TesseractWorker = { recognize: (img: string) => Promise<{ data: { text: string } }>; terminate: () => Promise<unknown> };
+type TessWord = { text: string; confidence: number };
+type TessLine = { text: string; confidence: number; words: TessWord[] };
+type TessData = { text: string; blocks?: { paragraphs: { lines: TessLine[] }[] }[] | null };
+type TesseractWorker = { recognize: (img: string, opts?: Record<string, unknown>, out?: Record<string, boolean>) => Promise<{ data: TessData }>; terminate: () => Promise<unknown> };
+
+/** Ergebnis je Screenshot: bereinigter Text (für die Vorschau) und unveränderter Rohtext („Originaltext anzeigen“) */
+export interface OcrResult {
+  text: string;
+  raw: string;
+}
+
+/** Erkannte Zeile mit Sicherheit (0–100) je Wort – Grundlage für das Aussortieren von Bildinhalten */
+export interface OcrLine {
+  text: string;
+  conf: number;
+  words: { text: string; conf: number }[];
+}
 type TesseractGlobal = { createWorker: (lang: string, oem: number, opts: Record<string, unknown>) => Promise<TesseractWorker> };
 
 const base = () => new URL('ocr/', location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '')).toString();
@@ -30,16 +47,19 @@ function loadLib(): Promise<TesseractGlobal> {
 }
 
 /** Text aus mehreren Bildern lesen – in der gewählten Reihenfolge; onStep(i) vor jedem Bild */
-export async function recognizeImages(uris: string[], onStep?: (i: number) => void): Promise<string[]> {
+export async function recognizeImages(uris: string[], onStep?: (i: number) => void): Promise<OcrResult[]> {
   const T = await loadLib();
   const b = base();
   const worker = await T.createWorker('deu', 1, { workerPath: b + 'worker.min.js', corePath: b, langPath: b, gzip: false, workerBlobURL: false });
   try {
-    const out: string[] = [];
+    const out: OcrResult[] = [];
     for (let i = 0; i < uris.length; i++) {
       onStep?.(i);
-      const { data } = await worker.recognize(await prepare(uris[i]));
-      out.push(cleanOcr(data.text));
+      const { data } = await worker.recognize(await prepare(uris[i]), {}, { text: true, blocks: true });
+      const lines: OcrLine[] = (data.blocks ?? []).flatMap((b) =>
+        b.paragraphs.flatMap((p) => p.lines.map((l) => ({ text: l.text.trim(), conf: l.confidence, words: l.words.map((w) => ({ text: w.text, conf: w.confidence })) }))),
+      );
+      out.push({ text: lines.length ? cleanOcrLines(lines) : cleanOcr(data.text), raw: data.text.trim() });
     }
     return out;
   } finally {
@@ -146,7 +166,7 @@ function stripJunk(l: string): string {
   for (let k = 0; k < 4; k++) {
     const before = t;
     t = t
-      .replace(/^(?:[^\p{L}\d\s½¼¾(]+|\p{L}(?=\s)|\d\)|\(\d\))\s+(?=\S)/u, '')
+      .replace(/^(?:[^\p{L}\d\s½¼¾(]+|\p{L}(?=\s)|\p{L}{1,2}\)|\d\)|\(\d\))\s+(?=\S)/u, '')
       .replace(/\s+(?:[^\p{L}\d\s)%]+|\(\s*\.{2,}\s*\))$/u, '')
       // Icon-Rest als kurzes „Wort“ vor einer Kachelzeile: „ZEN Backpulver“, „Io Gute Prise“
       .replace(/^(\p{L}{1,3})\s+(?=\p{Lu}\p{Ll}{3,})/u, (m, w: string) => (SHORT_WORDS.has(w.toLowerCase()) ? m : ''))
@@ -161,7 +181,7 @@ function stripJunk(l: string): string {
 /** Zeile ist echter Text (kein Zeichensalat aus Fotos oder Symbolen)? */
 function isTextLine(l: string): boolean {
   if (AMOUNT_LINE.test(l) || WORD_AMOUNT_LINE.test(l)) return true;
-  const chars = l.replace(/\s/g, '');
+  const chars = l.replace(/\s/g, '').replace(/(?:\.{2,}|…)$/, '');
   const letters = (chars.match(/[\p{L}\d½¼¾]/gu) ?? []).length;
   if (letters / Math.max(1, chars.length) < 0.75) return false;
   if (/^\d{5,}$/.test(chars)) return false;
@@ -171,19 +191,99 @@ function isTextLine(l: string): boolean {
   return /\p{L}{4,}/u.test(l) || /^(ei|öl|eis|tee|kiwi)$/i.test(l.trim());
 }
 
-/** Typische Bildschirmreste entfernen: Statusleiste, Zeichensalat, Symbolreste; Lesefehler bei Mengen korrigieren */
-export function cleanOcr(t: string): string {
-  return t
-    .split('\n')
-    .map((l) => stripJunk(l.replace(/\s+/g, ' ').trim()))
-    .map(fixOcr)
-    .filter((l) => (l.length > 1 || /^[\d½¼¾]$/.test(l)) && !/^\d{1,2}[:.]\d{2}(\s|$)/.test(l) && (/^[\d½¼¾]$/.test(l) || isTextLine(l)))
-    .join('\n')
-    .trim();
+/** Bedienelemente aus App-Screenshots (Bring! u. a.), die nie Rezeptinhalt sind – auch mit Symbolresten davor/dahinter */
+const APP_BUTTONS = /(?:ausgewählte liste|\d+\s*artikel hinzufügen|alle artikel hinzufügen|(?:zur|auf die) (?:einkaufs)?liste hinzufügen|öffne website|website öffnen|artikel zur liste|rezept teilen|zur einkaufsliste)/i;
+/** Überschriften, die auch in Großbuchstaben echter Text sind */
+const CAPS_OK = /^(zutaten|zubereitung|anleitung|portionen?|personen|tipps?|hinweis|ei|öl|tl|el|kg|ml|bio|tk)$/i;
+
+/**
+ * Zeichensalat aus Fotos: keine „echten“ Wörter – nur Großbuchstabenfolgen („BEER“, „RER“), Kurzwörter und Ziffern
+ * („er 77 Sr BEER“, „RN N (4 EIER ie. hr“). Echte Zeilen haben mindestens ein normal geschriebenes Wort.
+ */
+export function isGibberish(l: string): boolean {
+  const words = l.split(/\s+/).map((w) => w.replace(/^[^\p{L}\d½¼¾]+|[^\p{L}\d½¼¾]+$/gu, '')).filter(Boolean);
+  if (words.length < 2) return false;
+  const real = words.filter((w) => (/^\p{L}{4,}$/u.test(w) && (/^\p{Lu}?\p{Ll}{3,}$/u.test(w) || CAPS_OK.test(w)) && /[aeiouyäöü]/i.test(w)) || CAPS_OK.test(w) || SHORT_WORDS.has(w.toLowerCase()));
+  const units = words.filter((w) => /^(g|kg|ml|l|el|tl|stück|prise|zehen?|bund)$/i.test(w) || /^\d+(?:[.,]\d+)?(?:g|ml)?$/.test(w));
+  if (real.some((w) => w.length >= 4)) return false;
+  // reine Mengenzeile einer Zutatenkachel („200 g“, „1 Zehe“)
+  if (units.length === words.length && words.some((w) => /^\d/.test(w))) return false;
+  // „1 EL Öl“, „200 g Mehl“: Mengen mit kurzer Zutat sind echt
+  if (units.length && real.length) return false;
+  return true;
 }
 
-/** Bedienelemente aus App-Screenshots, die nie Rezeptinhalt sind */
-const APP_BUTTONS = /^(?:ausgewählte liste\b.*|\d+ artikel hinzufügen|alle artikel hinzufügen|(?:zur|auf die) (?:einkaufs)?liste hinzufügen|öffne website(?: \S{1,3})?|website öffnen)$/i;
+/** Eine Zeile säubern; null = kein Rezeptinhalt (Statusleiste, Bedienelement, Zeichensalat) */
+export function cleanLine(line: string): string | null {
+  // „A Portionen“: die 4 im Portionswähler wird oft als A gelesen
+  let l = fixOcr(stripJunk(line.replace(/\s+/g, ' ').trim().replace(/^A(?=\s+Portionen\b)/, '4')));
+  if (APP_BUTTONS.test(l)) return null;
+  // „4 Portionen C) &)“ – Portionsangabe aus dem Bedienelement behalten, Symbolreste weg
+  const serv = l.match(/^(?:\S{0,3}\s)?(\d+\s*(?:Portionen|Personen|Portion|Stück|Stücke))\b/i);
+  if (serv && !/\p{L}{4,}.*\p{L}{4,}/u.test(l.slice(serv[0].length))) l = serv[1];
+  if (!(l.length > 1 || /^[\d½¼¾]$/.test(l))) return null;
+  if (/^\d{1,2}[:.]\d{2}(\s|$)/.test(l)) return null;
+  if (!/^[\d½¼¾]$/.test(l) && !isTextLine(l)) return null;
+  if (isGibberish(l)) return null;
+  return l;
+}
+
+/** Typische Bildschirmreste entfernen: Statusleiste, Zeichensalat, Symbolreste; Lesefehler bei Mengen korrigieren */
+export function cleanOcr(t: string): string {
+  const out: string[] = [];
+  let afterList = false;
+  for (const raw of t.split('\n')) {
+    // Name der Einkaufsliste in der Zeile nach „Ausgewählte Liste“
+    if (afterList && raw.trim() && raw.trim().split(/\s+/).length <= 4 && !/\d/.test(raw)) {
+      afterList = false;
+      continue;
+    }
+    afterList = /^\W*ausgewählte liste\W*$/i.test(raw.trim());
+    const l = cleanLine(raw);
+    if (l) out.push(l);
+  }
+  return out.join('\n').trim();
+}
+
+/**
+ * Bereinigung mit den Sicherheitswerten der Texterkennung: Fotos und Illustrationen liefern Zeilen mit sehr
+ * niedriger Sicherheit („er 77 Sr BEER“) – die fallen weg; unsichere Kurzwörter am Zeilenrand („SULEV Rindt 500g“,
+ * „Io Salz“) ebenso. Sichere Textzeilen bleiben unverändert, auch wenn sie ungewöhnlich aussehen.
+ */
+export function cleanOcrLines(lines: OcrLine[]): string {
+  const kept: string[] = [];
+  for (const line of lines) {
+    const words = line.words.filter((w) => w.text.trim());
+    if (!words.length) continue;
+    // feste Bring!-Überschrift auch bei unsicher gelesenen Einzelwörtern erhalten („Das hast. du vermutlich“)
+    if (/\bdu\s+verm\p{L}*lich\b/iu.test(line.text) && words.length <= 5) {
+      kept.push('Das hast du vermutlich');
+      continue;
+    }
+    const weak = (w: { text: string; conf: number }) => {
+      const t = w.text.replace(/[^\p{L}\d½¼¾]/gu, '');
+      if (!t) return true;
+      // unsicher gelesen, aber normal geschriebenes Wort in einer sicheren Zeile („veruutlich“) bleibt
+      // ebenso ein bekanntes Lebensmittel in einer kurzen Kachelzeile („Spaghetti“)
+      if (w.conf < 40) return !(/^(?:\p{Ll}{4,}|\p{Lu}\p{Ll}{3,})$/u.test(t) && (line.conf >= 70 || (words.length <= 2 && /^\p{Lu}/u.test(t) && !!matchFood(t))));
+      return w.conf < 60 && t.length <= 3 && !SHORT_WORDS.has(t.toLowerCase()) && !/^[\d½¼¾]/.test(t);
+    };
+    let a = 0;
+    let b = words.length;
+    while (a < b && weak(words[a])) a++;
+    while (b > a && weak(words[b - 1])) b--;
+    const rest = words.slice(a, b);
+    if (!rest.length) continue;
+    const avg = rest.reduce((s, w) => s + w.conf, 0) / rest.length;
+    // Zeile überwiegend unsicher ⇒ Bildinhalt – außer einer kurzen Zeile mit einem normal geschriebenen Lebensmittel („Spaghetti“)
+    const foodWord = rest.length <= 3 && rest.some((w) => /^\p{Lu}\p{Ll}{3,}$/u.test(w.text) && !!matchFood(w.text));
+    if (avg < 50 && line.conf < 55 && !foodWord) continue;
+    // nach dem Abschneiden bleibt nur eine Zahl aus einer unsicheren Zeile („4 ET u“) ⇒ Rest einer Illustration
+    if (rest.length < words.length && rest.length === 1 && /^[\d½¼¾]+$/.test(rest[0].text) && line.conf < 70) continue;
+    kept.push(rest.map((w) => w.text).join(' '));
+  }
+  return cleanOcr(kept.join('\n'));
+}
 
 const norm = (l: string) => l.toLowerCase().replace(/[^\p{L}\d]+/gu, '');
 const bigrams = (s: string) => {

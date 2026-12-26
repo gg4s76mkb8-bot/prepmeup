@@ -191,20 +191,53 @@ export function fmtQty(value: number, unit: string): string {
   return `${fmtNum(value, 2)} ${unit}`;
 }
 
-/** Menge + Einheit aus dem Rezept (z. B. „1,5 EL“). */
-export function fmtAmount(amount: number | undefined, unit: Unit): string {
+/** Zahl einer Menge ohne Einheit („1,5“, „½“) */
+function fmtAmountNum(amount: number, unit: Unit): string {
+  if (fractionUnit(unit)) return fmtFraction(amount);
+  return fmtNum(unit === 'g' || unit === 'ml' ? Math.round(amount) : Math.round(amount * 100) / 100, 2);
+}
+
+/** „2–3“, „2-3“, „2 bis 3“ ⇒ obere Grenze + Anteil der unteren Grenze */
+export function parseRange(input: string): { amount: number; rangeMin: number } | undefined {
+  const m = input.trim().match(/^(\d+(?:[.,]\d+)?|[½¼¾⅓⅔])\s*(?:[-–—]|bis)\s*(\d+(?:[.,]\d+)?|[½¼¾⅓⅔])$/i);
+  if (!m) return undefined;
+  const lo = parseAmount(m[1]);
+  const hi = parseAmount(m[2]);
+  if (lo === undefined || hi === undefined || !(hi > 0) || lo >= hi) return undefined;
+  return { amount: hi, rangeMin: lo / hi };
+}
+
+/** Mengeneingabe mit Spanne: „2–3“ ⇒ { amount: 3, rangeMin: ⅔ }, „2“ ⇒ { amount: 2 } */
+export function parseQty(input: string): { amount?: number; rangeMin?: number } {
+  const r = parseRange(input);
+  if (r) return r;
+  return { amount: parseAmount(input) };
+}
+
+/** Mengentext für ein Eingabefeld: „2–3“ bzw. „½“ */
+export function qtyText(amount: number | undefined, unit: Unit, rangeMin?: number): string {
+  if (amount === undefined || noFixedAmount(unit)) return '';
+  return rangeMin ? `${fmtAmountNum(amount * rangeMin, unit)}–${fmtAmountNum(amount, unit)}` : fmtAmountNum(amount, unit);
+}
+
+/** Mittlere Menge einer Spanne – für Nährwerte („2–3 EL“ ⇒ 2,5 EL) */
+export const midAmount = (amount: number, rangeMin?: number) => (rangeMin ? (amount * (1 + rangeMin)) / 2 : amount);
+
+/** Menge + Einheit aus dem Rezept (z. B. „1,5 EL“, „2–3 EL“). */
+export function fmtAmount(amount: number | undefined, unit: Unit, rangeMin?: number): string {
   if (noFixedAmount(unit)) return TO_TASTE;
   if (amount === undefined) return 'Menge fehlt';
+  if (rangeMin) return `${fmtAmountNum(amount * rangeMin, unit)}–${fmtAmount(amount, unit)}`;
   if (fractionUnit(unit)) return `${fmtFraction(amount)} ${unitLabel(unit, amount)}`;
   const rounded = unit === 'g' || unit === 'ml' ? Math.round(amount) : Math.round(amount * 100) / 100;
   return `${fmtNum(rounded, 2)} ${unit}`;
 }
 
 /** Zutat als Text: „200 g Feta“, „Salz – nach Gefühl“ (ohne erfundene Menge) */
-export function fmtIngredientLine(i: { name: string; amount?: number; unit: Unit }): string {
+export function fmtIngredientLine(i: { name: string; amount?: number; unit: Unit; rangeMin?: number }): string {
   if (noFixedAmount(i.unit)) return `${i.name} – ${TO_TASTE}`;
   if (i.amount === undefined) return i.name;
-  return `${fmtAmount(i.amount, i.unit)} ${i.name}`;
+  return `${fmtAmount(i.amount, i.unit, i.rangeMin)} ${i.name}`;
 }
 
 /** Rezept vereinheitlichen: „nach Gefühl“ ohne Zahl (auch im gespeicherten Original bei Alternativen) */

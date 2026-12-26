@@ -82,6 +82,11 @@ export interface Ingredient {
   /** Manuelle Korrektur: kcal je 100 g */
   kcalPer100?: number;
   note?: string;
+  /**
+   * Mengenspanne („2–3 EL“): untere Grenze als Anteil von amount (amount = obere Grenze, z. B. 3 EL, rangeMin = 2/3).
+   * Als Anteil gespeichert, damit Portionsänderungen und Verdoppeln die Spanne automatisch mitskalieren.
+   */
+  rangeMin?: number;
   /** Nutzer hat bestätigt: Produkt ist als „glutenfrei“ gekennzeichnet (z. B. Hafer, Brühe) */
   glutenFreeConfirmed?: boolean;
 }

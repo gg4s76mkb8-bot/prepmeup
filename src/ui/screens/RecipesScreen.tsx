@@ -239,7 +239,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
           return (
             <View key={i.id} style={{ gap: S.sm, borderBottomWidth: 1, borderBottomColor: C.line, paddingBottom: 8 }} testID={`ing-${i.id}`}>
               <Row style={{ flexWrap: 'nowrap', alignItems: 'center' }}>
-                <Text style={[F.body, F.num, { fontFamily: FONT[700], minWidth: 90 }]}>{noFixedAmount(i.unit) ? '' : fmtAmount(i.amount, i.unit)}</Text>
+                <Text style={[F.body, F.num, { fontFamily: FONT[700], minWidth: 90 }]}>{noFixedAmount(i.unit) ? '' : fmtAmount(i.amount, i.unit, i.rangeMin)}</Text>
                 <Text style={[F.body, { flex: 1 }]}>
                   {i.name}
                   {noFixedAmount(i.unit) && <Text testID={`ing-totaste-${i.id}`}>{` – ${TO_TASTE}`}</Text>}

@@ -180,7 +180,7 @@ export function AdaptSheet({ s }: { s: Extract<SheetState, { type: 'adapt' }> })
       })}
       <Card>
         <Text style={F.h3}>Gesamtmenge für alle</Text>
-        <Text style={F.small}>{a.totalIngredients.map((i) => (noFixedAmount(i.unit) ? fmtIngredientLine(i) : `${i.amount !== undefined ? `${fmtAmount(i.amount, i.unit)} ` : ''}${i.name}`)).join(' · ')}</Text>
+        <Text style={F.small}>{a.totalIngredients.map((i) => (noFixedAmount(i.unit) ? fmtIngredientLine(i) : `${i.amount !== undefined ? `${fmtAmount(i.amount, i.unit, i.rangeMin)} ` : ''}${i.name}`)).join(' · ')}</Text>
       </Card>
     </Sheet>
   );

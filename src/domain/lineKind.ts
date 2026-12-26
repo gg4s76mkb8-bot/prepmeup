@@ -35,7 +35,7 @@ const VERB_STEMS = [
   'form', 'roll', 'ausroll', 'streich', 'bestreich', 'füll', 'befüll', 'leg', 'belag', 'verteil', 'streu', 'bestreu', 'garnier', 'dekorier',
   'geb', 'hinzufüg', 'zugeb', 'dazugeb', 'unterrühr', 'einrühr', 'abschmeck', 'würz',
   'servier', 'anricht', 'abtropf', 'abgieß', 'abseih', 'abkühl', 'kühl', 'ruh', 'zieh', 'quell', 'einweich', 'stell', 'lass', 'vorheiz', 'heiz',
-  'wend', 'dreh', 'schwenk', 'nehm', 'entfern', 'teil', 'aufteil', 'portionier', 'trockne', 'tupf', 'weich',
+  'wend', 'dreh', 'schwenk', 'brutzel', 'brutzl', 'nehm', 'entfern', 'teil', 'aufteil', 'portionier', 'trockne', 'tupf', 'weich',
 ];
 const PREFIX = '(?:an|ab|auf|aus|ein|unter|zu|dazu|hinzu|vor|nach|mit|durch|um|zer|ver|über|darüber)?';
 const VERB_RE = new RegExp(`(?:^|[\\s,(])(?:${PREFIX}(?:${VERB_STEMS.join('|')})(?:e|en|n|st|t|le|el|ln|rn)|gib|nimm|lass|stell|leg|heiz)(?=$|[\\s,.;:!)])`, 'iu');
@@ -97,4 +97,11 @@ export function guessLine(line: string, ctx: { section?: 'ing' | 'steps' | 'intr
   if (ctx.prev === 'ingredient') s -= 1;
   const kind: LineKind = s > 0 ? 'step' : 'ingredient';
   return { kind, unsure: Math.abs(s) <= 1, score: s };
+}
+
+/** Enthält der Text eine Handlung (Kochverb, auch ohne Satzzeichen)? „Alles vermengen und Frikadellen formen“ */
+export function hasActionVerb(text: string): boolean {
+  const t = text.replace(/\([^)]*\)/g, ' ').trim();
+  if (VERB_RE.test(t)) return true;
+  return words(t).some((w) => VERB_END_RE.test(w.replace(/[.,;:!]+$/, '')));
 }

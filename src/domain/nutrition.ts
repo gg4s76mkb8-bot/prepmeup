@@ -1,6 +1,6 @@
 import { FOOD_BY_ID, Micro, foodOfIng } from './foods';
 import { MICRO_KEYS, MICRO_ZERO, MicroKey, Micros, micros100 } from './micros';
-import { gramsOf, noFixedAmount } from './units';
+import { gramsOf, midAmount, noFixedAmount } from './units';
 import { Ingredient, Recipe } from './types';
 
 /**
@@ -77,7 +77,8 @@ export function ingredientNutrition(ing: Ingredient): IngredientNutr {
     return { nutr: ZERO, missing: 'nach Gefühl', unknown: all, estimated: true, corrected, micro };
   }
   if (ing.amount === undefined) return { nutr: ZERO, missing: 'Menge fehlt', unknown: all, estimated: false, corrected, micro };
-  const g = gramsOf(ing.amount, ing.unit, food, ing.unitSize);
+  // Spanne („2–3 EL“): Mittelwert, als geschätzt gekennzeichnet
+  const g = gramsOf(midAmount(ing.amount, ing.rangeMin), ing.unit, food, ing.unitSize);
   if (g.grams === undefined) {
     const missing: MissingReason = !food ? 'Nährwert fehlt' : g.noDensity ? 'Dichte fehlt' : g.unknownUnit ? 'Gewicht je Einheit fehlt' : 'Gewicht pro Stück fehlt';
     return { nutr: ZERO, missing, unknown: all, estimated: g.estimated, corrected, micro };
@@ -102,7 +103,7 @@ export function ingredientNutrition(ing: Ingredient): IngredientNutr {
     },
     grams: g.grams,
     unknown,
-    estimated: g.estimated,
+    estimated: g.estimated || !!ing.rangeMin,
     corrected,
     micro,
   };
@@ -215,7 +216,7 @@ export function recipeMicros(recipe: Recipe): RecipeMicros {
   for (const ing of recipe.ingredients) {
     const food = ing.foodId ? FOOD_BY_ID[ing.foodId] : undefined;
     const m = micros100(ing.foodId);
-    const g = ing.amount === undefined ? undefined : gramsOf(ing.amount, ing.unit, food, ing.unitSize).grams;
+    const g = ing.amount === undefined ? undefined : gramsOf(midAmount(ing.amount, ing.rangeMin), ing.unit, food, ing.unitSize).grams;
     const negligible = noFixedAmount(ing.unit) || ((food?.kind === 'spice' || food?.id === 'wasser') && (g === undefined || g < 5));
     if (negligible) continue;
     if (!m || g === undefined) {
