@@ -21,7 +21,7 @@ import {
 import { collection, deleteDoc, doc, Firestore, getDocs } from 'firebase/firestore';
 import { normalizeEmail, validEmail } from '../domain/family';
 
-export const USER_COLLECTIONS = ['state', 'recipes', 'weeks', 'checked', 'events', 'sport', 'extras'] as const;
+export const USER_COLLECTIONS = ['state', 'recipes', 'weeks', 'checked', 'events', 'sport', 'extras', 'diary', 'products'] as const;
 
 export interface PasswordCheck {
   ok: boolean;

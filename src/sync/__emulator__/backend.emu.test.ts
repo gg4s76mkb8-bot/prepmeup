@@ -103,6 +103,8 @@ const personalStore = (): StoreApi<PersonalSlices> =>
     events: {},
     sport: {},
     extras: {},
+    diary: {},
+    products: {},
     consents: {},
   }));
 
@@ -320,6 +322,37 @@ describe('Persistenz & Sync zwischen Geräten', () => {
     e3.stop();
   });
 
+  test('Ernährungstagebuch: gespeichertes Produkt und Einträge erscheinen auf dem zweiten Gerät', async () => {
+    const phone = await account('Lina', 'lina@example.com');
+    const s1 = personalStore();
+    const e1 = syncPersonal(phone, s1);
+    await e1.whenReady();
+    const joghurt = { id: '04012345678901', barcode: '04012345678901', name: 'Skyr Natur', brand: 'Hof', source: 'manual' as const, unit: 'g' as const, per100: { kcal: 63, protein: 11, carbs: 4, fat: 0.2 }, packageSize: 450, manual: ['protein' as const], updatedAt: 1 };
+    const entry = { id: 'd1', date: '2026-12-26', slot: 'breakfast' as const, kind: 'product' as const, label: 'Skyr Natur', amount: 150, unit: 'g' as const, productId: joghurt.id, nutr: { kcal: 94.5, protein: 16.5, carbs: 6, fat: 0.3 }, basis: joghurt.per100, createdAt: 1, updatedAt: 1 };
+    s1.setState({ products: { [joghurt.id]: joghurt }, diary: { d1: entry } });
+    await e1.flush();
+
+    const ipad = client();
+    await A.login(ipad.auth, 'lina@example.com', 'Sicher123');
+    const s2 = personalStore();
+    const e2 = syncPersonal(ipad, s2);
+    await e2.whenReady();
+    // Barcode bleibt Text mit führender Null, Werte und Korrekturen bleiben erhalten
+    expect(s2.getState().products['04012345678901']).toMatchObject({ name: 'Skyr Natur', per100: { protein: 11 }, manual: ['protein'] });
+    expect(s2.getState().diary.d1.nutr.protein).toBe(16.5);
+    // Korrektur am Produkt auf dem iPad: der frühere Eintrag behält seine Werte
+    s2.setState({ products: { ...s2.getState().products, [joghurt.id]: { ...joghurt, per100: { ...joghurt.per100, protein: 10 }, updatedAt: 2 } } });
+    await e2.flush();
+    await until(() => s1.getState().products[joghurt.id]?.per100.protein === 10);
+    expect(s1.getState().diary.d1.nutr.protein).toBe(16.5);
+    // Löschen eines Eintrags kommt auf dem anderen Gerät an
+    s1.setState({ diary: {} });
+    await e1.flush();
+    await until(() => s2.getState().diary.d1 === undefined);
+    e1.stop();
+    e2.stop();
+  });
+
   test('kein Zugriff auf fremde Profile', async () => {
     const a = await account('Anna', 'anna@example.com');
     const b = await account('Ben', 'ben@example.com');
@@ -328,6 +361,8 @@ describe('Persistenz & Sync zwischen Geräten', () => {
     await denied(getDoc(doc(b.db, 'users', ua, 'state', 'profile')));
     await denied(getDocs(collection(b.db, 'users', ua, 'recipes')));
     await denied(setDoc(doc(b.db, 'users', ua, 'recipes', 'x'), { v: '{}' }));
+    await denied(getDocs(collection(b.db, 'users', ua, 'products')));
+    await denied(getDocs(collection(b.db, 'users', ua, 'diary')));
   });
 });
 

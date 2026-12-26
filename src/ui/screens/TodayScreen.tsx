@@ -39,6 +39,7 @@ import { C, F, FONT, R, S } from '../theme';
 import { useUi } from '../uiStore';
 import { useWeekData } from '../weekData';
 import { useOpenPurchases } from '../todayData';
+import { DiarySection, DiarySheet } from '../diary/Diary';
 
 const SLOT_ICON: Record<Slot, IconName> = { breakfast: 'cafe-outline', lunch: 'restaurant-outline', dinner: 'moon-outline', snack: 'nutrition-outline' };
 const card = { backgroundColor: C.card, borderRadius: R.lg, borderWidth: 1, borderColor: C.line } as const;
@@ -127,13 +128,6 @@ export function TodayScreen() {
 
   const hasWeekPlan = !!(data.personalPlan?.entries.length || data.familyPlan?.entries.length);
 
-  const toggleEaten = (x: MyMeal) => {
-    const key = x.family ? fam.myId : 'me';
-    const eaten = { ...(x.e.eaten ?? {}), [key]: !x.e.eaten?.[key] };
-    if (x.family) famPatch(week, x.e.id, { eaten });
-    else patchEntry(week, useStore.getState().weeks[week]?.accepted ? 'accepted' : 'draft', x.e.id, { eaten });
-  };
-
   return (
     <ScrollView contentContainerStyle={{ padding: tablet ? S.xl : S.lg, gap: S.lg, maxWidth: 980, width: '100%', alignSelf: 'center', paddingBottom: 60 }} testID="today-screen">
       <Row style={{ justifyContent: 'space-between', flexWrap: 'nowrap', alignItems: 'flex-start' }}>
@@ -173,17 +167,22 @@ export function TodayScreen() {
 
       {scope === 'family' ? (
         <FamilyToday day={day} week={week} calendar={buildCalendar(data.calendarInput)} onComplete={(id) => completeTask(id, fam.myId)} />
-      ) : !hasWeekPlan ? (
-        <Welcome />
       ) : (
         <>
-          <Glance meals={myMeals} week={week} day={day} />
-          <EnjoyToday meals={myMeals} now={now} onToggle={toggleEaten} week={week} day={day} />
-          {myDay.meals > 0 && <DayGoals planned={myDay.planned} eaten={myDay.eaten} estimated={myDay.estimated} targets={targets} day={day} pantry={pantry} me={me} />}
-          <Prepared week={week} day={day} />
+          {!hasWeekPlan && <Welcome />}
+          <DiarySection meals={myMeals} week={week} proteinGoal={targets.protein ?? 0} kcalGoal={targets.kcal} />
+          {hasWeekPlan && (
+            <>
+              <EnjoyToday meals={myMeals} now={now} week={week} day={day} />
+              <Glance meals={myMeals} week={week} day={day} />
+              {myDay.meals > 0 && <DayGoals planned={myDay.planned} eaten={myDay.eaten} estimated={myDay.estimated} targets={targets} day={day} pantry={pantry} me={me} />}
+              <Prepared week={week} day={day} />
+            </>
+          )}
         </>
       )}
       <QuickBar />
+      <DiarySheet />
     </ScrollView>
   );
 }
@@ -211,8 +210,8 @@ function Glance({ meals, week, day }: { meals: MyMeal[]; week: string; day: numb
   else if (cookMin) stats.push({ testID: 'glance-cook', icon: 'timer-outline', value: String(cookMin), label: 'Min. kochen', onPress: openDay });
   if (!stats.length) return null;
   return (
-    <View testID="today-glance" style={{ backgroundColor: C.navy, borderRadius: R.lg, paddingVertical: S.md, paddingHorizontal: S.lg, gap: S.sm }}>
-      <Text style={[F.h3, { color: C.white }]}>Dein Tag auf einen Blick</Text>
+    <View testID="today-glance" style={[card, { paddingVertical: S.md, paddingHorizontal: S.lg, gap: S.sm }]}>
+      <Text style={F.h3}>Dein Tag auf einen Blick</Text>
       <View style={{ flexDirection: 'row' }}>
         {stats.slice(0, 3).map((s, i) => (
           <Pressable
@@ -221,15 +220,15 @@ function Glance({ meals, week, day }: { meals: MyMeal[]; week: string; day: numb
             accessibilityRole="button"
             accessibilityLabel={`${s.value} ${s.label} – öffnen`}
             onPress={s.onPress}
-            style={({ pressed }) => [{ flex: 1, minWidth: 0, gap: 1, paddingVertical: 4, paddingLeft: i ? 12 : 0, borderLeftWidth: i ? 1 : 0, borderLeftColor: 'rgba(255,255,255,0.18)' }, pressed && { opacity: 0.75 }]}
+            style={({ pressed }) => [{ flex: 1, minWidth: 0, gap: 1, paddingVertical: 4, paddingLeft: i ? 12 : 0, borderLeftWidth: i ? 1 : 0, borderLeftColor: C.line }, pressed && { opacity: 0.75 }]}
           >
             <Row gap={6} style={{ flexWrap: 'nowrap' }}>
               <Ionicons name={s.icon} size={20} color={C.pink} />
-              <Text style={[F.h2, F.num, { color: C.white, fontSize: 21, lineHeight: 26 }]} numberOfLines={1}>
+              <Text style={[F.h2, F.num, { fontSize: 21, lineHeight: 26 }]} numberOfLines={1}>
                 {s.value}
               </Text>
             </Row>
-            <Text style={[F.tiny, { color: '#D5DEE8' }]} numberOfLines={1}>
+            <Text style={F.tiny} numberOfLines={1}>
               {s.label}
             </Text>
           </Pressable>
@@ -255,10 +254,9 @@ function HeroPhoto({ r }: { r: Recipe }) {
   );
 }
 
-function EnjoyToday({ meals, now, onToggle, week, day }: { meals: MyMeal[]; now: Date; onToggle: (m: MyMeal) => void; week: string; day: number }) {
+function EnjoyToday({ meals, now, week, day }: { meals: MyMeal[]; now: Date; week: string; day: number }) {
   const ui = useUi();
   const rules = useRules();
-  const [open, setOpen] = useState(false);
   const next = nextMeal(meals.filter((m) => m.r).map((m) => ({ ...m, slot: m.e.slot })), now.getHours() * 60 + now.getMinutes());
   const toPlan = () => {
     ui.setWeek(week);
@@ -333,40 +331,6 @@ function EnjoyToday({ meals, now, onToggle, week, day }: { meals: MyMeal[]; now:
           <Text style={[F.body, { flex: 1 }]}>{meals.length ? 'Alles für heute genossen – schön!' : 'Für heute ist noch nichts geplant.'}</Text>
           <Text style={[F.small, { color: C.navy, fontFamily: FONT[700] }]}>{meals.length ? 'Plan' : 'Tag planen'}</Text>
         </Pressable>
-      )}
-      {meals.length > 0 && (
-        <View style={[card, { paddingHorizontal: S.md }]}>
-          <Pressable testID="today-all-toggle" accessibilityRole="button" aria-expanded={open} onPress={() => setOpen(!open)} style={{ flexDirection: 'row', alignItems: 'center', gap: S.md, minHeight: 50 }}>
-            <Ionicons name="layers-outline" size={20} color={C.navy} />
-            <Text style={[F.body, { flex: 1, fontFamily: FONT[600] }]} numberOfLines={1}>
-              Alle heutigen Mahlzeiten
-            </Text>
-            <Text style={[F.tiny, F.num]} accessibilityLabel={`${meals.filter((m) => m.eaten).length} von ${meals.length} gegessen`}>
-              {meals.filter((m) => m.eaten).length}/{meals.length}
-            </Text>
-            <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={C.navy} />
-          </Pressable>
-          {open && (
-            <View testID="today-meals" style={{ paddingBottom: S.sm }}>
-              {meals.map((m) => (
-                <Row key={m.e.id} gap={S.md} style={{ flexWrap: 'nowrap', minHeight: 52, borderTopWidth: 1, borderTopColor: C.line }}>
-                  <Ionicons name={SLOT_ICON[m.e.slot]} size={18} color={C.muted} />
-                  <Pressable accessibilityRole="button" onPress={() => m.r && ui.push({ name: 'recipe', id: m.r.id, servings: m.e.servings })} style={{ flex: 1, paddingVertical: 6 }}>
-                    <Text style={F.tiny}>
-                      {SLOT_LABEL[m.e.slot]}
-                      {m.family ? ' · Familie' : ''}
-                    </Text>
-                    <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }, m.eaten && { textDecorationLine: 'line-through', color: C.muted }]} numberOfLines={1}>
-                      {m.r?.title ?? 'Rezept fehlt'}
-                    </Text>
-                  </Pressable>
-                  <Chip label={m.eaten ? 'gegessen' : 'gegessen?'} selected={m.eaten} onPress={() => onToggle(m)} testID={`eaten-${m.e.slot}`} />
-                </Row>
-              ))}
-              <Text style={[F.tiny, { paddingTop: 4 }]}>Abhaken, was du gegessen hast – geplant und gegessen bleiben getrennt.</Text>
-            </View>
-          )}
-        </View>
       )}
     </View>
   );

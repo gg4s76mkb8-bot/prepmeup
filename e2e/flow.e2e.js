@@ -474,35 +474,34 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     const stats = await page.locator('[data-testid^="glance-"]').count();
     check((await id('today-glance').count()) === 1 && stats >= 1 && stats <= 3, `„Dein Tag auf einen Blick“ mit ${stats} Werten (höchstens drei)`);
     const gm = await id('glance-meals').innerText();
-    await id('today-all-toggle').click();
-    const rows = await page.locator('[data-testid="today-meals"] [data-testid^="eaten-"]').count();
-    check(parseInt((gm.match(/\d+/) || ['0'])[0], 10) === rows, `Anzahl Mahlzeiten stimmt mit dem Plan überein (${rows})`);
+    const rows = await page.locator('[data-testid^="diary-eat-"]').count();
+    check((await id('diary').count()) === 1 && parseInt((gm.match(/\d+/) || ['0'])[0], 10) >= rows && rows >= 1, `Ernährungstagebuch zeigt geplante Mahlzeiten zum Eintragen (${rows})`);
     const nt = await id('today-next').innerText();
     check(nt.includes('Als Nächstes') && /g Protein/.test(nt) && (await id('today-next-title').innerText()).length > 2, 'Heute genießen: nächste Mahlzeit mit Kennzeichnung, Name und Protein');
-    // Abhaken: nächste Mahlzeit wechselt, gegessen wird getrennt ausgewiesen
+    // Als gegessen eintragen: nächste Mahlzeit wechselt, gegessen wird getrennt ausgewiesen
     const before = await id('today-next-title').innerText();
     const beforeCard = await id('today-next').innerText();
     let slotOfNext = '';
     for (const sl of ['breakfast', 'lunch', 'snack', 'dinner']) {
-      const chip = page.locator(`[data-testid="today-meals"] [data-testid="eaten-${sl}"]`);
-      if (!(await chip.count())) continue;
-      const rowText = await chip.first().locator('xpath=..').innerText();
-      if (rowText.includes(before)) { slotOfNext = sl; break; }
+      const row = id(`diary-eat-${sl}`);
+      if ((await row.count()) && (await row.innerText()).includes(before)) { slotOfNext = sl; break; }
     }
-    check(slotOfNext !== '', 'Nächste Mahlzeit steht in der Tagesliste');
-    await page.locator(`[data-testid="today-meals"] [data-testid="eaten-${slotOfNext}"]`).first().click();
-    await page.waitForTimeout(250);
-    check(/gegessen/.test(await id('today-goals-kind').innerText()), 'Tagesziele: gegessene Werte getrennt von geplanten');
-    check((await id('today-none').count()) === 1 || (await id('today-next').innerText()) !== beforeCard, 'Abgehakte Mahlzeit wird übersprungen');
-    await page.locator(`[data-testid="today-meals"] [data-testid="eaten-${slotOfNext}"]`).first().click();
-    await page.waitForTimeout(200);
+    check(slotOfNext !== '', 'Nächste Mahlzeit steht im Tagebuch');
+    await id(`diary-slot-${slotOfNext}`).click();
+    await id('diary-confirm').click();
+    await page.waitForTimeout(500);
+    check(/gegessen/.test(await id('today-goals-kind').innerText()) && num(await id('diary-protein-value').innerText()) > 0, 'Tagesbilanz zählt eingetragene Mahlzeit; Tagesziele: gegessen getrennt von geplant');
+    check((await id('today-none').count()) === 1 || (await id('today-next').innerText()) !== beforeCard, 'Eingetragene Mahlzeit wird bei „Als Nächstes“ übersprungen');
+    await id(`diary-slot-${slotOfNext}`).click();
+    await page.locator('[data-testid="diary-slot-entries"] [data-testid^="diary-entry-"]').first().click();
+    await id('diary-delete').click();
+    await page.waitForTimeout(500);
     check((await page.locator('[data-testid^="today-ring-"]').count()) === 3 && /Geplant/.test(await id('today-goals-kind').innerText()), 'Tagesziele: drei Ringe (Protein, Gemüse, Obst), als geplant gekennzeichnet');
     check(/\d+ \/ \d+ g/.test(await id('today-ring-protein').innerText()), 'Ring zeigt aktuellen Wert und Tagesziel in g');
     check((await id('today-goals-detail').count()) === 0, 'Weitere Nährwerte erst beim Antippen');
     await id('today-goals-toggle').click();
     check((await id('today-goals-detail').count()) === 1, 'Tagesziele aufgeklappt: Energie, Ballaststoffe, gegessen');
     await id('today-goals-toggle').click();
-    await id('today-all-toggle').click();
     check((await id('today-prepared').count()) === 1 && (await id('open-prep').count()) === 1, '„Gut vorbereitet“ mit dauerhaftem Zugang zur Vorbereitung');
     const prepRows = await page.locator('[data-testid="today-prepared"] [data-testid^="prep-"]').allInnerTexts();
     console.log(`  Gut vorbereitet: ${prepRows.map((t) => t.replace(/\s+/g, ' ').trim()).join(' | ') || '(nichts)'}`);

@@ -40,6 +40,13 @@
         {
           "photosPermission": "Prepmeup braucht Zugriff auf deine Fotos, damit du Rezepten ein Bild hinzufügen kannst."
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Prepmeup braucht die Kamera, damit du Barcodes von Lebensmitteln scannen kannst.",
+          "recordAudioAndroid": false
+        }
       ]
     ]
   }

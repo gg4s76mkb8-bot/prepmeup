@@ -477,6 +477,8 @@ export function exportData(): string {
       events: Object.values(s.events),
       sport: Object.values(s.sport),
       extras: s.extras,
+      diary: Object.values(s.diary ?? {}),
+      products: Object.values(s.products ?? {}),
       tags: s.tags,
       family: f.meta
         ? {

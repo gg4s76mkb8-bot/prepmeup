@@ -265,7 +265,7 @@ async function waitFor(fn, ms = 10000) {
 
     // Regeln für den Medienspeicher noch nicht bereitgestellt → Foto im eigenen Kontobereich
     const rulesNow = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
-    const oldRules = rulesNow.replace("'extras', 'media']", "'extras']").replace(/\n\s*&& \(col != 'media' \|\| validPhoto\(\)\);/, ';').replace(/\n\s*\/\/ Fotos der Familienrezepte[\s\S]*?match \/media\/\{id\} \{[\s\S]*?\n      \}/, '');
+    const oldRules = rulesNow.replace("'products', 'media']", "'products']").replace(/\n\s*&& \(col != 'media' \|\| validPhoto\(\)\);/, ';').replace(/\n\s*\/\/ Fotos der Familienrezepte[\s\S]*?match \/media\/\{id\} \{[\s\S]*?\n      \}/, '');
     const setRules = (content) => fetch(`http://${HOST}:8080/emulator/v1/projects/${PROJECT}:securityRules`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules', content }] } }) });
     check((await setRules(oldRules)).ok && !oldRules.includes("'media'"), 'Emulator: alte Regeln ohne Medienspeicher aktiv');
     const file2 = path.join(dir, 'neu.png');

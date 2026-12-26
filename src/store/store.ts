@@ -15,6 +15,7 @@ import { DietRules, PackSize, PantryItem, PlanEntry, PrepBatch, Profile, Recipe,
 import type { PlanEvent } from '../domain/events';
 import type { SportSession } from '../domain/sport';
 import type { ExtraIntake } from '../domain/balance';
+import { mergeProduct, type DiaryEntry, type Product } from '../domain/diary';
 
 /** DSGVO-Einwilligungen (Zeitpunkt der Zustimmung, Version des Textes) */
 export interface Consents {
@@ -43,6 +44,10 @@ export interface AppState {
   sport: Record<string, SportSession>;
   /** zusätzlich Gegessenes je Woche (für den Ausgleich geplant ↔ gegessen) */
   extras: Record<string, ExtraIntake[]>;
+  /** Ernährungstagebuch: Einträge nach ID */
+  diary: Record<string, DiaryEntry>;
+  /** persönlicher Produktkatalog: ein Eintrag pro Barcode */
+  products: Record<string, Product>;
   consents: Consents;
   hydrated: boolean;
 
@@ -107,6 +112,13 @@ export interface AppState {
   deleteSport: (id: string) => void;
   setExtras: (w: string, extras: ExtraIntake[]) => void;
   setConsents: (c: Partial<Consents>) => void;
+  /** Tagebucheintrag anlegen oder ersetzen; gibt false zurück, wenn ein Eintrag mit fester ID schon existiert */
+  addDiary: (e: DiaryEntry, opts?: { onlyNew?: boolean }) => boolean;
+  updateDiary: (e: DiaryEntry) => void;
+  removeDiary: (id: string) => void;
+  /** Produkt bestätigt übernehmen (ein Eintrag pro Barcode, manuelle Korrekturen haben Vorrang) */
+  saveProduct: (p: Product) => Product;
+  touchProduct: (id: string) => void;
   resetAll: () => void;
 }
 
@@ -196,6 +208,8 @@ export const initialState = () => ({
   events: {} as Record<string, PlanEvent>,
   sport: {} as Record<string, SportSession>,
   extras: {} as Record<string, ExtraIntake[]>,
+  diary: {} as Record<string, DiaryEntry>,
+  products: {} as Record<string, Product>,
   consents: {} as Consents,
 });
 
@@ -464,6 +478,23 @@ export const useStore = create<AppState>()(
           }),
         setExtras: (w, extras) => set((s) => ({ extras: { ...s.extras, [w]: extras } })),
         setConsents: (c) => set((s) => ({ consents: { ...s.consents, ...c } })),
+        addDiary: (e, opts) => {
+          if (opts?.onlyNew && get().diary[e.id]) return false;
+          set((s) => ({ diary: { ...s.diary, [e.id]: e } }));
+          return true;
+        },
+        updateDiary: (e) => set((s) => ({ diary: { ...s.diary, [e.id]: e } })),
+        removeDiary: (id) =>
+          set((s) => {
+            const { [id]: _gone, ...rest } = s.diary;
+            return { diary: rest };
+          }),
+        saveProduct: (p) => {
+          const merged = mergeProduct(get().products[p.id], p);
+          set((s) => ({ products: { ...s.products, [p.id]: merged } }));
+          return merged;
+        },
+        touchProduct: (id) => set((s) => (s.products[id] ? { products: { ...s.products, [id]: { ...s.products[id], lastUsedAt: Date.now() } } } : {})),
         resetAll: () => set({ ...initialState() }),
       };
     },
@@ -493,7 +524,9 @@ export const useStore = create<AppState>()(
         return { ...initialState(), ...st } as AppState;
       },
       storage: createJSONStorage(() => AsyncStorage),
-      partialize: ({ recipes, tags, profile, weeks, pantry, packs, checked, regen, events, sport, extras, consents }) => ({
+      partialize: ({ recipes, tags, profile, weeks, pantry, packs, checked, regen, events, sport, extras, consents, diary, products }) => ({
+        diary,
+        products,
         recipes,
         tags,
         profile,

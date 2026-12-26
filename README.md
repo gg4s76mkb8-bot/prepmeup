@@ -233,6 +233,30 @@ Alle Regeln gelten systemübergreifend und an denselben Stellen im Code. Betroff
   - Fehlende Werte oder Dichten werden benannt, nie erfunden.
 - **Datenstand:** Ältere gespeicherte Daten werden beim Update migriert. Unveränderte Basisrezepte werden durch regelkonforme Fassungen ersetzt, eigene Rezepte bleiben unverändert.
 
+## Ernährungstagebuch mit Barcode-Scan
+
+| Tagebuch | Produkt gefunden | Menge | iPad |
+| --- | --- | --- | --- |
+| ![Tagebuch](docs/screenshots/24-tagebuch.png) | ![Treffer](docs/screenshots/21-produkt-gefunden.png) | ![Menge](docs/screenshots/22-menge.png) | ![iPad](docs/screenshots/26-tagebuch-ipad-quer.png) |
+
+Im Tab „Heute“ (`src/ui/diary/`, `src/domain/diary.ts`):
+
+- **Protein-Karte** (Harbor Navy) mit erfasstem Protein, persönlichem Tagesziel aus dem Profil, pinkem Fortschrittsbalken und „Noch … g“. Darunter die erfasste **Energie** und – bei hinterlegtem Ziel – die verbleibenden kcal.
+- **„Essen eintragen“** (Suche in eigenen Rezepten, gespeicherten Produkten und optional in Open Food Facts; auch Getränke in ml; neues Produkt anlegen) und **„Barcode scannen“**.
+- **Tagebuch** mit Frühstück, Mittagessen, Abendessen und Snack. Ein pinker Haken markiert Erfasstes; geplante Mahlzeiten zeigen „Als gegessen eintragen“ und zählen erst nach Bestätigung zur Bilanz. Die geplante Menge ist vorausgefüllt und lässt sich anpassen; Kuchen auch in halben Stücken (1 Stück = 1/12). Ein Planeintrag ergibt höchstens einen Tagebucheintrag (feste ID), ein Doppeltipp erzeugt nichts doppelt.
+
+**Barcode und Produktkatalog**
+
+1. Scan (Kamera über `expo-camera`, EAN/UPC) oder manuelle Barcode-Eingabe. Ist der Barcode gespeichert, erscheinen Name und Werte sofort – ohne Anfrage an die Datenbank.
+2. Sonst Abfrage bei **Open Food Facts** (nur der Barcode wird übertragen). Der Treffer mit Name, Marke und verfügbaren Nährwerten wird zur Bestätigung gezeigt.
+3. Fehlt das Produkt oder fehlen Werte, öffnet sich ein kurzes Formular mit übernommenem Barcode und allen verfügbaren Daten.
+4. Das bestätigte Produkt wird im **persönlichen Produktkatalog** gespeichert: genau ein Eintrag pro Barcode (als Text, führende Nullen bleiben), Name, Marke, Quelle, Bezug (100 g/100 ml), Energie, Protein, Kohlenhydrate, Fett, optional Ballaststoffe, Packungs- und Portionsgröße. Bestätigte manuelle Korrekturen haben Vorrang. Der Katalog wird über das Konto synchronisiert (`users/{uid}/products`, Tagebuch unter `users/{uid}/diary`).
+5. Ohne Kamera oder bei unlesbarem Barcode: manuelle Eingabe oder Produktsuche.
+
+**Mengen und Bilanz:** Werte pro 100 g/ml werden auf die konsumierte Menge umgerechnet (Joghurt 10 g Protein/100 g × 150 g = 15 g); Packung und Portion stehen als Mengenauswahl bereit. Jeder Eintrag speichert Datum, Mahlzeit, Menge und die für ihn berechneten Nährwerte. Spätere Änderungen an Produkt oder Rezept gelten nur für neue Einträge. Fehlende Werte gelten als unbekannt, die Summe wird dann als unvollständig („mind.“) gekennzeichnet.
+
+Tests: `src/domain/__tests__/diary.test.ts` (Umrechnung, Kuchenstücke, Katalog, Open-Food-Facts-Parser), Emulatortest „Ernährungstagebuch“ (zweites Gerät, Korrektur lässt frühere Einträge unverändert, Zugriffsschutz) und `npm run test:e2e-diary` (alle Abläufe mit simulierter Datenbank, Smartphone, iPad, Harbor).
+
 ## Startseite „Heute“
 
 | Erster Start | Dashboard | iPad |
