@@ -12,7 +12,7 @@ import { altSourceKey, basePer100, deriveProps, guessBase, MACRO_LABEL, MacroKey
 import { checkIngredient, ingredientFood } from '../domain/rules';
 import { dietProps } from '../domain/swaps';
 import { Ingredient, Unit } from '../domain/types';
-import { fmtNum } from '../domain/units';
+import { TO_TASTE, fmtNum, noFixedAmount, normUnit } from '../domain/units';
 import { useStore } from '../store/store';
 import { Button, Chip, Field, Row } from './components';
 import { useRules } from './people';
@@ -25,7 +25,7 @@ const num = (s: string): number | undefined => {
   return isFinite(n) && n >= 0 ? n : undefined;
 };
 const txt = (v?: number) => (v === undefined ? '' : String(Math.round(v * 10) / 10).replace('.', ','));
-const UNITS: Unit[] = ['g', 'ml', 'Stück', 'EL', 'TL'];
+const UNITS: Unit[] = ['g', 'ml', 'Stück', 'EL', 'TL', TO_TASTE];
 const PROPS: { key: keyof OwnFood['props']; label: string }[] = [
   { key: 'glutenFree', label: 'Glutenfrei' },
   { key: 'lactoseFree', label: 'Laktosefrei' },
@@ -68,7 +68,7 @@ function OwnAltForm({ ing, onDone, onCancel, testID }: { ing: Ingredient; onDone
   /** gewählte vorhandene Zutat oder neue (id undefined) */
   const [picked, setPicked] = useState<{ food?: Food; name: string } | undefined>();
   const [amount, setAmount] = useState(txt(ing.amount));
-  const [unit, setUnit] = useState<Unit>(ing.unit);
+  const [unit, setUnit] = useState<Unit>(normUnit(ing.unit));
   const [base, setBase] = useState<Food | undefined>();
   const [vals, setVals] = useState<Record<MacroKey, string>>({
     protein: '',
@@ -133,7 +133,7 @@ function OwnAltForm({ ing, onDone, onCancel, testID }: { ing: Ingredient; onDone
   const save = () => {
     if (!picked) return;
     const foodId = picked.food?.id ?? draft!.id;
-    const a = num(amount);
+    const a = noFixedAmount(unit) ? undefined : num(amount);
     const from = altSourceKey(ing);
     const ratio = a !== undefined && ing.amount ? Math.round((a / ing.amount) * 1000) / 1000 : undefined;
     const now = Date.now();
@@ -143,7 +143,7 @@ function OwnAltForm({ ing, onDone, onCancel, testID }: { ing: Ingredient; onDone
         from,
         foodId,
         ratio: ratio !== undefined && ratio !== 1 ? ratio : undefined,
-        unit: unit !== ing.unit ? unit : undefined,
+        unit: unit !== normUnit(ing.unit) ? unit : undefined,
         note: note.trim() || undefined,
         createdAt: now,
         updatedAt: now,
@@ -227,9 +227,11 @@ function OwnAltForm({ ing, onDone, onCancel, testID }: { ing: Ingredient; onDone
         </Text>
       </View>
       <View style={{ gap: 6 }}>
-        <Field style={{ maxWidth: 200 }} label={`Menge (Original: ${txt(ing.amount) || '–'} ${ing.unit})`} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" testID={`${testID}-own-amount`} />
+        {!noFixedAmount(unit) && (
+          <Field style={{ maxWidth: 200 }} label={`Menge (Original: ${noFixedAmount(ing.unit) ? TO_TASTE : `${txt(ing.amount) || '–'} ${ing.unit}`})`} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" testID={`${testID}-own-amount`} />
+        )}
         <Row gap={6}>
-          {[...new Set([ing.unit, ...UNITS])].slice(0, 5).map((u) => (
+          {[...new Set([normUnit(ing.unit), ...UNITS])].slice(0, 6).map((u) => (
             <Chip key={u} label={u} selected={unit === u} onPress={() => setUnit(u)} testID={`${testID}-own-unit-${u}`} />
           ))}
         </Row>
@@ -306,7 +308,7 @@ function OwnAltForm({ ing, onDone, onCancel, testID }: { ing: Ingredient; onDone
       </View>
       <Field label="Hinweis zur Zubereitung (optional)" value={note} onChangeText={setNote} testID={`${testID}-own-note`} />
       <Row gap={S.sm}>
-        <Button small kind="accent" icon="checkmark" label="Übernehmen und merken" onPress={save} disabled={!picked.name || (!!amount.trim() && num(amount) === undefined)} testID={`${testID}-own-save`} />
+        <Button small kind="accent" icon="checkmark" label="Übernehmen und merken" onPress={save} disabled={!picked.name || (!noFixedAmount(unit) && !!amount.trim() && num(amount) === undefined)} testID={`${testID}-own-save`} />
         <Button small kind="ghost" label="Abbrechen" onPress={onCancel} testID={`${testID}-own-cancel`} />
       </Row>
     </View>

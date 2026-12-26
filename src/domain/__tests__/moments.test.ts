@@ -32,7 +32,7 @@ const salad = base({
   title: 'Mediterraner Nudelsalat',
   kinds: ['salad'],
   mealTypes: ['lunch', 'dinner'],
-  ingredients: [ing('a', 'Glutenfreie Nudeln', 'nudeln_gf', 250), ing('b', 'Gurke', 'gurke', 1, 'Stück'), ing('c', 'Paprika', 'paprika', 2, 'Stück'), ing('d', 'Olivenöl', 'olivenoel', 3, 'EL'), ing('e', 'Salz', undefined, undefined, 'nach Geschmack')],
+  ingredients: [ing('a', 'Glutenfreie Nudeln', 'nudeln_gf', 250), ing('b', 'Gurke', 'gurke', 1, 'Stück'), ing('c', 'Paprika', 'paprika', 2, 'Stück'), ing('d', 'Olivenöl', 'olivenoel', 3, 'EL'), ing('e', 'Salz', undefined, undefined, 'nach Gefühl')],
   steps: ['Nudeln kochen.', 'Alles mischen.'],
 });
 

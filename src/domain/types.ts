@@ -30,7 +30,9 @@ export type Unit =
   | 'Blatt'
   | 'Scheibe'
   | 'Zehe'
-  /** ohne feste Menge – bewusst „nach Geschmack“ (kein Hinweis „Menge fehlt“) */
+  /** ohne feste Menge – bewusst „nach Gefühl“ (keine Zahl, kein Hinweis „Menge fehlt“) */
+  | 'nach Gefühl'
+  /** frühere Bezeichnung von „nach Gefühl“ – wird beim Laden umgestellt, aber weiter verstanden (Sync mit älteren Geräten) */
   | 'nach Geschmack';
 /** Reihenfolge im Auswahlmenü: Gewicht/Volumen, Löffel, kleine Mengen, Gebinde, Küchenmaße */
 export const UNITS: Unit[] = [
@@ -56,7 +58,7 @@ export const UNITS: Unit[] = [
   'Blatt',
   'Scheibe',
   'Zehe',
-  'nach Geschmack',
+  'nach Gefühl',
 ];
 
 /** Optionale Umrechnung für nicht standardisierte Einheiten: „1 Päckchen = 15 g“. */

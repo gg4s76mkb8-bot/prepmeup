@@ -23,7 +23,7 @@ import { recipeNutrition } from '../../domain/nutrition';
 import { checkIngredient, glutenOf, rulesOf } from '../../domain/rules';
 import { Ingredient, Recipe, Unit } from '../../domain/types';
 import { planAfterSave } from '../hooks';
-import { LOOSE_UNITS, noFixedAmount, fmtFraction, fmtNum, fractionUnit, parseAmount, unitConversion, unitLabel } from '../../domain/units';
+import { LOOSE_UNITS, noFixedAmount, normUnit, fmtFraction, fmtNum, fractionUnit, parseAmount, unitConversion, unitLabel } from '../../domain/units';
 import { useStore } from '../../store/store';
 import { AutoGrowInput, Button, Chip, Field, IconButton, Notice, Row, Sheet, Stepper, Tag } from '../components';
 import { C, F, R, S, FONT } from '../theme';
@@ -112,8 +112,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
     (draft?.ingredients ?? existing?.ingredients ?? []).map((i: Ingredient & { issues?: string[] }) => ({
       id: i.id,
       name: i.name,
-      amount: amountStr(i.amount, i.unit),
-      unit: i.unit,
+      amount: noFixedAmount(i.unit) ? '' : amountStr(i.amount, i.unit),
+      unit: normUnit(i.unit),
       sizeAmount: numStr(i.unitSize?.amount),
       sizeUnit: i.unitSize?.unit ?? 'g',
       foodId: i.foodId,
@@ -131,6 +131,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       cur.map((i) => {
         if (i.id !== id) return i;
         const n = { ...i, ...patch };
+        // „nach Gefühl“: keine Zahl speichern
+        if (patch.unit !== undefined && noFixedAmount(patch.unit)) n.amount = '';
         if (patch.name !== undefined && !n.manualFood) n.foodId = matchFood(patch.name)?.id;
         if ((patch.amount !== undefined && toNum(patch.amount) !== undefined) || (patch.unit !== undefined && noFixedAmount(patch.unit))) n.issues = n.issues.filter((x) => !/Menge|Spanne|Belieben/.test(x));
         if (patch.foodId !== undefined) n.issues = n.issues.filter((x) => !/Nährwert/.test(x));
@@ -145,7 +147,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       .map((i) => ({
         id: i.id,
         name: i.name.trim(),
-        amount: toNum(i.amount),
+        amount: noFixedAmount(i.unit) ? undefined : toNum(i.amount),
         unit: i.unit,
         unitSize: LOOSE_UNITS.includes(i.unit) && toNum(i.sizeAmount) ? { amount: toNum(i.sizeAmount)!, unit: i.sizeUnit } : undefined,
         foodId: i.foodId,
@@ -467,16 +469,18 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
           return (
             <View key={i.id} testID={`ing-${idx}`} style={{ backgroundColor: C.card, borderRadius: R.md, padding: S.sm, gap: S.sm, borderWidth: 1.5, borderColor: flagged ? C.pink : C.line }}>
               <Row gap={6}>
-                <TextInput
-                  testID={`ing-amount-${idx}`}
-                  value={i.amount}
-                  onChangeText={(v) => update(i.id, { amount: v })}
-                  placeholder={noFixedAmount(i.unit) ? '–' : 'Menge'}
-                  placeholderTextColor={flagged ? C.warnInk : C.placeholder}
-                  keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
-                  accessibilityLabel={`Menge für ${i.name || 'Zutat'}`}
-                  style={[inputSm, { width: 78 }, noAmount && { backgroundColor: C.warnBg }]}
-                />
+                {!noFixedAmount(i.unit) && (
+                  <TextInput
+                    testID={`ing-amount-${idx}`}
+                    value={i.amount}
+                    onChangeText={(v) => update(i.id, { amount: v })}
+                    placeholder="Menge"
+                    placeholderTextColor={flagged ? C.warnInk : C.placeholder}
+                    keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
+                    accessibilityLabel={`Menge für ${i.name || 'Zutat'}`}
+                    style={[inputSm, { width: 78 }, noAmount && { backgroundColor: C.warnBg }]}
+                  />
+                )}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Einheit ${i.unit} ändern`}

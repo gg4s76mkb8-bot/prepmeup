@@ -41,7 +41,7 @@ export const scale = (a: Nutr, k: number): Nutr => ({
   fruit: a.fruit * k,
 });
 
-export type MissingReason = 'Menge fehlt' | 'Nährwert fehlt' | 'Gewicht pro Stück fehlt' | 'Dichte fehlt' | 'Gewicht je Einheit fehlt';
+export type MissingReason = 'Menge fehlt' | 'nach Gefühl' | 'Nährwert fehlt' | 'Gewicht pro Stück fehlt' | 'Dichte fehlt' | 'Gewicht je Einheit fehlt';
 
 export interface IngredientNutr {
   nutr: Nutr;
@@ -69,8 +69,13 @@ export function ingredientNutrition(ing: Ingredient): IngredientNutr {
   const corrected = ing.proteinPer100 !== undefined || ing.kcalPer100 !== undefined;
   const micro = food?.micro ?? [];
   const all: NutrKey[] = [...NUTR_KEYS];
-  // „nach Geschmack“: bewusst ohne Menge, Nährwert vernachlässigbar (geschätzt), kein fehlender Wert
-  if (noFixedAmount(ing.unit)) return { nutr: ZERO, unknown: [], estimated: true, corrected, micro };
+  // „nach Gefühl“: bewusst ohne Menge – nicht quantifiziert. Gewürze, Salz, Kräuter und Wasser sind vernachlässigbar
+  // (Summe nur geschätzt); bei energiereichen Zutaten (z. B. Öl, Käse) ist die Summe unvollständig – nie eine erfundene Menge.
+  if (noFixedAmount(ing.unit)) {
+    const negligible = !food || food.kind === 'spice' || food.id === 'wasser' || (kcal100 ?? 0) < 60;
+    if (negligible && (food || !ing.name.trim() || /salz|pfeffer|kräuter|gewürz/i.test(ing.name))) return { nutr: ZERO, unknown: [], estimated: true, corrected, micro };
+    return { nutr: ZERO, missing: 'nach Gefühl', unknown: all, estimated: true, corrected, micro };
+  }
   if (ing.amount === undefined) return { nutr: ZERO, missing: 'Menge fehlt', unknown: all, estimated: false, corrected, micro };
   const g = gramsOf(ing.amount, ing.unit, food, ing.unitSize);
   if (g.grams === undefined) {
@@ -168,7 +173,7 @@ export function recipeNutrition(recipe: Recipe): RecipeNutr {
 /** Zutaten für eine andere Portionszahl skalieren. */
 export function scaleIngredients(recipe: Recipe, servings: number): Ingredient[] {
   const k = servings / Math.max(1, recipe.servings);
-  return recipe.ingredients.map((i) => ({ ...i, amount: i.amount === undefined ? undefined : i.amount * k }));
+  return recipe.ingredients.map((i) => ({ ...i, amount: i.amount === undefined || noFixedAmount(i.unit) ? undefined : i.amount * k }));
 }
 
 /** Nährwerte einer Zutatenliste mit beliebiger Portionszahl (z. B. nach Skalierung). */

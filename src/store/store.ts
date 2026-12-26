@@ -1,4 +1,5 @@
 import { normalizePhotos } from '../domain/photos';
+import { normRecipeUnits } from '../domain/units';
 import { bodyGoalsOf, lifeGoalsOf, withGoals } from '../domain/goals';
 import { currentAge } from '../domain/person';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -270,7 +271,7 @@ export const useStore = create<AppState>()(
         ...initialState(),
         hydrated: false,
 
-        upsertRecipe: (r) => set((s) => ({ recipes: { ...s.recipes, [r.id]: { ...normalizePhotos(normalizeCake(r)), updatedAt: Date.now() } } })),
+        upsertRecipe: (r) => set((s) => ({ recipes: { ...s.recipes, [r.id]: { ...normRecipeUnits(normalizePhotos(normalizeCake(r))), updatedAt: Date.now() } } })),
         replaceInPlans: (fromId, toId, fromWeek) => {
           let n = 0;
           const swap = (p?: WeekPlan): WeekPlan | undefined => {
@@ -522,7 +523,7 @@ export const useStore = create<AppState>()(
     },
     {
       name: 'prepmeup-v1',
-      version: 6,
+      version: 7,
       migrate: (persisted, version) => {
         const st = (persisted ?? {}) as Partial<AppState>;
         // Kuchen: fest 12 Stücke (auch bei bisher abweichender Portionszahl), Zutatenmengen bleiben
@@ -534,6 +535,8 @@ export const useStore = create<AppState>()(
           st.profile = { ...st.profile, ...withGoals(bodyGoalsOf(st.profile), lifeGoalsOf(st.profile)), age: currentAge(st.profile) };
         }
         if (version < 2 && st.profile) st.profile = migrateProfile(st.profile);
+        // „nach Geschmack“ heißt jetzt „nach Gefühl“ – nie mit Zahl
+        if (version < 7 && st.recipes) st.recipes = Object.fromEntries(Object.entries(st.recipes).map(([k, r]) => [k, normRecipeUnits(r)]));
         if (version < 3) {
           // Erweiterung 2026-12: Alle bisherigen Rezepte (inkl. Beispiel-, Demo- und Testrezepte) werden entfernt;
           // Wochenpläne, Meal-Prep-Chargen und Einkaufshaken werden bereinigt.

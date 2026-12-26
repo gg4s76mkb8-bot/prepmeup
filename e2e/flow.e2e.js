@@ -1734,7 +1734,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check((await id('ing-amount-2').inputValue()) === '1' && /TL/.test(await id('ing-unit-2').innerText()) && (await id('ing-suggest-2').count()) === 0, 'Editor: Vorschlag übernommen (1 TL), Hinweis verschwindet');
     await id('ing-unit-2').click();
     const em = await id('unit-menu-2').innerText();
-    check(em.trim().startsWith('Passend') && ['Zehe', 'nach Geschmack', 'Handvoll', 'Schuss'].every((u) => em.includes(u)), 'Editor: gleiche vollständige Einheitenliste wie beim Import');
+    check(em.trim().startsWith('Passend') && ['Zehe', 'nach Gefühl', 'Handvoll', 'Schuss'].every((u) => em.includes(u)), 'Editor: gleiche vollständige Einheitenliste wie beim Import');
     await id('unit-2-TL').click();
     await id('add-step').click();
     await id('step-0').fill('Joghurt in eine Schale geben.');
@@ -2118,16 +2118,16 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     const kid = await idOf('Knoblauch');
     check((await id('import-ingredients').innerText()).includes('Zutaten überprüfen'), 'Prüfansicht: „Zutaten überprüfen“ bei fehlenden Mengen');
     const card = await id(`import-amount-editor-${kid}`).innerText();
-    check(/Knoblauch/.test(card) && /Menge fehlt/.test(card) && /Auswählen/.test(card), 'Fehlende Menge: Karte mit Menge, Einheit „Auswählen“ und Hinweis „Menge fehlt“ – direkt sichtbar');
+    check((await id(`import-amount-name-${kid}`).inputValue()) === 'Knoblauch' && /Menge fehlt/.test(card) && /Auswählen/.test(card), 'Fehlende Menge: Karte mit Menge, Einheit „Auswählen“ und Hinweis „Menge fehlt“ – direkt sichtbar');
     check((await id(`import-amount-suggestion-text-${kid}`).innerText()) === '2 Zehen' && /Intelligenter Vorschlag/.test(await id(`import-amount-suggestion-${kid}`).innerText()), 'Knoblauch: Vorschlag „2 Zehen“ (4 Portionen)');
     check((await id(`import-amount-suggestion-text-${eid}`).innerText()) === '4 Stück', 'Eier: Vorschlag „4 Stück“');
-    check(/Pfeffer/.test(await id('import-ingredients').innerText()) && (await page.locator('[data-testid^="import-amount-editor-"]', { hasText: 'Pfeffer' }).count()) === 0, '„Pfeffer nach Geschmack“ ohne „Menge fehlt“');
+    check(/Pfeffer/.test(await id('import-ingredients').innerText()) && (await page.locator('[data-testid^="import-amount-editor-"]', { hasText: 'Pfeffer' }).count()) === 0, '„Pfeffer nach Geschmack“ ⇒ „nach Gefühl“ ohne „Menge fehlt“');
     await id(`import-amount-editor-${kid}`).scrollIntoViewIfNeeded();
     await shot('32a-import-vorschlag');
     // alle Einheiten wählbar, passende zuerst
     await id(`import-amount-unit-${kid}`).click();
     const units = await id(`import-amount-units-${kid}`).innerText();
-    check(['g', 'kg', 'ml', 'Stück', 'Zehe', 'EL', 'TL', 'Prise', 'Messerspitze', 'Bund', 'Päckchen', 'Packung', 'Dose', 'Becher', 'Handvoll', 'Schuss', 'nach Geschmack'].every((u) => units.includes(u)), 'Import: vollständige Einheitenauswahl (inkl. Zehe, nach Geschmack)');
+    check(['g', 'kg', 'ml', 'Stück', 'Zehe', 'EL', 'TL', 'Prise', 'Messerspitze', 'Bund', 'Päckchen', 'Packung', 'Dose', 'Becher', 'Handvoll', 'Schuss', 'nach Gefühl'].every((u) => units.includes(u)), 'Import: vollständige Einheitenauswahl (inkl. Zehe, nach Gefühl)');
     check(units.trim().startsWith('Passend') && units.indexOf('Zehe') < units.indexOf('Gewicht'), 'Passende Einheiten oben (Zehe zuerst)');
     await shot('32b-import-einheiten');
     await id(`import-amount-unit-${kid}-Zehe`).click();
@@ -2161,7 +2161,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       const r = Object.values(JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes).find((x) => x.title.startsWith('Frühstückstaschen Mengentest'));
       return r && r.ingredients.map((i) => `${i.amount ?? '-'} ${i.unit} ${i.name}`).join('; ');
     });
-    check(!!saved && saved.includes('4 Stück Eier') && saved.includes('120 g Mehl') && saved.includes('3 Zehe Knoblauch') && saved.includes('- nach Geschmack Pfeffer') && !saved.includes('Xqzt'), `Gespeichert mit ergänzten Mengen (${saved})`);
+    check(!!saved && saved.includes('4 Stück Eier') && saved.includes('120 g Mehl') && saved.includes('3 Zehe Knoblauch') && saved.includes('- nach Gefühl Pfeffer') && !saved.includes('Xqzt'), `Gespeichert mit ergänzten Mengen (${saved})`);
     await id('back').click();
     await page.waitForTimeout(200);
   }

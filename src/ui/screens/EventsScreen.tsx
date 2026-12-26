@@ -365,7 +365,7 @@ export function EventSheet({ s }: { s: Extract<SheetState, { type: 'event' }> })
             {shopping.map((q) => (
               <Row key={q.key} style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
                 <Text style={[F.small, { flex: 1 }]}>{q.name}</Text>
-                <Text style={[F.small, F.num, { color: C.navy }]}>{Object.entries(q.qty).map(([u, v]) => fmtQty(v, u)).join(' + ') || (q.amountMissing ? 'Menge fehlt' : 'nach Geschmack')}</Text>
+                <Text style={[F.small, F.num, { color: C.navy }]}>{Object.entries(q.qty).map(([u, v]) => fmtQty(v, u)).join(' + ') || (q.amountMissing ? 'Menge fehlt' : 'nach Gefühl')}</Text>
               </Row>
             ))}
             <Text style={F.tiny}>Nach dem Speichern steht alles in der Woche des Ereignisses auch auf deiner Einkaufsliste – dort nach diesem Ereignis filterbar. Salate, Dips und Platten zählen nicht in deine persönliche Bilanz.</Text>

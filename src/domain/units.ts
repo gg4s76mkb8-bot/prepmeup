@@ -3,11 +3,16 @@ import { Unit, UnitSize } from './types';
 
 export type Dim = 'mass' | 'volume' | 'count' | 'other';
 
-/** Einheit ohne feste Menge („Salz nach Geschmack“) */
-export const TO_TASTE: Unit = 'nach Geschmack';
-/** Zutat braucht bewusst keine Menge */
-export const noFixedAmount = (unit: Unit | string) => unit === TO_TASTE;
-/** Menge fehlt wirklich (nicht „nach Geschmack“) */
+/** Einheit ohne feste Menge („Salz – nach Gefühl“) */
+export const TO_TASTE: Unit = 'nach Gefühl';
+const LEGACY_TO_TASTE = 'nach Geschmack';
+/** Zutat braucht bewusst keine Menge (auch die frühere Bezeichnung „nach Geschmack“) */
+export const noFixedAmount = (unit: Unit | string | undefined) => unit === TO_TASTE || unit === LEGACY_TO_TASTE;
+/** Einheit vereinheitlichen: frühere Bezeichnung „nach Geschmack“ ⇒ „nach Gefühl“ */
+export const normUnit = <U extends Unit | string>(unit: U): U => (unit === LEGACY_TO_TASTE ? (TO_TASTE as U) : unit);
+/** „nach Gefühl“: nie eine Zahl speichern (keine künstliche 0 oder 1) */
+export const normIngredient = <T extends { amount?: number; unit: Unit }>(i: T): T => (noFixedAmount(i.unit) ? { ...i, unit: TO_TASTE, amount: undefined } : i);
+/** Menge fehlt wirklich (nicht „nach Gefühl“) */
 export const amountMissing = (i: { amount?: number; unit: Unit | string }) => i.amount === undefined && !noFixedAmount(i.unit);
 
 /**
@@ -19,7 +24,7 @@ export const UNIT_GROUPS: { label: string; units: Unit[] }[] = [
   { label: 'Löffel & kleine Mengen', units: ['EL', 'TL', 'Prise', 'Messerspitze', 'Tropfen', 'Schuss'] },
   { label: 'Packungen & Gebinde', units: ['Päckchen', 'Packung', 'Becher', 'Dose', 'Glas'] },
   { label: 'Küchenmaße', units: ['Handvoll', 'Bund', 'Zweig', 'Blatt', 'Scheibe', 'Zehe'] },
-  { label: 'Ohne feste Menge', units: ['nach Geschmack'] },
+  { label: 'Ohne feste Menge', units: ['nach Gefühl'] },
 ];
 
 export const EL_ML = 15;
@@ -69,6 +74,7 @@ const PLURAL: Partial<Record<Unit, string>> = {
 
 /** Einheit grammatikalisch passend: „1 Dose“, „2 Dosen“, „½ Päckchen“. */
 export function unitLabel(unit: Unit | string, amount?: number): string {
+  if (noFixedAmount(unit)) return TO_TASTE;
   if (amount !== undefined && amount > 1 + 1e-9 && PLURAL[unit as Unit]) return PLURAL[unit as Unit]!;
   return unit;
 }
@@ -187,9 +193,25 @@ export function fmtQty(value: number, unit: string): string {
 
 /** Menge + Einheit aus dem Rezept (z. B. „1,5 EL“). */
 export function fmtAmount(amount: number | undefined, unit: Unit): string {
-  if (noFixedAmount(unit)) return amount !== undefined && amount > 0 ? `${fmtFraction(amount)} – nach Geschmack` : 'nach Geschmack';
+  if (noFixedAmount(unit)) return TO_TASTE;
   if (amount === undefined) return 'Menge fehlt';
   if (fractionUnit(unit)) return `${fmtFraction(amount)} ${unitLabel(unit, amount)}`;
   const rounded = unit === 'g' || unit === 'ml' ? Math.round(amount) : Math.round(amount * 100) / 100;
   return `${fmtNum(rounded, 2)} ${unit}`;
+}
+
+/** Zutat als Text: „200 g Feta“, „Salz – nach Gefühl“ (ohne erfundene Menge) */
+export function fmtIngredientLine(i: { name: string; amount?: number; unit: Unit }): string {
+  if (noFixedAmount(i.unit)) return `${i.name} – ${TO_TASTE}`;
+  if (i.amount === undefined) return i.name;
+  return `${fmtAmount(i.amount, i.unit)} ${i.name}`;
+}
+
+/** Rezept vereinheitlichen: „nach Gefühl“ ohne Zahl (auch im gespeicherten Original bei Alternativen) */
+export function normRecipeUnits<R extends { ingredients: { amount?: number; unit: Unit }[]; swap?: { base: { ingredients: { amount?: number; unit: Unit }[] } } }>(r: R): R {
+  const fix = <T extends { amount?: number; unit: Unit }>(xs: T[]) => (xs.some((i) => noFixedAmount(i.unit) && (i.unit !== TO_TASTE || i.amount !== undefined)) ? xs.map(normIngredient) : xs);
+  const ingredients = fix(r.ingredients);
+  const base = r.swap ? fix(r.swap.base.ingredients) : undefined;
+  if (ingredients === r.ingredients && base === r.swap?.base.ingredients) return r;
+  return { ...r, ingredients, ...(r.swap && base ? { swap: { ...r.swap, base: { ...r.swap.base, ingredients: base } } } : {}) };
 }

@@ -1,7 +1,7 @@
 import { matchFood } from './foods';
 import { uid } from './dates';
 import { Ingredient, Recipe, Slot, UNITS, Unit } from './types';
-import { amountMissing, parseAmount } from './units';
+import { TO_TASTE, amountMissing, parseAmount } from './units';
 
 const IG_RE = /https?:\/\/(?:www\.)?(?:instagram\.com|instagr\.am)\/(?:[A-Za-z0-9_.]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)[^\s]*/i;
 
@@ -87,6 +87,37 @@ const NUM = String.raw`(\d+\s*[½¼¾⅓⅔]|\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+
 const LINE_RE = new RegExp(`^${NUM}\\s*([A-Za-zäöüÄÖÜß.]+)?\\.?\\s+(.+)$`);
 const NUM_UNIT_GLUED = new RegExp(`^${NUM}(g|kg|ml|l|el|tl)\\b\\.?\\s*(.+)$`, 'i');
 
+/** „nach Gefühl“, „nach Geschmack“, „nach Belieben“, „to taste“ – bewusst ohne Menge */
+const TO_TASTE_WORDS = 'nach gef(?:ü|ue)hl|nach geschmack|nach belieben|to taste';
+const TO_TASTE_RE = new RegExp(`(?:^|[\\s,(–—-])(?:${TO_TASTE_WORDS})\\b`, 'i');
+
+const isUnitWord = (w: string) => UNIT_WORDS.some(([re]) => re.test(w.replace(/\.$/, '')));
+
+/**
+ * Fehlende Leerzeichen zwischen Menge, Einheit und Zutat ergänzen (häufig nach der Texterkennung):
+ * „1Ei“ ⇒ „1 Ei“, „200gFeta“ ⇒ „200 g Feta“, „2EL Olivenöl“ ⇒ „2 EL Olivenöl“, „3ZehenKnoblauch“ ⇒ „3 Zehen Knoblauch“,
+ * „Feta200g“ ⇒ „Feta 200g“. Wörter werden nur an einer Einheit getrennt – Zutatennamen bleiben unverändert.
+ */
+export function unglue(line: string): string {
+  let s = line.replace(new RegExp(`^(\\s*[-–•*·]?\\s*)${NUM}(?=[A-Za-zÄÖÜäöüß])`), (_m, pre: string, num: string) => `${pre}${num} `);
+  const m = s.match(new RegExp(`^(\\s*[-–•*·]?\\s*${NUM}\\s+)(\\S+)(.*)$`));
+  if (m) {
+    const [, head, , word, tail] = m;
+    // Einheit direkt am Namen: „gFeta“, „ZehenKnoblauch“, „ELOlivenöl“
+    for (let i = 1; i < word.length - 1; i++) {
+      const a = word.slice(0, i);
+      const b = word.slice(i);
+      if (/^[A-ZÄÖÜ][a-zäöüß]/.test(b) && isUnitWord(a)) {
+        s = `${head}${a} ${b}${tail}`;
+        break;
+      }
+    }
+  }
+  // Menge am Ende ohne Leerzeichen: „Feta200g“
+  s = s.replace(new RegExp(`([a-zäöüß])(${NUM}\\s*(?:g|kg|ml|l|el|tl|stück|stk)?\\.?)$`, 'i'), '$1 $2');
+  return s;
+}
+
 const clean = (s: string) =>
   s
     .replace(/^[\s\-–•*·▪️✔️✅➡️👉🔸🔹⭐️]+/u, '')
@@ -95,7 +126,7 @@ const clean = (s: string) =>
 
 /** Wandelt eine Zutatenzeile in eine Zutat um – ohne Mengen zu erfinden. */
 export function parseIngredientLine(line: string): DraftIngredient {
-  const raw = clean(line).replace(WORD_START, (w, x: string) => `${WORD_VALUE[x.toLowerCase()] ?? x} `);
+  const raw = unglue(clean(line)).replace(WORD_START, (w, x: string) => `${WORD_VALUE[x.toLowerCase()] ?? x} `);
   const issues: string[] = [];
   let amount: number | undefined;
   let unit: Unit = 'Stück';
@@ -129,10 +160,10 @@ export function parseIngredientLine(line: string): DraftIngredient {
       const mapped = tail[3] ? UNIT_WORDS.find(([re]) => re.test(tail[3])) : undefined;
       unit = mapped ? mapped[1] : 'Stück';
       if (amount === undefined) issues.push('Mengenangabe unklar – bitte ergänzen');
-    } else if (/nach (belieben|geschmack)|to taste/i.test(raw)) {
-      // bewusst ohne Menge: „Salz nach Geschmack“
-      unit = 'nach Geschmack';
-      name = raw.replace(/,?\s*(nach (belieben|geschmack)|to taste)\b.*$/i, '');
+    } else if (TO_TASTE_RE.test(raw)) {
+      // bewusst ohne Menge: „Salz nach Geschmack“, „Olivenöl – nach Gefühl“
+      unit = TO_TASTE;
+      name = raw.replace(new RegExp(`\\s*[,–—-]?\\s*\\(?(?:${TO_TASTE_WORDS})\\)?.*$`, 'i'), '');
     } else if (/etwas|optional/i.test(raw)) {
       issues.push('Keine feste Menge („nach Belieben“)');
     } else {
@@ -174,7 +205,7 @@ export function parseCaption(text: string, sourceUrl?: string): RecipeDraft {
   };
 
   for (const rawLine of lines) {
-    const line = clean(rawLine);
+    const line = unglue(clean(rawLine));
     if (!line) continue;
     if (/^#/.test(line) || /^(#\w+\s*)+$/.test(line)) continue; // Hashtag-Zeilen
     const sv =

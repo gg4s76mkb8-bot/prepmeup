@@ -2,7 +2,7 @@ import { claimSuffix } from './claims';
 import { AISLES, Aisle, FOOD_BY_ID, Food, foodKeyOf, foodOfIng, foodOfKey, matchFood } from './foods';
 import { FreshClass, Trip, buyHint, dayLabel, freshClass, freshNotes, leadDays, planTrips } from './freshness';
 import { isAisle } from './shopItems';
-import { toBase, fmtQty, noFixedAmount, unitConversion } from './units';
+import { TO_TASTE, toBase, fmtQty, noFixedAmount, unitConversion } from './units';
 import { Ingredient, PackSize, PantryItem, Recipe, ShopItem, Unit, WeekPlan } from './types';
 import { fmtNum } from './units';
 
@@ -15,6 +15,8 @@ export interface Requirement {
   food?: Food;
   qty: Qty;
   amountMissing: boolean;
+  /** mindestens ein Rezept nennt die Zutat „nach Gefühl“ (ohne Zahl) */
+  toTaste?: boolean;
   usedIn: string[];
   sources?: SourceRef[];
   /** bekannte Umrechnungen für Gebinde-/Küchenmaße (z. B. Päckchen → 15 g) */
@@ -220,6 +222,7 @@ export function requirementsFromSources(sources: IngredientSource[]): Requiremen
         req.sources!.push({ id: src.id, kind: src.kind, label: src.label, people: src.people, eventId: src.eventId, recipeId: src.recipeId, recipeTitle: src.recipeTitle, day: src.day, prepDay: src.prepDay, shopDay: src.shopDay });
       if (ing.amount === undefined) {
         if (!noFixedAmount(ing.unit)) req.amountMissing = true;
+        else req.toTaste = true;
         continue;
       }
       const b = toBase(ing.amount, ing.unit);
@@ -333,6 +336,8 @@ export interface ShoppingItem {
   aisle: Aisle;
   lines: ShoppingLine[];
   amountMissing: boolean;
+  /** „nach Gefühl“ – keine Menge */
+  toTaste?: boolean;
   usedIn: string[];
   /** Für welche Mahlzeiten/Ereignisse/Personen */
   sources: SourceRef[];
@@ -482,7 +487,8 @@ export function buildShoppingList(
       const line = lines.find((l) => convert(1, hu, l.unit, food) !== undefined);
       if (line) line.leftover += convert(hv, hu, line.unit, food) ?? 0;
     }
-    const needsPurchase = onlyManual || (!basic && lines.some((l) => l.toBuy > 1e-6)) || (req.amountMissing && !basic);
+    // „nach Gefühl“ ohne Vorrat: auf die Liste – ohne erfundene Menge
+    const needsPurchase = onlyManual || (!basic && lines.some((l) => l.toBuy > 1e-6)) || (req.amountMissing && !basic) || (!!req.toTaste && !basic && !lines.length && !pantryForKey.length);
     const sig = basic
       ? 'basic'
       : (onlyManual ? 'm|' : '') + lines.map((l) => `${l.unit}:${Math.round(l.toBuy * 10) / 10}`).join('|') + (req.amountMissing ? '|?' : '');
@@ -608,6 +614,7 @@ export function buildShoppingList(
       aisle: (onlyManual && isAisle(firstAisle) ? firstAisle : food?.aisle) ?? (isAisle(firstAisle) ? firstAisle : 'Sonstiges'),
       lines,
       amountMissing: req.amountMissing,
+      toTaste: req.toTaste || undefined,
       usedIn: req.usedIn,
       sources: req.sources ?? [],
       basic,
@@ -688,6 +695,7 @@ export function itemQtyText(it: ShoppingItem, mode: 'need' | 'toBuy' | 'buy' = '
     })
     .filter(Boolean);
   if (it.amountMissing) parts.push('Menge offen');
+  else if (it.toTaste && !parts.length) parts.push(TO_TASTE);
   return parts.join(' + ');
 }
 

@@ -11,7 +11,7 @@ import { adaptRecipe, CHANGE_LABEL, COMPONENT_LABEL, Component, variantFrom } fr
 import { uid } from '../../domain/dates';
 import { SUITABILITY_ICON, SUITABILITY_LABEL } from '../../domain/suitability';
 import { RecipeVariant, SLOT_LABEL, SLOTS, Slot, VariantChange } from '../../domain/types';
-import { fmtAmount, fmtNum } from '../../domain/units';
+import { fmtAmount, fmtIngredientLine, fmtNum, noFixedAmount } from '../../domain/units';
 import { useFamily } from '../../store/family';
 import { useStore } from '../../store/store';
 import { Button, Card, Chip, Field, Notice, Row, Sheet } from '../components';
@@ -180,7 +180,7 @@ export function AdaptSheet({ s }: { s: Extract<SheetState, { type: 'adapt' }> })
       })}
       <Card>
         <Text style={F.h3}>Gesamtmenge für alle</Text>
-        <Text style={F.small}>{a.totalIngredients.map((i) => `${i.amount !== undefined ? `${fmtAmount(i.amount, i.unit)} ` : ''}${i.name}`).join(' · ')}</Text>
+        <Text style={F.small}>{a.totalIngredients.map((i) => (noFixedAmount(i.unit) ? fmtIngredientLine(i) : `${i.amount !== undefined ? `${fmtAmount(i.amount, i.unit)} ` : ''}${i.name}`)).join(' · ')}</Text>
       </Card>
     </Sheet>
   );

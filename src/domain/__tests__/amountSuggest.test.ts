@@ -37,14 +37,14 @@ describe('Mengenvorschläge', () => {
     expect(u[0]).toBe('Zehe');
     expect(new Set(u)).toEqual(new Set(UNITS));
     expect(UNIT_GROUPS.flatMap((g) => g.units).sort()).toEqual([...UNITS].sort());
-    for (const x of ['g', 'kg', 'ml', 'l', 'Stück', 'Zehe', 'EL', 'TL', 'Prise', 'Messerspitze', 'Bund', 'Päckchen', 'Packung', 'Dose', 'Becher', 'Handvoll', 'Schuss', 'nach Geschmack']) expect(UNITS).toContain(x);
+    for (const x of ['g', 'kg', 'ml', 'l', 'Stück', 'Zehe', 'EL', 'TL', 'Prise', 'Messerspitze', 'Bund', 'Päckchen', 'Packung', 'Dose', 'Becher', 'Handvoll', 'Schuss', 'nach Gefühl']) expect(UNITS).toContain(x);
   });
 });
 
 describe('„nach Geschmack“', () => {
   it('Import erkennt „Salz nach Geschmack“ ohne Hinweis „Menge fehlt“', () => {
     const i = parseIngredientLine('Salz nach Geschmack');
-    expect(i.unit).toBe('nach Geschmack');
+    expect(i.unit).toBe('nach Gefühl');
     expect(i.name).toBe('Salz');
     expect(amountMissing(i)).toBe(false);
     expect(i.issues.join(' ')).not.toMatch(/Menge/);
@@ -52,6 +52,6 @@ describe('„nach Geschmack“', () => {
   it('Nährwert: vernachlässigbar, nicht als fehlend gezählt; Anzeige „nach Geschmack“', () => {
     const n = ingredientNutrition({ id: 'x', name: 'Pfeffer', unit: 'nach Geschmack' });
     expect(n.missing).toBeUndefined();
-    expect(fmtAmount(undefined, 'nach Geschmack')).toBe('nach Geschmack');
+    expect(fmtAmount(undefined, 'nach Geschmack')).toBe('nach Gefühl');
   });
 });

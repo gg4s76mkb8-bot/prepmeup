@@ -190,6 +190,83 @@ const num = (s) => Number(String(s).replace(/\./g, '').match(/(\d+(?:,\d+)?)/)[1
   const stored = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes).find((r) => r.title.startsWith('Linsen-Bolognese')));
   check(stored?.importInfo?.from === 'bring', 'Als Bring!-Import gespeichert');
 
+  // ── Zutaten: „1Ei“ trennen, Name unabhängig korrigieren, „Nach Gefühl“ ohne Zahl ──
+  await id('back').click();
+  await id('new-recipe').click();
+  await id('import-bring-menu').click();
+  await id('bring-skip-shots').click();
+  await id('import-caption').fill('Feta-Omelett\n2 Portionen\nZutaten\n1Ei\n200gFeta\n3ZehenKnoblauch\nSalz\nOlivenöl\nZubereitung\n1. Eier verquirlen und mit Feta braten.');
+  await id('import-draft').click();
+  await id('import-review').waitFor();
+  const ingRow = (t) => page.locator('[data-testid^="import-ing-"]', { hasText: t }).first();
+  const rowId = async (t) => (await ingRow(t).getAttribute('data-testid')).replace('import-ing-', '');
+  const eiId = await rowId(/^1 Stück/);
+  check((await id(`import-amount-${eiId}`).innerText()).trim() === '1 Stück' && (await id(`import-name-${eiId}`).innerText()).trim().startsWith('Ei'), `„1Ei“ getrennt: Menge „1 Stück“, Zutat „Ei“`);
+  const fetaId = await rowId('Feta');
+  check((await id(`import-amount-${fetaId}`).innerText()).trim() === '200 g', '„200gFeta“ ⇒ 200 g Feta');
+  check(/3 Zehen/.test(await ingRow('Knoblauch').innerText()), '„3ZehenKnoblauch“ ⇒ 3 Zehen Knoblauch');
+  // Name unabhängig korrigieren – Menge bleibt
+  await id(`import-name-${eiId}`).click();
+  await id(`import-amount-name-${eiId}`).fill('Bio-Ei Größe M');
+  await id(`import-amount-save-${eiId}`).click();
+  await page.waitForTimeout(200);
+  check((await id(`import-name-${eiId}`).innerText()).startsWith('Bio-Ei Größe M') && (await id(`import-amount-${eiId}`).innerText()).trim() === '1 Stück', 'Zutatenname überschrieben, Menge unverändert');
+  // Menge ändern – Name bleibt
+  await id(`import-amount-${eiId}`).click();
+  await id(`import-amount-input-${eiId}`).fill('2');
+  await id(`import-amount-save-${eiId}`).click();
+  await page.waitForTimeout(200);
+  check((await id(`import-name-${eiId}`).innerText()).startsWith('Bio-Ei Größe M') && (await id(`import-amount-${eiId}`).innerText()).trim() === '2 Stück', 'Menge geändert, Name unverändert');
+  // Salz: „Nach Gefühl“ als Vorschlag
+  const salzId = (await page.locator('[data-testid^="import-amount-name-"]').evaluateAll((els) => els.filter((e) => e.value === 'Salz').map((e) => e.getAttribute('data-testid'))))[0].replace('import-amount-name-', '');
+  check((await id(`import-amount-totaste-${salzId}`).count()) === 1, 'Salz: „Nach Gefühl“ wird vorgeschlagen');
+  await id(`import-amount-totaste-${salzId}`).click();
+  await page.waitForTimeout(200);
+  check(/Salz – nach Gefühl/.test(await id(`import-name-${salzId}`).innerText()), 'Salz – nach Gefühl');
+  // Olivenöl: Einheit „nach Gefühl“ wählen ⇒ Zahlenfeld verschwindet, speichern ohne Zahl
+  const oelId = (await page.locator('[data-testid^="import-amount-name-"]').evaluateAll((els) => els.filter((e) => e.value === 'Olivenöl').map((e) => e.getAttribute('data-testid'))))[0].replace('import-amount-name-', '');
+  check((await id(`import-amount-input-${oelId}`).count()) === 1, 'Olivenöl: Mengenfeld vorhanden');
+  await id(`import-amount-unit-${oelId}`).click();
+  await id(`import-amount-unit-${oelId}-nach Gefühl`).click();
+  check((await id(`import-amount-input-${oelId}`).count()) === 0, '„Nach Gefühl“ gewählt: Zahlenfeld ausgeblendet');
+  await shot('46-nach-gefuehl');
+  await id(`import-amount-save-${oelId}`).click();
+  await page.waitForTimeout(200);
+  check(/Olivenöl – nach Gefühl/.test(await id(`import-name-${oelId}`).innerText()), 'Olivenöl – nach Gefühl, ohne Fehlermeldung');
+  // Knoblauch-Mengen etc. vollständig ⇒ speichern
+  if (await id('import-servings-ok').count()) await id('import-servings-ok').click();
+  if (!(await id('import-save').isEnabled()) && (await id('import-kind-breakfast').count())) await id('import-kind-breakfast').click();
+  check((await page.locator('[data-testid^="import-amount-editor-"]').count()) === 0, 'Keine offene Mengenwarnung');
+  await shot('47-zutaten-getrennt');
+  check(await id('import-save').isEnabled(), 'Speichern ohne Zahlenangabe möglich');
+  await id('import-save').click();
+  await id('recipe-detail').waitFor({ timeout: 5000 });
+  const omelett = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes).find((r) => r.title === 'Feta-Omelett'));
+  const by = (n) => omelett.ingredients.find((i) => i.name === n);
+  check(by('Salz')?.unit === 'nach Gefühl' && by('Salz').amount === undefined && by('Olivenöl')?.unit === 'nach Gefühl' && !('amount' in by('Olivenöl') && by('Olivenöl').amount !== undefined), 'Gespeichert: „nach Gefühl“ ohne Zahl (keine 0 oder 1)');
+  check(by('Bio-Ei Größe M')?.amount === 2 && by('Bio-Ei Größe M').unit === 'Stück', 'Gespeichert: „Bio-Ei Größe M“, 2 Stück');
+  const detail = await id('recipe-detail').innerText();
+  check(/Salz – nach Gefühl/.test(detail) && /Olivenöl – nach Gefühl/.test(detail), 'Rezept: „Salz – nach Gefühl“, „Olivenöl – nach Gefühl“');
+  check(/ca\./.test(await id('protein-per-serving').innerText()) || /unvollständig/.test(detail), 'Nährwerte als unvollständig gekennzeichnet (Öl nicht quantifiziert)');
+  await shot('48-rezept-nach-gefuehl');
+  // Editor: kein Zahlenfeld bei „nach Gefühl“, Name frei änderbar
+  await id('recipe-edit').click();
+  await id('ing-name-0').waitFor();
+  const names = await page.locator('[data-testid^="ing-name-"]').evaluateAll((els) => els.map((e) => e.value));
+  const si = names.indexOf('Salz');
+  check(si >= 0 && (await id(`ing-amount-${si}`).count()) === 0 && (await id(`ing-unit-${si}`).innerText()).includes('nach Gefühl'), 'Editor: „nach Gefühl“ ohne Mengenfeld');
+  const fi = names.indexOf('Feta');
+  await id(`ing-name-${fi}`).fill('Feta natur');
+  check((await id(`ing-amount-${fi}`).inputValue()) === '200', 'Editor: Name ändern lässt Menge unverändert');
+  await id(`ing-unit-${fi}`).click();
+  await id(`unit-${fi}-nach Gefühl`).click();
+  check((await id(`ing-amount-${fi}`).count()) === 0, 'Editor: „nach Gefühl“ blendet Mengenfeld aus');
+  await id('editor-save').click();
+  await id('recipe-detail').waitFor();
+  const om2 = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes).find((r) => r.title === 'Feta-Omelett'));
+  const f2 = om2.ingredients.find((i) => i.name === 'Feta natur');
+  check(f2 && f2.unit === 'nach Gefühl' && f2.amount === undefined, 'Editor: gespeichert ohne Zahl');
+
   // ── andere Importwege unverändert ──
   await id('back').click();
   await id('new-recipe').click();

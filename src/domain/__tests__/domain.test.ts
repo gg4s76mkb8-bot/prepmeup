@@ -254,7 +254,7 @@ Zubereitung:
       ['Magerquark', 250, 'g', 'magerquark'],
       ['Eier', 2, 'Stück', 'ei'],
       ['Backpulver', 0.5, 'TL', 'backpulver'],
-      ['Beeren', undefined, 'nach Geschmack', 'beeren'],
+      ['Beeren', undefined, 'nach Gefühl', 'beeren'],
       ['Ahornsirup', undefined, 'EL', 'ahornsirup'],
     ]);
     expect(d.ingredients[4].issues).toEqual([]); // „nach Belieben“ = bewusst ohne Menge

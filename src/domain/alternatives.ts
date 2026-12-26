@@ -10,7 +10,7 @@ import { FOOD_BY_ID, Food } from './foods';
 import { Issue, IssueClass, checkIngredient, ingredientFood } from './rules';
 import { SUBSTITUTES } from './suitability';
 import { DietRules, Ingredient, Recipe, Unit } from './types';
-import { gramsOf } from './units';
+import { gramsOf, noFixedAmount } from './units';
 import { altSourceKey, ownAlt, ownAltsFor } from './ownAlts';
 
 export interface Conversion {
@@ -155,6 +155,8 @@ export function convertTo(ing: Ingredient, toId: string): AltOption {
     amount = round(amount * conv.ratio, unit);
   }
   if (mine?.unit) unit = mine.unit;
+  // „nach Gefühl“ bleibt ohne Zahl (auch beim Austausch)
+  if (noFixedAmount(unit)) amount = undefined;
   return { foodId: toId, name, amount, unit, note: conv.note, prep: conv.prep, extra, own: mine ? true : undefined };
 }
 

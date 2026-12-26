@@ -668,7 +668,7 @@ export function NutritionFocus({ recipe, servings, onServings, need, testID = 'n
         )}
         <Text style={[F.small, { color: C.muted }]} testID="nutrition-note">
           {n.manualProtein ? 'Protein manuell festgelegt. ' : ''}Geschätzte Werte (BLS/USDA)
-          {m.gaps.length || n.provisional ? ` · „ca.“ = unvollständig, keine Daten für: ${[...new Set([...n.missing.map((x) => x.name), ...m.gaps])].join(', ')}` : ''}
+          {m.gaps.length || n.provisional ? ` · „ca.“ = unvollständig, keine Daten für: ${[...new Set([...n.missing.map((x) => (x.reason === "nach Gefühl" ? `${x.name} (nach Gefühl)` : x.name)), ...m.gaps])].join(', ')}` : ''}
         </Text>
       </View>
     );
@@ -729,7 +729,7 @@ export function NutritionFocus({ recipe, servings, onServings, need, testID = 'n
       )}
       <Text style={[F.small, { color: C.muted }]} testID="nutrition-note">
         {n.manualProtein ? 'Protein manuell festgelegt. ' : ''}Geschätzte Werte (BLS/USDA)
-        {m.gaps.length || n.provisional ? ` · „ca.“ = unvollständig, keine Daten für: ${[...new Set([...n.missing.map((x) => x.name), ...m.gaps])].join(', ')}` : ''}
+        {m.gaps.length || n.provisional ? ` · „ca.“ = unvollständig, keine Daten für: ${[...new Set([...n.missing.map((x) => (x.reason === "nach Gefühl" ? `${x.name} (nach Gefühl)` : x.name)), ...m.gaps])].join(', ')}` : ''}
       </Text>
     </View>
   );

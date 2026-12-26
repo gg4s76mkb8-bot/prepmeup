@@ -10,7 +10,7 @@ import { weekSummary } from './planner';
 import { allergenText, checkRecipe, CELIAC_NOTE, GLUTEN_NOTE, HISTAMINE_DISCLAIMER, rulesOf } from './rules';
 import { ItemPart, ShoppingItem, groupByTrip, itemQtyText, usesText } from './shopping';
 import { Profile, Recipe, SLOTS, SLOT_LABEL, WeekPlan } from './types';
-import { fmtAmount, fmtNum } from './units';
+import { fmtAmount, fmtIngredientLine, fmtNum, noFixedAmount } from './units';
 
 export type PrintPage = 'week' | 'recipes' | 'shopping' | 'mealprep';
 export const PRINT_PAGES: { id: PrintPage; label: string }[] = [
@@ -110,7 +110,7 @@ function recipesPage(plan: WeekPlan, recipes: Record<string, Recipe>, profile: P
       : `${fmtNum(servings, 1)} Portionen${r.minutes ? ` · ${r.minutes} Min.` : ''} · pro Portion: ${fmtNum(n.perServing.protein)} g Protein, ${fmtNum(n.perServing.kcal)} kcal, ${fmtNum(n.perServing.fat)} g Fett, ${fmtNum(n.perServing.carbs)} g KH, ${fmtNum(n.perServing.fiber)} g Ballaststoffe${n.provisional || n.unknown.length ? ' (geschätzt, Werte unvollständig)' : ' (geschätzt)'}`;
     return `<div class="recipe box"><h3>${esc(r.title)}</h3>
 <div class="muted">${info}</div>
-<div class="cols"><ul>${scaleIngredients(r, servings).map((i) => `<li>${esc(fmtAmount(i.amount, i.unit))} ${esc(i.name)}</li>`).join('')}</ul></div>
+<div class="cols"><ul>${scaleIngredients(r, servings).map((i) => `<li>${noFixedAmount(i.unit) ? esc(fmtIngredientLine(i)) : `${esc(fmtAmount(i.amount, i.unit))} ${esc(i.name)}`}</li>`).join('')}</ul></div>
 <ol>${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
 <div class="muted"><b>Lagerung:</b> ${esc(storageText(r, profile))}<br><b>Allergene:</b> ${esc(allergenText(chk.allergens))}${chk.issues.length ? `<br><b>Hinweise:</b> ${chk.issues.map((i) => esc(i.text)).join(' · ')}` : ''}${r.sourceUrl ? `<br>Quelle: ${esc(r.sourceUrl)}` : ''}</div></div>`;
   });
@@ -163,7 +163,7 @@ function mealPrepPage(plan: WeekPlan, recipes: Record<string, Recipe>, profile: 
       (s) => `<h2>${esc(s.title)} <span class="muted">· ${esc(s.minutesText)}</span></h2>${s.tasks
         .map(
           (t) => `<div class="box"><h3>${esc(t.recipe.title)} – ${esc(amountText(t.recipe, t.totalServings))}</h3>
-<div class="cols"><ul>${t.ingredients.map((i) => `<li>${esc(fmtAmount(i.amount, i.unit))} ${esc(i.name)}</li>`).join('')}</ul></div>
+<div class="cols"><ul>${t.ingredients.map((i) => `<li>${noFixedAmount(i.unit) ? esc(fmtIngredientLine(i)) : `${esc(fmtAmount(i.amount, i.unit))} ${esc(i.name)}`}</li>`).join('')}</ul></div>
 <ol>${t.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
 <div>${t.labels.map((l) => `<span class="label"><b>${esc(l.text)}</b><br>${esc(l.storage)} – ${esc(l.hint)}</span>`).join('')}</div></div>`,
         )

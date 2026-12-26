@@ -4,7 +4,7 @@
  */
 import { FOOD_BY_ID, matchFood } from './foods';
 import { UNITS, Unit } from './types';
-import { parseAmount } from './units';
+import { TO_TASTE, parseAmount } from './units';
 
 export interface AmountSuggestion {
   unit: Unit;
@@ -14,6 +14,16 @@ export interface AmountSuggestion {
   units: Unit[];
   /** Herkunft: Rezepttext oder Erfahrungswert */
   source: 'text' | 'rule';
+  /** „nach Gefühl“ passt (Salz, Pfeffer, Gewürze, Kräuter, Öl) – als zusätzliche Option zum Bestätigen */
+  toTaste: boolean;
+}
+
+const TO_TASTE_NAME = /salz|pfeffer|gewürz|chili|paprikapulver|kurkuma|kreuzkümmel|zimt|muskat|curry|oregano|thymian|rosmarin|basilikum|petersilie|schnittlauch|dill|koriander|minze|kräuter|kresse|(^|\s|-)öl\b|oel\b|olivenöl|rapsöl|sesamöl|zitronensaft|limettensaft|essig|balsamico|sojasauce|honig|ahornsirup/;
+/** „nach Gefühl“ als Mengenvorschlag sinnvoll? (Gewürze, Kräuter, Öl, Würzzutaten) */
+export function toTasteFits(ing: { name: string; foodId?: string }): boolean {
+  const n = ing.name.toLowerCase();
+  const food = (ing.foodId ? FOOD_BY_ID[ing.foodId] : undefined) ?? matchFood(ing.name);
+  return TO_TASTE_NAME.test(n) || food?.kind === 'spice' || (food?.kind === 'fat' && /öl|oel/.test(food.name.toLowerCase()));
 }
 
 type Rule = { re: RegExp; unit: Unit; amount?: (s: number) => number; prefer: Unit[] };
@@ -30,8 +40,8 @@ const RULES: Rule[] = [
   { re: /natron/, unit: 'TL', amount: () => 1, prefer: ['TL', 'Messerspitze', 'g'] },
   { re: /saft|essig|soja(sauce|soße)|worcester/, unit: 'EL', amount: () => 1, prefer: ['EL', 'TL', 'Schuss', 'ml'] },
   { re: /öl$|öl\s|olivenöl|rapsöl|sonnenblumenöl|sesamöl|kokosöl|leinöl/, unit: 'EL', amount: half, prefer: ['EL', 'TL', 'ml', 'Schuss'] },
-  { re: /^salz|meersalz|\bsalz\b/, unit: 'Prise', amount: () => 1, prefer: ['Prise', 'TL', 'nach Geschmack', 'Messerspitze'] },
-  { re: /pfeffer/, unit: 'Prise', amount: () => 1, prefer: ['Prise', 'TL', 'nach Geschmack', 'Messerspitze'] },
+  { re: /^salz|meersalz|\bsalz\b/, unit: 'Prise', amount: () => 1, prefer: ['Prise', 'nach Gefühl', 'TL', 'Messerspitze'] },
+  { re: /pfeffer/, unit: 'Prise', amount: () => 1, prefer: ['Prise', 'nach Gefühl', 'TL', 'Messerspitze'] },
   { re: /muskat/, unit: 'Prise', amount: () => 1, prefer: ['Prise', 'Messerspitze', 'TL'] },
   { re: /thymian|rosmarin/, unit: 'Zweig', amount: () => 2, prefer: ['Zweig', 'TL', 'Bund', 'g'] },
   { re: /petersilie|schnittlauch|dill|koriander(grün|blätter)?$|basilikum|minze|kerbel/, unit: 'Bund', amount: () => 0.5, prefer: ['Bund', 'Handvoll', 'EL', 'Zweig', 'g'] },
@@ -92,7 +102,7 @@ export function suggestAmount(ing: { name: string; foodId?: string }, ctx: { ser
     amount = rule.amount?.(s);
   } else if (food?.kind === 'spice') {
     unit = 'TL';
-    prefer = ['TL', 'Prise', 'Messerspitze', 'nach Geschmack'];
+    prefer = ['TL', 'Prise', 'nach Gefühl', 'Messerspitze'];
     amount = 1;
   } else if (food?.pieceG) {
     unit = 'Stück';
@@ -111,8 +121,11 @@ export function suggestAmount(ing: { name: string; foodId?: string }, ctx: { ser
     if (t.unit) unit = t.unit;
     source = 'text';
   }
+  const toTaste = toTasteFits(ing);
+  // „nach Gefühl“ bei passenden Zutaten unter den ersten Einheiten anbieten (nie automatisch gewählt)
+  if (toTaste && !prefer.includes(TO_TASTE)) prefer = [...prefer.slice(0, 3), TO_TASTE, ...prefer.slice(3)];
   const units = [...new Set<Unit>([unit, ...prefer, ...UNITS])];
-  return { unit, amount, units, source };
+  return { unit, amount, units, source, toTaste };
 }
 
 /** Passende Einheiten zuerst (für die Auswahl), danach alle übrigen. */

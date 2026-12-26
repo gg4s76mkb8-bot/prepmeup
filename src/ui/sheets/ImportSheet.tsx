@@ -17,7 +17,8 @@ import { fetchInstagramOEmbed, ideaFromLink } from '../../domain/instagram';
 import { computeNeeds } from '../../domain/needs';
 import { Recipe, Unit } from '../../domain/types';
 import { planAfterSave } from '../hooks';
-import { amountMissing, fmtAmount } from '../../domain/units';
+import { TO_TASTE, amountMissing, fmtAmount, noFixedAmount } from '../../domain/units';
+import { matchFood } from '../../domain/foods';
 import { AmountFixCard } from '../AmountFix';
 import { BatchNutritionCard, MomentPicker } from '../moments';
 import { Moments, cleanMoments, suggestMoments } from '../../domain/moments';
@@ -757,8 +758,22 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
             {adapted.ingredients.map((i) => {
               const missing = amountMissing(i);
               const flag = missing ? 'Menge fehlt' : !i.foodId ? 'Nährwerte unbekannt' : undefined;
-              const saveAmount = (amount: number | undefined, unit: Unit) => {
-                setDraft((d) => (d ? { ...d, ingredients: d.ingredients.map((x) => (x.id === i.id ? { ...x, amount, unit, issues: x.issues.filter((t) => !/menge|mengenangabe/i.test(t)) } : x)) } : d));
+              // Menge, Einheit und Name unabhängig: nur geänderte Angaben werden übernommen
+              const saveAmount = (amount: number | undefined, unit: Unit, name?: string) => {
+                setDraft((d) =>
+                  d
+                    ? {
+                        ...d,
+                        ingredients: d.ingredients.map((x) => {
+                          if (x.id !== i.id) return x;
+                          const n = { ...x, amount: noFixedAmount(unit) ? undefined : amount, unit, issues: x.issues.filter((t) => !/menge|mengenangabe|belieben/i.test(t)) };
+                          if (name === undefined) return n;
+                          const food = matchFood(name);
+                          return { ...n, name, foodId: food?.id, issues: food ? n.issues.filter((t) => !/Nährwert/.test(t)) : n.issues };
+                        }),
+                      }
+                    : d,
+                );
                 setEditIng(undefined);
               };
               const removeIng = () => {
@@ -787,7 +802,9 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                       hitSlop={6}
                       style={{ width: 92 }}
                     >
-                      {i.amount !== undefined ? (
+                      {noFixedAmount(i.unit) ? (
+                        <Ionicons name="create-outline" size={18} color={C.navy} />
+                      ) : i.amount !== undefined ? (
                         <Text style={[F.body, F.num, { fontFamily: FONT[700], textDecorationLine: 'underline', textDecorationStyle: 'dotted' }]}>{fmtAmount(i.amount, i.unit)}</Text>
                       ) : (
                         <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 2, paddingHorizontal: 8, paddingVertical: 4, borderRadius: R.pill, borderWidth: 1.5, borderColor: C.navy }}>
@@ -796,10 +813,14 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                         </View>
                       )}
                     </Pressable>
-                    <Text style={[F.body, { flex: 1 }]}>
-                      {i.name}
-                      {hints.length > 0 && <Text style={[F.small, { color: C.muted }]}>{'  '}{hintText(hints)}</Text>}
-                    </Text>
+                    {/* Name antippen: Zutat, Menge und Einheit korrigieren */}
+                    <Pressable testID={`import-name-${i.id}`} accessibilityRole="button" accessibilityLabel={`${i.name} bearbeiten`} onPress={() => setEditIng(editIng === i.id ? undefined : i.id)} style={{ flex: 1 }}>
+                      <Text style={F.body}>
+                        {i.name}
+                        {noFixedAmount(i.unit) && <Text>{` – ${TO_TASTE}`}</Text>}
+                        {hints.length > 0 && <Text style={[F.small, { color: C.muted }]}>{'  '}{hintText(hints)}</Text>}
+                      </Text>
+                    </Pressable>
                     {flag && <Tag label={flag} tone="warn" />}
                     {alt && (altMode || picked) && (
                       <IconButton testID={`import-alt-${i.id}`} icon={picked ? 'swap-horizontal' : 'swap-horizontal-outline'} bg={picked ? C.coast : undefined} label={`Alternative für ${alt.from} wählen${picked ? `, ersetzt durch ${picked.name}` : ''}`} onPress={() => setOpenAlt(openAlt === i.id ? undefined : i.id)} />
