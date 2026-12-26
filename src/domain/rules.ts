@@ -4,7 +4,8 @@
  * individuell gesperrte Zutaten. Regeln werden nie stillschweigend gelockert – alles,
  * was nicht eindeutig freigegeben werden kann, wird sichtbar gemeldet.
  */
-import { ALLERGEN_LABEL, Allergen, FOOD_BY_ID, Food, foodKeyOf, normalizeName } from './foods';
+import { nameClaims } from './claims';
+import { ALLERGEN_LABEL, Allergen, FOOD_BY_ID, Food, foodKeyOf, foodOfIng, normalizeName } from './foods';
 import { rulesFromProfile } from './person';
 import { DietRules, Ingredient, Profile, Recipe, Tolerance } from './types';
 
@@ -22,16 +23,18 @@ const SINGLE_SPICES = ['salz', 'meersalz', 'pfeffer', 'kurkuma', 'zimt', 'kreuzk
 
 const lower = (s: string) => s.toLowerCase();
 
-export function ingredientFood(ing: Pick<Ingredient, 'foodId'>): Food | undefined {
-  return ing.foodId ? FOOD_BY_ID[ing.foodId] : undefined;
+/** Lebensmittel einer Zutat – inklusive Kennzeichnungen im Namen („Feta laktosefrei“, „Glutenfreie Nudeln“, „Veganer Feta“). */
+export function ingredientFood(ing: { foodId?: string; name?: string }): Food | undefined {
+  return foodOfIng(ing);
 }
 
 /** Glutenstatus einer Zutat. Unbekanntes wird nie als glutenfrei eingestuft. */
 export function glutenOf(ing: Pick<Ingredient, 'name' | 'foodId' | 'glutenFreeConfirmed'>): GlutenState {
   // „Buchweizen“ ist kein Weizen
   const n = lower(ing.name).replace(/buchweizen/g, 'buckwheat');
-  const labeledFree = n.includes('glutenfrei') || ing.glutenFreeConfirmed === true;
   const food = ingredientFood(ing);
+  // ausdrückliche Kennzeichnung im Namen – außer eine eigene Zutat ist ausdrücklich als glutenhaltig angegeben
+  const labeledFree = (!!nameClaims(ing.name).glutenFree && !(food?.own && food.gluten === 'contains')) || ing.glutenFreeConfirmed === true;
   if (has(n, GLUTEN_WORDS) && !labeledFree) return 'contains';
   if (food?.gluten === 'contains') return labeledFree ? 'free' : 'contains';
   if (labeledFree) return 'free';
@@ -158,7 +161,7 @@ export function checkIngredient(ing: Ingredient, rules: DietRules): Issue[] {
     const fish = food?.fish || has(n, ['fisch', 'lachs', 'thunfisch', 'garnele', 'shrimp']);
     const animal = food?.animal || meat || fish || has(n, ['butter', 'käse', 'milch', 'sahne', 'quark', 'joghurt', 'honig']) && !food?.dairy;
     const label = diet === 'vegan' ? 'vegan' : diet === 'vegetarian' ? 'vegetarisch' : 'pescetarisch';
-    const breaks = diet === 'pescetarian' ? meat : diet === 'vegetarian' ? meat || fish : animal || food?.id === 'ei';
+    const breaks = diet === 'pescetarian' ? meat : diet === 'vegetarian' ? meat || fish : animal || (food?.id === 'ei' && !food.claimed?.includes('vegan'));
     if (breaks) out.push({ level: 'block', rule: 'diet', cls: 'preference', ingredient: name, key, text: `${name}: nicht ${label}` });
     else if (diet === 'vegan' && food?.unclear?.includes('vegan')) out.push({ level: 'review', rule: 'unknown', cls: 'preference', ingredient: name, key, text: `${name}: nicht belegt, ob vegan` });
   }

@@ -250,6 +250,17 @@ In der Rezeptdetailansicht unter „Alternativen“ (`src/ui/OwnAltForm.tsx`, `s
 
 Tests: `src/domain/__tests__/ownAlts.test.ts`, Emulatortest „Eigene Zutatenalternativen“ (zweites Gerät) und `npm run test:e2e-alternatives` (Smartphone, iPad, Harbor, Candy).
 
+### Kennzeichnung im Zutatennamen
+
+`src/domain/claims.ts`: Ausdrückliche Kennzeichnungen im Zutatennamen haben Vorrang vor der allgemeinen Einstufung der Grundzutat. Das gilt in jeder Schreibweise: „Feta laktosefrei“, „Laktosefreier Feta“, „Feta (laktosefrei)“, „Laktose-freie Milch“, „Glutenfreie Nudeln“, „Veganer Frischkäse“ usw. Verneinungen wie „nicht als glutenfrei gekennzeichnet“ werden erkannt.
+
+- Jede Eigenschaft wird einzeln bewertet. Laktosefreier Feta bleibt Käse aus Milch: Milcheiweiß und Histamin wie Feta, nicht vegan.
+- Bei veganen Varianten tierischer Produkte werden Nährwerte und Allergene der Grundzutat nicht übernommen.
+- Die Erkennung sitzt zentral im wirksamen Lebensmittel einer Zutat (`foodOfIng`). Darüber laufen Badges, Ernährungskennzeichnungen, Verträglichkeiten, Warnungen, Zutatenhinweise, Rezeptfilter, Wochenplanung, Nährwerte und Einkaufsliste. „Feta laktosefrei“ ist dort ein eigener Artikel.
+- Die Erkennung wirkt auch für bereits gespeicherte, importierte und manuell angelegte Rezepte, weil der Name bei jeder Bewertung neu gelesen wird.
+- Eigene Zutaten mit der ausdrücklichen Angabe „Nein“ gelten als echter Widerspruch und behalten Vorrang vor dem Namen.
+- Alles bleibt eine Kennzeichnung laut Zutat bzw. Nutzer, keine unabhängige Zertifizierung.
+
 ## Ernährungstagebuch mit Barcode-Scan
 
 | Tagebuch | Produkt gefunden | Menge | iPad |

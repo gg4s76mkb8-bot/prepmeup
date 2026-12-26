@@ -10,7 +10,7 @@ import { Diner, adaptRecipe } from './adaptation';
 import { PlanningWeights } from './goals';
 import { uid, rng } from './dates';
 import { Family, Member, memberPortion, memberProtein, memberRules, portionFactorOf } from './family';
-import { FOOD_BY_ID, foodKeyOf } from './foods';
+import { FOOD_BY_ID, foodKeyOf, foodOfKey } from './foods';
 import { computeNeeds } from './needs';
 import { recipeNutrition } from './nutrition';
 import { autoPlanOk } from './quantity';
@@ -167,7 +167,7 @@ export function generateFamilyWeek(input: FamilyGenerateInput): WeekPlan {
         if (entries.some((e) => e.recipeId === r.id && Math.abs(e.day - day) <= 1)) s -= 1.5;
         // Zutatenverwertung: geteilte frische Zutaten und Vorräte bevorzugen
         const keys = r.ingredients.map((i) => foodKeyOf(i));
-        const fresh = keys.filter((k) => FOOD_BY_ID[k]?.kind === 'veg' || FOOD_BY_ID[k]?.perishable);
+        const fresh = keys.filter((k) => foodOfKey(k)?.kind === 'veg' || foodOfKey(k)?.perishable);
         const W = input.weights;
         s += fresh.filter((k) => usedKeys.has(k)).length * (0.35 + (W?.shopping ?? 0) * 0.3);
         s += keys.filter((k) => pantryKeys.has(k)).length * (0.3 + (W?.waste ?? 0) * 0.3);

@@ -6,6 +6,7 @@
  * die USDA FoodData Central. Gluten-, Histamin- und Allergenstatus sind Planungs-Voreinstellungen
  * – keine Garantie für ein konkretes Produkt. Unbekanntes wird nie als sicher behandelt.
  */
+import { claimKeyPart, claimedVariant, extraClaims, foodHas, nameClaims, stripClaims } from './claims';
 export const NUTRITION_SOURCE =
   'Gerundete Richtwerte je 100 g essbarem Anteil (roh, sofern nicht anders angegeben), angelehnt an den Bundeslebensmittelschlüssel (BLS, Max Rubner-Institut) und USDA FoodData Central. Produktangaben können abweichen.';
 export const FOOD_DATA_VERSION = 'Prepmeup-Lebensmitteltabelle 2.0 (Dezember 2026)';
@@ -133,6 +134,8 @@ export interface Food {
   unknownMacros?: ('protein' | 'kcal' | 'fat' | 'carbs' | 'fiber')[];
   /** Eigenschaften, die nicht eindeutig bestimmbar sind (eigene Zutaten ohne Grundlage) */
   unclear?: ('lactose' | 'vegan' | 'allergens')[];
+  /** wirksame Variante: Kennzeichnungen aus dem Zutatennamen („laktosefrei“, „glutenfrei“, „vegan“), siehe claims.ts */
+  claimed?: ('lactoseFree' | 'glutenFree' | 'vegan')[];
 }
 
 type Macro = [protein: number, kcal: number, fat: number, carbs: number, fiber: number];
@@ -416,17 +419,25 @@ export function matchFood(name: string): Food | undefined {
   const veg = /\b(veggie|vegan|vegetarisch|pflanzlich)/i.test(name) && !/\b(veggie|vegan|vegetarisch|pflanzlich)/i.test(name.replace(/\(.*?\)/g, ''));
   const n = (veg ? 'veggie ' : '') + normalizeName(name);
   if (!n) return undefined;
+  // Kennzeichnungen („laktosefrei“, „glutenfreie“, „veganer“) unabhängig von Stellung und Beugung vergleichen
+  const claims = nameClaims(name);
+  const ck = (Object.keys(claims) as (keyof typeof claims)[]).sort().join('+');
+  const bare = stripClaims(normalizeName(name));
   let best: { food: Food; score: number } | undefined;
   for (const food of FOODS) {
     const candidates = [normalizeName(food.name), ...food.aliases.map(normalizeName)];
+    // passende Variante bevorzugen („Milch laktosefrei“ ⇒ laktosefreie Milch), widersprüchliche zurückstellen
+    const fit = ck ? (Object.keys(claims) as (keyof typeof claims)[]).reduce((a, k) => a + (foodHas(food, k) === true ? 8 : foodHas(food, k) === false ? -8 : 0), 0) : 0;
     for (const c of candidates) {
       if (!c) continue;
       let score = 0;
       if (n === c) score = 100;
+      else if (ck && bare && stripClaims(c) === bare && (Object.keys(nameClaims(c)) as string[]).sort().join('+') === ck) score = 95;
       else if (new RegExp(`(^| )${c}( |$)`).test(n)) score = 50 + c.length;
       else if (n.startsWith(c) || n.endsWith(c)) score = 30 + c.length;
       // „Skyr“ ↔ „Skyr natur“: kurzer Name entspricht dem Anfang des Lebensmittelnamens
       else if (n.length >= 4 && c.startsWith(n + ' ')) score = 20 + n.length;
+      if (score > 0 && score < 95) score += fit;
       if (score > (best?.score ?? 0)) best = { food, score };
     }
   }
@@ -435,4 +446,10 @@ export function matchFood(name: string): Food | undefined {
 
 /** Schlüssel, unter dem gleiche Zutaten zusammengefasst werden. */
 export const foodKeyOf = (ing: { foodId?: string; name: string }) =>
-  ing.foodId && !FOOD_BY_ID[ing.foodId]?.generic ? ing.foodId : 'name:' + normalizeName(ing.name);
+  ing.foodId && !FOOD_BY_ID[ing.foodId]?.generic ? ing.foodId + claimKeyPart(extraClaims(FOOD_BY_ID[ing.foodId], ing.name)) : 'name:' + normalizeName(ing.name);
+
+/** Lebensmittel zu einem Schlüssel aus foodKeyOf (auch „feta|lactoseFree“) */
+export const foodOfKey = (key: string): Food | undefined => FOOD_BY_ID[key.split('|')[0]];
+
+/** Lebensmittel einer Zutat inklusive der Kennzeichnungen im Namen („Feta laktosefrei“ ⇒ laktosearm, weiter Milch/Histamin wie Feta). */
+export const foodOfIng = (ing: { foodId?: string; name?: string }): Food | undefined => claimedVariant(ing.foodId ? FOOD_BY_ID[ing.foodId] : undefined, ing.name);

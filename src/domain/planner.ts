@@ -1,5 +1,5 @@
 import { classifyRecipe, dietOfTag } from './classify';
-import { FOOD_BY_ID, Food, foodKeyOf } from './foods';
+import { FOOD_BY_ID, Food, foodKeyOf, foodOfIng } from './foods';
 import { Nutr, ZERO, add, recipeNutrition, scale } from './nutrition';
 import { autoPlanOk, entryIntake, isBatch } from './quantity';
 import { Deviation, deviation, energyEstimate, mealTargets, proteinTarget } from './protein';
@@ -370,7 +370,7 @@ export function generateWeek(input: GenerateInput): WeekPlan {
         if (W.carbs && n.carbs >= 40) b += 0.3;
         if (W.balance) b += Math.min(0.5, n.fiber / 20) + Math.min(0.3, n.veg / 400);
       }
-      const foods = r.ingredients.map((i) => FOOD_BY_ID[i.foodId ?? '']).filter(Boolean) as Food[];
+      const foods = r.ingredients.map((i) => foodOfIng(i)).filter(Boolean) as Food[];
       if (rules.preferPlantDairy) {
         if (foods.some((f) => f.dairy === 'plant')) b += 0.35;
         if (foods.some((f) => f.dairy === 'animal')) b -= 0.25;

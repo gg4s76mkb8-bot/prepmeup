@@ -117,7 +117,7 @@ export function classifyRecipe(recipe: Recipe): CatResult[] {
   res.lactoseFree = byIngredients(
     recipe,
     (i) => food(i)?.lactose === 'high',
-    (i) => unknownIng(i) || !!food(i)?.composite || !!food(i)?.unclear?.includes('lactose') || (food(i)?.dairy === 'animal' && food(i)?.lactose !== 'low' && food(i)?.lactose !== 'high'),
+    (i) => unknownIng(i) || (!!food(i)?.composite && !food(i)?.claimed?.includes('lactoseFree')) || !!food(i)?.unclear?.includes('lactose') || (food(i)?.dairy === 'animal' && food(i)?.lactose !== 'low' && food(i)?.lactose !== 'high'),
     'Keine laktosehaltigen Zutaten.',
     'Enthält Laktose',
     'Geringe Laktosemengen möglich, Zusammensetzung unbekannt oder Zutat nicht erkannt',
@@ -138,7 +138,7 @@ export function classifyRecipe(recipe: Recipe): CatResult[] {
   res.vegan = byIngredients(
     recipe,
     animal,
-    (i) => unknownIng(i) || !!food(i)?.composite || !!food(i)?.unclear?.includes('vegan') || ['proteinpulver', 'gemuesebruehe', 'currypaste'].includes(i.foodId ?? ''),
+    (i) => !food(i)?.claimed?.includes('vegan') && (unknownIng(i) || !!food(i)?.composite || !!food(i)?.unclear?.includes('vegan') || ['proteinpulver', 'gemuesebruehe', 'currypaste'].includes(i.foodId ?? '')),
     'Rein pflanzlich.',
     'Tierische Zutaten',
     'Nicht eindeutig (Zusammensetzung des Produkts prüfen)',
@@ -186,6 +186,11 @@ export function classifyRecipe(recipe: Recipe): CatResult[] {
         ? { state: 'unclear', why: `Eisengehalt unvollständig (${list(mic.gaps)}).` }
         : { state: 'no', why: `${fe.toFixed(1).replace('.', ',')} mg Eisen je Portion (ab 4,2 mg).` };
 
+  // Ausdrückliche Kennzeichnung im Zutatennamen (nicht unabhängig zertifiziert) sichtbar begründen
+  for (const k of DIET_CATS) {
+    const named = recipe.ingredients.filter((i) => food(i)?.claimed?.includes(k)).map((i) => i.name.trim());
+    if (named.length && res[k].state === 'yes') res[k] = { ...res[k], why: `${res[k].why} ${list(named)}: laut Kennzeichnung ${DIET_TAG[k]}.` };
+  }
   // Logik: vegan ⇒ vegetarisch ⇒ fleischlos
   if (res.vegan.state === 'yes' && res.vegetarian.state !== 'yes') res.vegetarian = { state: 'yes', why: 'Rein pflanzlich.' };
   const overrides = effectiveOverrides(recipe);

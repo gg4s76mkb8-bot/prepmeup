@@ -100,7 +100,7 @@ const salad = (id, title) => ({
     raw.state.weeks = { [w]: { accepted: { weekStart: w, entries: [{ id: 'e1', day, slot: 'lunch', recipeId: 'r_feta', servings: 2, pinned: false }], batches: [], createdAt: 1, auto: false } } };
     raw.state.profile = { ...raw.state.profile, intolerances: ['lactose'] };
     localStorage.setItem('prepmeup-v1', JSON.stringify(raw));
-  }, [salad('r_feta', 'Feta-Tomaten-Salat'), salad('r_ofen', 'Ofengemüse mit Feta')]);
+  }, [salad('r_feta', 'Feta-Tomaten-Salat'), salad('r_ofen', 'Ofengemüse mit Feta'), salad('r_bowl', 'Feta-Gurken-Bowl')]);
   await page.reload();
   await id('today-screen').waitFor();
 
@@ -211,6 +211,39 @@ const salad = (id, title) => ({
   await id('restore-original').click();
   await page.waitForTimeout(300);
   check(/^200 g Feta/.test(await row('i1')) && /^300 g Tomaten/.test(await row('i2')), 'Originalrezept wiederhergestellt');
+
+  // ── 6. Zutat im Editor umbenennen: Kennzeichnung im Namen hat Vorrang ──
+  await openRecipe('Feta-Gurken-Bowl');
+  await id('recipe-edit').click();
+  await id('ing-name-0').waitFor();
+  await id('editor-diet-lactoseFree').click();
+  await page.waitForTimeout(200);
+  check((await id('editor-diet-conflict-lactoseFree').count()) === 1, 'Echter Widerspruch bleibt erkannt: „Laktosefrei“ bei normalem Feta');
+  for (const name of ['Feta laktosefrei', 'Laktosefreier Feta', 'Feta (laktosefrei)']) {
+    await id('ing-name-0').fill(name);
+    await page.waitForTimeout(250);
+    check((await id('editor-diet-conflict-lactoseFree').count()) === 0, `„${name}“: keine falsche Warnung`);
+  }
+  await id('ing-name-0').fill('Feta laktosefrei');
+  await page.waitForTimeout(200);
+  await shot('37-laktosefrei-editor');
+  await id('editor-save').click();
+  await id('recipe-detail').waitFor();
+  await page.waitForTimeout(300);
+  check((await id('label-lactoseFree').count()) === 1, 'Laktosefrei-Badge unter dem Rezeptnamen');
+  check((await id('label-vegan').count()) === 0, 'nicht vegan');
+  check(!/mit Laktose/.test(await row('i1')) && /histaminhaltig/.test(await row('i1')), `Zutat ohne Laktose-Hinweis, Histamin bleibt („${await row('i1')}“)`);
+  await shot('38-laktosefrei-badge');
+  await id('tab-rezepte').click();
+  await id('recipe-search').fill('');
+  await page.waitForTimeout(200);
+  if (await id('filter-lactoseFree').count()) {
+    await id('filter-lactoseFree').click();
+    await page.waitForTimeout(300);
+    check((await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Feta-Gurken-Bowl' }).count()) === 1, 'Rezeptfilter „Laktosefrei“ findet das Rezept');
+    await id('filter-lactoseFree').click();
+  }
+  await openRecipe('Feta-Tomaten-Salat');
 
   // ── iPad + Candy Pink ──
   await page.setViewportSize({ width: 1180, height: 820 });

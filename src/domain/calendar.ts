@@ -6,7 +6,7 @@
  */
 import { DAY_SHORT } from './dates';
 import { PlanEvent, occurrencesInWeek, EVENT_CATEGORY_BY_ID } from './events';
-import { FOOD_BY_ID, foodKeyOf } from './foods';
+import { FOOD_BY_ID, foodKeyOf, foodOfKey } from './foods';
 import { FamilyTask } from './familyPlan';
 import { LunchboxDay } from './kids';
 import { MEALPREP_SAFETY, HISTAMINE_PREP_NOTE } from './mealprep';
@@ -218,7 +218,7 @@ export function prepAssistant(input: CalendarInput & { histamine: boolean; adult
     const first = days[0];
     const within = days.filter((d) => d - first <= fridge);
     if (within.length < 2 && titles.length < 2) continue;
-    const f = FOOD_BY_ID[k];
+    const f = foodOfKey(k);
     steps.push({
       id: `shared:${k}`,
       day: Math.max(0, first - (f?.kind === 'grain' ? 0 : 0)),

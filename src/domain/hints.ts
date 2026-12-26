@@ -42,7 +42,7 @@ export function ingredientHints(ing: Ingredient, rules?: DietRules): string[] {
   else if (g === 'check' && rules?.strictGluten) add('ggf. glutenhaltig');
 
   // 3) Laktose (laktosefreie Produkte ohne Hinweis)
-  const lactoseFreeProduct = n.includes('laktosefrei') || !!food?.id.endsWith('_lf');
+  const lactoseFreeProduct = !!food?.claimed?.includes('lactoseFree') || !!food?.claimed?.includes('vegan') || !!food?.id.endsWith('_lf');
   if (food?.lactose === 'high' && !lactoseFreeProduct) add('mit Laktose');
   else if (rules?.lactose && !lactoseFreeProduct && food && (food.composite || (food.dairy === 'animal' && food.lactose !== 'high'))) add('ggf. mit Laktose');
 

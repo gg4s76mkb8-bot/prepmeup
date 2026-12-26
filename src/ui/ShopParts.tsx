@@ -6,7 +6,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { DAY_SHORT } from '../domain/dates';
-import { AISLES, FOOD_BY_ID } from '../domain/foods';
+import { AISLES, FOOD_BY_ID, foodOfKey } from '../domain/foods';
 import { dayLabel } from '../domain/freshness';
 import { ItemPart, ItemUse, ShoppingItem, effectivePack, itemQtyText, useDayLabel } from '../domain/shopping';
 import { guessAisle, suggestItems } from '../domain/shopItems';
@@ -57,7 +57,7 @@ const soften = (hex: string) => {
 };
 
 export function ItemIcon({ it }: { it: ShoppingItem }) {
-  const food = FOOD_BY_ID[it.key];
+  const food = foodOfKey(it.key);
   const color = food?.color ? soften(food.color) : '#B8CBE0';
   return (
     <View
@@ -181,7 +181,7 @@ export function ItemRow({
 }) {
   const store = useStore();
   const pantry = pantryApi.items.find((p) => p.foodKey === it.key);
-  const food = FOOD_BY_ID[it.key];
+  const food = foodOfKey(it.key);
   const pack = effectivePack(it.key, food, store.packs);
   const onlyManual = !it.sources.length;
   const [have, setHave] = useState(pantry ? String(pantry.amount).replace('.', ',') : '');

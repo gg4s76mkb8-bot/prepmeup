@@ -1,4 +1,4 @@
-import { FOOD_BY_ID, Micro } from './foods';
+import { FOOD_BY_ID, Micro, foodOfIng } from './foods';
 import { MICRO_KEYS, MICRO_ZERO, MicroKey, Micros, micros100 } from './micros';
 import { gramsOf, noFixedAmount } from './units';
 import { Ingredient, Recipe } from './types';
@@ -61,7 +61,8 @@ export const countsAsVeg = (foodId?: string) => {
 };
 
 export function ingredientNutrition(ing: Ingredient): IngredientNutr {
-  const food = ing.foodId ? FOOD_BY_ID[ing.foodId] : undefined;
+  // inkl. Kennzeichnung im Namen: „Veganer Feta“ übernimmt keine Nährwerte von Feta
+  const food = foodOfIng(ing);
   const unk = food?.unknownMacros ?? [];
   const protein100 = ing.proteinPer100 ?? (unk.includes('protein') ? undefined : food?.protein);
   const kcal100 = ing.kcalPer100 ?? (unk.includes('kcal') ? undefined : food?.kcal);

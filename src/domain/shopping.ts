@@ -1,4 +1,5 @@
-import { AISLES, Aisle, FOOD_BY_ID, Food, foodKeyOf, matchFood } from './foods';
+import { claimSuffix } from './claims';
+import { AISLES, Aisle, FOOD_BY_ID, Food, foodKeyOf, foodOfIng, foodOfKey, matchFood } from './foods';
 import { FreshClass, Trip, buyHint, dayLabel, freshClass, freshNotes, leadDays, planTrips } from './freshness';
 import { isAisle } from './shopItems';
 import { toBase, fmtQty, noFixedAmount, unitConversion } from './units';
@@ -205,10 +206,12 @@ export function requirementsFromSources(sources: IngredientSource[]): Requiremen
     for (const ing of src.ingredients) {
       if (ing.foodId === 'wasser') continue;
       const key = foodKeyOf(ing);
-      const food = ing.foodId ? FOOD_BY_ID[ing.foodId] : undefined;
+      const food = foodOfIng(ing);
       let req = map.get(key);
       if (!req) {
-        req = { key, name: food && !food.generic ? food.name : ing.name, food, qty: {}, amountMissing: false, usedIn: [], sources: [] };
+        // „Feta laktosefrei“ ist ein eigener Artikel – nicht mit „Feta“ zusammenführen
+        const name = food && !food.generic ? (food.claimed ? `${food.name} ${claimSuffix(food.claimed)}` : food.name) : ing.name;
+        req = { key, name, food, qty: {}, amountMissing: false, usedIn: [], sources: [] };
         map.set(key, req);
       }
       const title = src.recipeTitle ?? src.label;
@@ -413,7 +416,7 @@ export function buildShoppingList(
   }
   for (const [k, ms] of manualBy) {
     if (reqs.some((r) => r.key === k)) continue;
-    const food = FOOD_BY_ID[k];
+    const food = foodOfKey(k);
     reqs.push({ key: k, name: ms[0].name.trim(), food, qty: {}, amountMissing: false, usedIn: [], sources: [] });
   }
   const items: ShoppingItem[] = [];
@@ -642,7 +645,7 @@ export function leftoverHints(items: ShoppingItem[], recipes: Recipe[], plannedI
     for (const l of it.lines) {
       const significant = l.unit === 'Stück' ? l.leftover >= 1 : l.leftover >= 30;
       if (!significant) continue;
-      const food = FOOD_BY_ID[it.key];
+      const food = foodOfKey(it.key);
       const matches: { id: string; title: string; uses: string; score: number }[] = [];
       for (const r of recipes) {
         const ing = r.ingredients.find((i) => foodKeyOf(i) === it.key && i.amount !== undefined);
