@@ -1204,11 +1204,11 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check(back.includes('Spinat') && !back.includes('Zucchini') && (await id('restore-original').count()) === 0, 'Originalrezept wiederhergestellt (Spinat)');
   }
   {
-    // Aktionen als vier Icons oben rechts über dem Foto
-    const acts = await page.evaluate(() => ['recipe-fav', 'recipe-edit', 'recipe-share', 'recipe-mealprep'].map((t) => { const el = document.querySelector(`[data-testid="${t}"]`); const r = el.getBoundingClientRect(); return { t, x: r.x, y: r.y, w: r.width, h: r.height, text: el.innerText.trim(), label: el.getAttribute('aria-label') }; }));
+    // Aktionen als fünf Icons oben rechts über dem Foto
+    const acts = await page.evaluate(() => ['recipe-fav', 'recipe-edit', 'recipe-share', 'recipe-plan', 'recipe-cart'].map((t) => { const el = document.querySelector(`[data-testid="${t}"]`); const r = el.getBoundingClientRect(); return { t, x: r.x, y: r.y, w: r.width, h: r.height, text: el.innerText.trim(), label: el.getAttribute('aria-label') }; }));
     const photo = await page.evaluate(() => { const el = document.querySelector('[data-testid="recipe-detail"] [data-testid="detail-photo"]') || document.querySelector('[data-testid="recipe-detail"] img'); return el ? el.getBoundingClientRect().y : 9999; });
     const vw = page.viewportSize().width;
-    check(acts.every((a, i) => i === 0 || (a.x > acts[i - 1].x && Math.abs(a.y - acts[0].y) < 1)) && acts[3].x + acts[3].w > vw - 60 && acts.every((a) => a.y < photo), 'Vier Aktions-Icons nebeneinander oben rechts über dem Foto');
+    check(acts.every((a, i) => i === 0 || (a.x > acts[i - 1].x && Math.abs(a.y - acts[0].y) < 1)) && acts[4].x + acts[4].w > vw - 60 && acts.every((a) => a.y < photo), 'Fünf Aktions-Icons nebeneinander oben rechts über dem Foto (inkl. Einplanen und Einkaufswagen)');
     check(acts.every((a) => !/[A-Za-zÄÖÜäöü]/.test(a.text) && a.label && a.w >= 44 && a.h >= 44), 'Icons ohne Schriftzug, zugänglicher Name, Berührungsfläche ≥ 44 px');
     check(/33, 70, 105/.test(await page.evaluate(() => [...document.querySelectorAll('[data-testid="recipe-share"] *')].map((e) => getComputedStyle(e).color).join(' '))), 'Icons in Harbor Navy (#214669)');
     const det = await id('recipe-detail').innerText();
@@ -1469,7 +1469,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check((await id('detail-cats').innerText()).includes('keine Zertifizierung'), 'Detail: Einstufung ausdrücklich keine Zertifizierung');
     check((await id('nutrition-card-unit').innerText()) === 'Nährwerte pro Stück' && (await id('detail-portions').innerText()) === '1 Kuchen · 12 Stücke' && (await id('detail-servings-plus').count()) === 0, 'Detail: Nährwerte pro Stück, „1 Kuchen · 12 Stücke“ ohne Plus/Minus');
     for (const t of ['recipe-edit', 'recipe-share', 'recipe-duplicate']) check(await id(t).isVisible(), `Aktion vorhanden: ${t.replace('recipe-', '')}`);
-    check((await id('recipe-mealprep').getAttribute('aria-label')) === 'Als Meal Prep planen' && det.includes('Zutaten') && det.includes('Zubereitung'), 'Detail: Meal Prep, Zutaten und Zubereitung');
+    check((await id('recipe-plan').getAttribute('aria-label')) === 'Einplanen' && (await id('recipe-cart').getAttribute('aria-label')) === 'Zur Einkaufsliste' && det.includes('Zutaten') && det.includes('Zubereitung'), 'Detail: Einplanen, Einkaufswagen, Zutaten und Zubereitung');
     const kcalPiece = (await id('nut-kcal').innerText()).split('\n').pop();
     await shot('14b-brownies-detail');
     // Bearbeiten: kein Bereich „Ernährung & Verträglichkeit“ mehr
@@ -1831,7 +1831,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('recipe-detail').waitFor();
     check(/200 g Sojajoghurt \(vegan, laktosefrei(, [^)]*)?\)/.test(await rowText()) && (await id('restore-original').count()) === 1, 'Nach Neuladen: gewählte Alternative direkt angezeigt, Original wiederherstellbar');
     // Einkaufsliste und Wochenplan
-    await id('recipe-mealprep').click();
+    await id('recipe-plan').click();
+    await id('plan-recipe-mealprep').click();
     await id('batch-sheet').waitFor();
     await id('batch-day-3').click();
     await id('batch-save').click();
@@ -1956,9 +1957,10 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(300);
     check(await photoOk('detail-photo'), 'Nach Zutatenänderung und erneutem Speichern: Foto bleibt erhalten');
     // Meal Prep über das Kalender-Icon ⇒ Wochenplan zeigt das Foto
-    await id('recipe-mealprep').click();
+    await id('recipe-plan').click();
+    await id('plan-recipe-mealprep').click();
     await id('batch-sheet').waitFor();
-    check(true, 'Kalender-Icon öffnet die Meal-Prep-Planung');
+    check(true, 'Kalender-Icon → „Stattdessen als Meal Prep planen“ öffnet die Meal-Prep-Planung');
     await id('batch-day-2').click();
     await id('batch-save').click();
     await page.waitForTimeout(300);
@@ -2718,9 +2720,9 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     {
       const g = await page.evaluate(() => {
         const r = (t) => document.querySelector(`[data-testid="${t}"]`)?.getBoundingClientRect();
-        return { acts: ['recipe-fav', 'recipe-edit', 'recipe-share', 'recipe-mealprep'].map(r), photo: r('detail-photo') || document.querySelector('[data-testid="recipe-detail"] img')?.getBoundingClientRect(), detail: document.querySelector('[data-testid="recipe-detail"] > div')?.getBoundingClientRect() };
+        return { acts: ['recipe-fav', 'recipe-edit', 'recipe-share', 'recipe-plan', 'recipe-cart'].map(r), photo: r('detail-photo') || document.querySelector('[data-testid="recipe-detail"] img')?.getBoundingClientRect(), detail: document.querySelector('[data-testid="recipe-detail"] > div')?.getBoundingClientRect() };
       });
-      check(g.acts.every((x) => x && x.width >= 44) && g.acts.every((x, i) => i === 0 || (x.x > g.acts[i - 1].x && Math.abs(x.y - g.acts[0].y) < 1)) && g.acts[3].right > g.detail.right - 40 && (!g.photo || g.acts[0].bottom <= g.photo.top + 1), `iPad ${name}: vier Icons oben rechts über dem Foto`);
+      check(g.acts.every((x) => x && x.width >= 44) && g.acts.every((x, i) => i === 0 || (x.x > g.acts[i - 1].x && Math.abs(x.y - g.acts[0].y) < 1)) && g.acts[4].right > g.detail.right - 40 && (!g.photo || g.acts[0].bottom <= g.photo.top + 1), `iPad ${name}: fünf Icons oben rechts über dem Foto`);
     }
     if (name === 'quer') await shot('12b-ipad-rezept-detail');
     await id('back').click();

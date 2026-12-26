@@ -378,6 +378,8 @@ export interface Profile {
    * überschreibt die Voreinstellung, z. B. Senf). Schlüssel wie foodKeyOf bzw. 'gewuerz' für alle Gewürze.
    */
   kitchenBasics?: Record<string, boolean>;
+  /** Meine Einkaufstage (0 = Mo … 6 = So) – bestimmen, wann Zutaten auf der Liste eingeplant werden */
+  shopDays?: number[];
 }
 
 /** Eigener Artikel auf der Einkaufsliste (unabhängig von Rezepten und Wochenplan). */
@@ -394,6 +396,8 @@ export interface ShopItem {
   week: string;
   done?: boolean;
   doneWeek?: string;
+  /** direkt aus einem Rezept hinzugefügt (ohne Wochenplan): Zutaten nach der Einkaufsauswahl */
+  recipe?: { recipeId: string; title: string; servings: number; shop?: ShopChoice };
   createdAt: number;
   updatedAt: number;
 }

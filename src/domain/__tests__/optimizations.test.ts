@@ -221,7 +221,8 @@ describe('Zusätzliche Maßeinheiten', () => {
     const r1: Recipe = { ...SEED_RECIPES[0], id: 'a', servings: 1, ingredients: [ing('Backpulver', 1, 'Päckchen', 'backpulver'), ing('Kichererbsen', 2, 'Dose', 'kichererbsen')] };
     const r2: Recipe = { ...SEED_RECIPES[0], id: 'b', servings: 1, ingredients: [ing('Backpulver', 5, 'g', 'backpulver'), ing('Hefe', 1, 'Päckchen')] };
     const plan = { weekStart: '2026-12-14', entries: [{ id: 'e1', day: 0, slot: 'lunch' as const, recipeId: 'a', servings: 1, pinned: false }, { id: 'e2', day: 1, slot: 'lunch' as const, recipeId: 'b', servings: 1, pinned: false }], batches: [], createdAt: 1, auto: true };
-    const items = buildShoppingList(plan, { a: r1, b: r2 }, [{ foodKey: 'kichererbsen', name: 'Kichererbsen', amount: 1, unit: 'Dose', opened: false }], {});
+    // Backpulver ist standardmäßig ein Küchenbasic – hier abgewählt, damit es eingekauft wird
+    const items = buildShoppingList(plan, { a: r1, b: r2 }, [{ foodKey: 'kichererbsen', name: 'Kichererbsen', amount: 1, unit: 'Dose', opened: false }], {}, 1, undefined, { basics: { backpulver: false } });
     const bp = items.find((i) => i.key === 'backpulver')!;
     expect(bp.lines).toHaveLength(1);
     expect(bp.lines[0]).toMatchObject({ unit: 'g', need: 20 });

@@ -64,7 +64,11 @@ export type SheetState =
   | { type: 'lunchbox'; memberId: string }
   | { type: 'deleteAccount' }
   /** Einkaufsauswahl: beim Einplanen (plan), nachträglich (edit) oder für die ganze Woche (week) */
-  | { type: 'shopChoice'; mode: 'plan'; week: string; scope: 'me' | 'family'; kind: PlanKind; entry: PlanEntry; commit: (e: PlanEntry) => void }
+  | { type: 'shopChoice'; mode: 'plan'; week: string; scope: 'me' | 'family'; kind: PlanKind; entry: PlanEntry; commit: (e: PlanEntry) => void; confirmLabel?: string }
+  /** Zutaten direkt zur Einkaufsliste (ohne Wochenplan); itemId: bestehenden Einkauf bearbeiten */
+  | { type: 'shopChoice'; mode: 'recipe'; recipeId: string; scope: 'me' | 'family'; itemId?: string }
+  /** Rezept aus der Rezeptansicht einplanen: Datum, Mahlzeit, Menge → Einkaufsauswahl */
+  | { type: 'planRecipe'; recipeId: string }
   | { type: 'shopChoice'; mode: 'edit'; week: string; scope: 'me' | 'family'; kind: PlanKind; entryId: string }
   | { type: 'shopChoice'; mode: 'week'; week: string; scope: 'me' | 'family'; kind: PlanKind };
 

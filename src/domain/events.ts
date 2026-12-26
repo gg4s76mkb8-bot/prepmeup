@@ -150,6 +150,8 @@ export interface PlanEvent {
   eaten?: Record<string, boolean>;
   /** gewählte Rezepte mit Portionen für das gesamte Ereignis */
   recipes: { recipeId: string; servings: number }[];
+  /** Einkaufsauswahl für die Rezepte des Ereignisses */
+  shop?: import('./types').ShopChoice;
   /** abgesagte Einzeltermine einer Serie */
   skip?: string[];
   familyId?: string;
@@ -370,6 +372,7 @@ export function eventSources(ev: PlanEvent, date: string, day: number, recipes: 
       ingredients: r.ingredients.map((i) => ({ ...i, amount: i.amount === undefined ? undefined : i.amount * k })),
       people: ev.participants.length ? ev.participants : [ev.responsible ?? 'me'],
       eventId: ev.id,
+      shop: ev.shop,
     });
   }
   return out;

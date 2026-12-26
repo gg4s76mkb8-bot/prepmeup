@@ -33,6 +33,7 @@ import { RecipeList } from '../recipeOverview';
 import { BatchFactor, batchFactor, batchServings, isBatch, scaleBatch } from '../../domain/quantity';
 import { BRAND, C, F, R, S, shadow, FONT } from '../theme';
 import { shareText, useUi } from '../uiStore';
+import { addRecipeToList } from '../sheets/ShopChoiceSheet';
 
 const STATUS_ICON: Record<RecipeCheck['status'], React.ComponentProps<typeof Ionicons>['name']> = {
   ok: 'checkmark-circle',
@@ -60,6 +61,8 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
   const fam = useFamilyCtx();
   const famRecipes = useFamily((s) => s.recipes);
   const upsertFam = useFamily((s) => s.upsertRecipe);
+  // wie die Einkaufsliste: mit Familienplan der Woche landet der Einkauf in der gemeinsamen Liste
+  const famWeekNow = useFamily((s) => !!s.weeks[weekStartOf(new Date())]);
   const isFamilyRecipe = !!famRecipes[id];
   const [servings, setServings] = useState(initialServings ?? r?.servings ?? 1);
   // Rezeptmenge (Salat, Dip, Platte): Original oder doppelt – immer vom gespeicherten Original aus
@@ -128,7 +131,8 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
         <ActionIcon testID="recipe-fav" icon={r.favorite ? 'heart' : 'heart-outline'} label={r.favorite ? 'Gemerkt – nicht mehr merken' : 'Rezept merken'} pressed={!!r.favorite} onPress={() => (isFamilyRecipe ? upsertFam({ ...r, favorite: !r.favorite }) : store.toggleFavorite(r.id))} />
         <ActionIcon testID="recipe-edit" icon="pencil-outline" label={isFamilyRecipe ? 'Familienrezept – Bearbeiten nicht möglich' : 'Rezept bearbeiten'} disabled={isFamilyRecipe} onPress={() => ui.open({ type: 'editor', recipeId: r.id })} />
         <ActionIcon testID="recipe-share" icon="share-social-outline" label="Rezept teilen" onPress={() => shareText(r.title, recipeShareText(r, sv, store.profile))} />
-        <ActionIcon testID="recipe-mealprep" icon="calendar-outline" label={canPlan ? 'Als Meal Prep planen' : 'Als Meal Prep planen – erst Zutaten ergänzen'} disabled={!canPlan} onPress={() => ui.open({ type: 'batch', recipeId: r.id })} />
+        <ActionIcon testID="recipe-plan" icon="calendar-outline" label={canPlan ? 'Einplanen' : 'Einplanen – erst Zutaten ergänzen'} disabled={!canPlan} onPress={() => ui.open({ type: 'planRecipe', recipeId: r.id })} />
+        <ActionIcon testID="recipe-cart" icon="cart-outline" label={canPlan ? 'Zur Einkaufsliste' : 'Zur Einkaufsliste – erst Zutaten ergänzen'} disabled={!canPlan} onPress={() => addRecipeToList(r.id, fam.active && famWeekNow ? 'family' : 'me')} />
       </Row>
       <PhotoChain
         uris={allPhotos(r)}

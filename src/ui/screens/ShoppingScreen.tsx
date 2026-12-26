@@ -14,7 +14,7 @@ import { useAllRecipes, useFamilyCtx } from '../people';
 import { useWeekData } from '../weekData';
 import { AISLES, FOODS, FOOD_BY_ID, matchFood, normalizeName } from '../../domain/foods';
 import { BASIC_SUGGESTIONS, suggestionOn } from '../../domain/kitchenBasics';
-import { IngredientSource, ItemPart, PREP_SHOP_KEY, ShoppingItem, bringExportText, filterSources, groupByTrip, prepShopOverrides, usesText, planSources, buildShoppingList, leftoverHints, weekShoppingSources } from '../../domain/shopping';
+import { carryKey, dropCarried, firstShopDay, shopItemSources, IngredientSource, ItemPart, PREP_SHOP_KEY, ShoppingItem, bringExportText, filterSources, groupByTrip, prepShopOverrides, usesText, planSources, buildShoppingList, leftoverHints, weekShoppingSources } from '../../domain/shopping';
 import { fridgeDays } from '../../domain/mealprep';
 import { PantryItem, ShopItem, Unit, WeekPlan } from '../../domain/types';
 import { fmtNum } from '../../domain/units';
@@ -25,6 +25,7 @@ import { C, F, FONT, R, S } from '../theme';
 import { DropMenu, MenuItem } from '../DropMenu';
 import { LineTabs } from '../LineTabs';
 import { shareText, useUi } from '../uiStore';
+import { addRecipeToList } from '../sheets/ShopChoiceSheet';
 
 const VIEW_KEY = 'prepmeup-shop-view';
 const PANTRY_UNITS: Unit[] = ['g', 'kg', 'ml', 'l', 'Stück', 'Päckchen', 'Packung', 'Dose', 'Glas', 'Becher'];
@@ -58,6 +59,20 @@ function usePantryApi(family: boolean): PantryApi {
   return useMemo(
     () => (family ? { items: Object.values(famPantry), set: setFam, remove: removeFam, family } : { items: mine, set: setMine, remove: removeMine, family }),
     [family, famPantry, mine, setFam, removeFam, setMine, removeMine],
+  );
+}
+
+/** Meine Einkaufstage: kompakte Tages-Chips (Ansicht nach Einkaufstag) */
+function ShopDays({ days, onChange }: { days: number[]; onChange: (d: number[]) => void }) {
+  return (
+    <View testID="shop-days" style={{ gap: 6 }}>
+      <Text style={[F.tiny, { color: C.muted }]}>{days.length ? 'Meine Einkaufstage' : 'Meine Einkaufstage – ohne Auswahl steht alles sofort auf der Liste'}</Text>
+      <Row gap={6}>
+        {DAY_SHORT.map((d, i) => (
+          <Chip key={d} testID={`shop-day-${i}`} label={d} selected={days.includes(i)} onPress={() => onChange(days.includes(i) ? days.filter((x) => x !== i) : [...days, i].sort((a, b) => a - b))} />
+        ))}
+      </Row>
+    </View>
   );
 }
 
@@ -97,7 +112,10 @@ export function ShoppingScreen() {
   const [shopEdit, setShopEdit] = useState<number | null>(null);
   const [editing, setEditing] = useState<ShopItem | 'new' | null>(null);
   const shopItems = useShopItems(family);
-  const manual = useMemo(() => shopItems.all.filter((m) => visibleIn(m, week)), [shopItems.all, week]);
+  const visible = useMemo(() => shopItems.all.filter((m) => visibleIn(m, week)), [shopItems.all, week]);
+  const manual = useMemo(() => visible.filter((m) => !m.recipe), [visible]);
+  /** direkt aus Rezepten hinzugefügt (ohne Wochenplan) */
+  const recipeItems = useMemo(() => visible.filter((m) => m.recipe), [visible]);
   const people = store.profile.people ?? 1;
 
   // Alle Quellen der Woche: Mahlzeiten, Meal-Prep-Chargen, Events, Brotdosen
@@ -111,14 +129,25 @@ export function ShoppingScreen() {
   const checkedNext = (family ? famCheckedNext : myCheckedNext) ?? {};
   const overNow = useMemo(() => prepShopOverrides(checkedNow), [checkedNow]);
   const overNext = useMemo(() => prepShopOverrides(checkedNext), [checkedNext]);
+  // Meine Einkaufstage (persönlich) bzw. Einkaufstag des Familienplans; heute: kein Einkauf in der Vergangenheit
+  const thisWeek = weekStartOf(new Date());
+  const today = week === thisWeek ? (new Date().getDay() + 6) % 7 : undefined;
+  const shopDays = family ? undefined : store.profile.shopDays;
+  const nextShop = family ? nextData.familyPlan?.shopDay : nextData.personalPlan?.shopDay;
+  const ownShop = family ? famPlan?.shopDay : personalPlan?.shopDay;
   const planPart = useMemo(() => {
     const of = (p: WeekPlan | undefined, fp: WeekPlan | undefined, prepShop: Record<number, number>): IngredientSource[] => {
       if (family && fp) return [...familyMealSources(fp, recipes, fam.diners), ...planSources(fp, recipes, people, { prepShop, onlyUnassigned: true })];
       if (!family && p) return planSources(p, recipes, people, { prepShop }).map((src) => ({ ...src, people: src.people.length ? src.people : [fam.myId] }));
       return [];
     };
-    return weekShoppingSources(of(personalPlan, famPlan, overNow), of(nextData.personalPlan, nextData.familyPlan, overNext));
-  }, [family, famPlan, personalPlan, nextData, recipes, fam, people, overNow, overNext]);
+    // Rezepte der Folgewoche vor deren erstem Einkaufstag werden schon in dieser Woche eingekauft
+    return weekShoppingSources(dropCarried(of(personalPlan, famPlan, overNow), checkedNow), of(nextData.personalPlan, nextData.familyPlan, overNext), {
+      nextFirstShop: firstShopDay(shopDays, nextShop),
+      ownFirstShop: week > thisWeek ? firstShopDay(shopDays, ownShop) : undefined,
+    });
+  }, [family, famPlan, personalPlan, nextData, recipes, fam, people, overNow, overNext, checkedNow, shopDays, nextShop, ownShop, week, thisWeek]);
+  const fromNextIds = useMemo(() => new Set(planPart.fromNext.map((x) => x.id)), [planPart]);
   /** Einkaufstag für ein Meal Prep ändern (Tag in dieser Woche; undefined = automatisch Vortag) */
   const setPrepShop = (prepDay: number, shopDay?: number) => {
     const set = family ? setFamChecked : store.setChecked;
@@ -127,7 +156,7 @@ export function ShoppingScreen() {
   };
 
   const allSources = useMemo(() => {
-    const out: IngredientSource[] = [...planPart.sources];
+    const out: IngredientSource[] = [...planPart.sources, ...shopItemSources(recipeItems, recipes)];
     for (const ev of data.events) {
       const mine = ev.responsible === fam.myId || ev.responsible === 'me' || !ev.responsible;
       if (!family && !mine) continue;
@@ -149,7 +178,7 @@ export function ShoppingScreen() {
       }
     }
     return out;
-  }, [family, planPart, recipes, fam, data, week]);
+  }, [family, planPart, recipes, fam, data, week, recipeItems]);
 
   const sources = useMemo(
     () => (filter.kind === 'person' ? filterSources(allSources, { personId: filter.id }) : filter.kind === 'event' ? filterSources(allSources, { eventId: filter.id }) : allSources),
@@ -160,8 +189,8 @@ export function ShoppingScreen() {
   const histamine = rules.histamine !== 'off';
   const shopManual = filter.kind === 'all' ? manual : [];
   const items = useMemo(
-    () => (sources.length || shopManual.length ? buildShoppingList(undefined, recipes, pantryApi.items, store.packs, people, sources, { shopDay: plan?.shopDay, histamine, manual: shopManual, keepDays: fridgeDays(store.profile), basics: store.profile.kitchenBasics }) : []),
-    [sources, recipes, pantryApi.items, store.packs, people, plan?.shopDay, histamine, shopManual, store.profile.kitchenBasics],
+    () => (sources.length || shopManual.length ? buildShoppingList(undefined, recipes, pantryApi.items, store.packs, people, sources, { shopDay: plan?.shopDay, histamine, manual: shopManual, keepDays: fridgeDays(store.profile), basics: store.profile.kitchenBasics, shopDays, today }) : []),
+    [sources, recipes, pantryApi.items, store.packs, people, plan?.shopDay, histamine, shopManual, store.profile.kitchenBasics, shopDays, today],
   );
   const checked = checkedNow;
   const setChecked = family ? setFamChecked : store.setChecked;
@@ -178,6 +207,14 @@ export function ShoppingScreen() {
     }
     const all = it.parts.every((p) => next[p.key] === p.sig);
     for (const m of it.manual) if (!!m.done !== all) shopItems.save({ ...m, done: all || undefined, doneWeek: all ? week : undefined });
+    // Rezepte der Folgewoche: als schon eingekauft vermerken (nach dem Wochenwechsel nicht erneut auf der Liste)
+    for (const src of it.sources) if (fromNextIds.has(src.id)) setChecked(nextWeek, carryKey(src.id, it.key), all ? '1' : undefined);
+    // direkt hinzugefügte Rezepte: erledigt, sobald alle ihre Zutaten abgehakt sind
+    for (const ri of recipeItems) {
+      if (!it.sources.some((x) => x.id === ri.id)) continue;
+      const done = items.filter((x) => x.needsPurchase && x.sources.some((y) => y.id === ri.id)).every((x) => (x.key === it.key ? all : x.parts.every((p) => checked[p.key] === p.sig)));
+      if (!!ri.done !== done) shopItems.save({ ...ri, done: done || undefined, doneWeek: done ? week : undefined });
+    }
   };
   const openRecipe = (id: string) => ui.openRecipe(id, { force: true });
   const rowProps = (it: ShoppingItem) => ({
@@ -380,6 +417,17 @@ export function ShoppingScreen() {
           )}
           {/* 5. Schnell hinzufügen */}
           <QuickAdd onAdd={quickAdd} onMore={(name) => { setDraftName(name); setEditing('new'); }} />
+          {recipeItems.length > 0 && (
+            <View testID="sl-recipes" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+              <Text style={[F.tiny, { color: C.muted }]}>Ohne Wochenplan:</Text>
+              {recipeItems.map((ri) => (
+                <View key={ri.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Chip testID={`sl-recipe-${ri.id}`} icon="restaurant-outline" label={`${ri.recipe!.title} · ${fmtNum(ri.recipe!.servings, 1)}`} onPress={() => addRecipeToList(ri.recipe!.recipeId, family ? 'family' : 'me', ri.id)} />
+                  <IconButton testID={`sl-recipe-remove-${ri.id}`} icon="close" size={16} color={C.muted} label={`${ri.recipe!.title} von der Einkaufsliste entfernen`} onPress={() => shopItems.remove(ri.id)} />
+                </View>
+              ))}
+            </View>
+          )}
           {/* Filter nach Person/Event */}
           {(personIds.length > 1 || eventIds.length > 0) && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} testID="shop-filter" contentContainerStyle={{ gap: 6 }}>
@@ -437,6 +485,7 @@ export function ShoppingScreen() {
               )}
             </View>
           )}
+          {view === 'day' && !family && <ShopDays days={store.profile.shopDays ?? []} onChange={(d) => store.setProfile({ shopDays: d.length ? d : undefined })} />}
           {/* 7. Einkaufsliste */}
           {allDone && (
             <Text testID="sl-all-done-note" style={[F.body, { color: C.muted, textAlign: 'center', paddingVertical: S.md }]}>

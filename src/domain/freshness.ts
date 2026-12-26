@@ -68,7 +68,7 @@ export interface Trip {
  * der Rest wird mit möglichst wenigen zusätzlichen Frischeinkäufen abgedeckt (je Einkauf der späteste
  * gemeinsame Tag, damit möglichst frisch gekauft wird).
  */
-export function planTrips(uses: FreshUse[], cls: FreshClass | undefined, mainDay: number, histamine = false): Trip[] {
+export function planTrips(uses: FreshUse[], cls: FreshClass | undefined, mainDay: number, histamine = false, shopDays?: number[]): Trip[] {
   const total = uses.every((u) => u.qty !== undefined) ? uses.reduce((a, u) => a + (u.qty ?? 0), 0) : undefined;
   if (!cls || !uses.length || leadDays(cls, histamine) === Infinity) return [{ day: mainDay, from: mainDay, to: mainDay, qty: total, main: true }];
   const L = leadDays(cls, histamine);
@@ -82,7 +82,9 @@ export function planTrips(uses: FreshUse[], cls: FreshClass | undefined, mainDay
   const sum = (ws: typeof windows) => (ws.every((w) => w.u.qty !== undefined) ? ws.reduce((a, w) => a + (w.u.qty ?? 0), 0) : undefined);
   if (main.length) trips.push({ day: mainDay, from: Math.max(...main.map((w) => w.from)), to: Math.min(...main.map((w) => w.to)), qty: sum(main), main: true });
   while (rest.length) {
-    const point = rest[0].to;
+    // eigener Einkaufstag im Frischefenster bevorzugt (der späteste, damit es möglichst frisch ist)
+    const fit = shopDays?.filter((d) => d >= rest[0].from && d <= rest[0].to);
+    const point = fit?.length ? fit[fit.length - 1] : rest[0].to;
     const covered = rest.filter((w) => w.from <= point && w.to >= point);
     trips.push({ day: point, from: Math.max(...covered.map((w) => w.from)), to: point, qty: sum(covered), main: false });
     for (const w of covered) rest.splice(rest.indexOf(w), 1);

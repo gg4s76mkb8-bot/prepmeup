@@ -154,16 +154,17 @@ const FRIK = {
   check(['Senf', 'Salz', 'Pfeffer', 'Paprika (Gewürz)', 'Olivenöl'].every((n) => home.some((t) => t.includes(n))) && home.some((t) => /Zwiebel.*im Vorrat/.test(t)), 'Vielleicht zu Hause: Senf, Gewürze, Öl – Zwiebel tatsächlich im Vorrat');
   check((await isOn('Ei')) && (await isOn('Knoblauch')) && !(await isOn('Senf')) && !(await isOn('Salz')) && !(await isOn('Olivenöl')), 'Vorauswahl: reguläre Zutaten an, Küchenbasics aus');
   check((await rowOf('Zwiebel').getAttribute('aria-disabled')) === 'true', 'Vorrätige Zwiebel wird nicht gekauft');
-  check((await confirmLabel()) === '4 Zutaten zur Einkaufsliste', `Button: „${await confirmLabel()}“`);
+  const countText = async () => (await id('shop-choice-count').innerText()).trim();
+  check((await id('shop-choice-confirm').innerText()).includes('Einplanen & Einkaufsliste aktualisieren') && (await countText()) === '4 Zutaten kommen auf die Einkaufsliste', `Button „Einplanen & Einkaufsliste aktualisieren“ mit Zähler (${await countText()})`);
   const fb = await id('shop-choice-confirm').boundingBox();
   check(fb && fb.y + fb.height <= 844 && fb.y > 844 - 160, `Bestätigung bleibt unten sichtbar (${fb && Math.round(fb.y)})`);
   await shot('60-einkaufsauswahl');
   // ganze Zeile antippbar; Zähler aktualisiert sich
   await rowOf('Ei').click();
   await rowOf('Olivenöl').click();
-  check(!(await isOn('Ei')) && (await isOn('Olivenöl')) && (await confirmLabel()) === '4 Zutaten zur Einkaufsliste', 'Ei abgewählt, Olivenöl gewählt – Zähler aktuell');
+  check(!(await isOn('Ei')) && (await isOn('Olivenöl')) && (await countText()) === '4 Zutaten kommen auf die Einkaufsliste', 'Ei abgewählt, Olivenöl gewählt – Zähler aktuell');
   await rowOf('Senf').click();
-  check((await confirmLabel()) === '5 Zutaten zur Einkaufsliste', 'Zähler steigt mit der Auswahl');
+  check((await countText()) === '5 Zutaten kommen auf die Einkaufsliste', 'Zähler steigt mit der Auswahl');
   await rowOf('Senf').click();
   // Alle auswählen / Auswahl aufheben je Bereich
   await id('shop-choice-home-all').click();

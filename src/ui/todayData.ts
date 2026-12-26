@@ -8,7 +8,7 @@ import { eventSources, occurrencesInWeek } from '../domain/events';
 import { fridgeDays } from '../domain/mealprep';
 import { rulesOf } from '../domain/rules';
 import { ITEMS_DOC, decodeItems, visibleIn } from '../domain/shopItems';
-import { IngredientSource, buildShoppingList, planSources, prepShopOverrides, weekShoppingSources } from '../domain/shopping';
+import { IngredientSource, buildShoppingList, dropCarried, firstShopDay, planSources, prepShopOverrides, shopItemSources, weekShoppingSources } from '../domain/shopping';
 import { WeekPlan } from '../domain/types';
 import { activePlan, useStore } from '../store/store';
 import { useAllRecipes, useFamilyCtx } from './people';
@@ -37,7 +37,13 @@ export function useOpenPurchases(week: string): ShopDay[] {
   return useMemo(() => {
     const of = (p: WeekPlan | undefined, prepShop: Record<number, number>): IngredientSource[] =>
       p ? planSources(p, recipes, people, { prepShop }).map((src) => ({ ...src, people: src.people.length ? src.people : [fam.myId] })) : [];
-    const part = weekShoppingSources(of(plan, prepShopOverrides(checked)), of(nextPlan, prepShopOverrides(checkedNext)));
+    // wie die Einkaufsliste: Einkaufstage, Rezepte der Folgewoche, schon Gekauftes, Einkäufe ohne Wochenplan
+    const shopDays = store.profile.shopDays;
+    const thisWeek = weekStartOf(new Date());
+    const part = weekShoppingSources(dropCarried(of(plan, prepShopOverrides(checked)), checked), of(nextPlan, prepShopOverrides(checkedNext)), {
+      nextFirstShop: firstShopDay(shopDays, nextPlan?.shopDay),
+      ownFirstShop: week > thisWeek ? firstShopDay(shopDays, plan?.shopDay) : undefined,
+    });
     const sources = [...part.sources];
     for (const ev of data.events) {
       const mine = ev.responsible === fam.myId || ev.responsible === 'me' || !ev.responsible;
@@ -45,8 +51,11 @@ export function useOpenPurchases(week: string): ShopDay[] {
       for (const occ of occurrencesInWeek(ev, week)) sources.push(...eventSources(ev, occ.date, occ.day, recipes));
     }
     const manual = decodeItems(store.checked[ITEMS_DOC]).filter((m) => visibleIn(m, week));
+    sources.push(...shopItemSources(manual, recipes));
     if (!sources.length && !manual.length) return [];
     const items = buildShoppingList(undefined, recipes, store.pantry, store.packs, people, sources, {
+      shopDays,
+      today: week === thisWeek ? (new Date().getDay() + 6) % 7 : undefined,
       shopDay: plan?.shopDay,
       histamine: rulesOf(store.profile).histamine !== 'off',
       manual,

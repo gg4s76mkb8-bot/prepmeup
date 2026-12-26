@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Text } from 'react-native';
 import { PRINT_PAGES, PrintPage, printHtml } from '../../domain/print';
-import { buildShoppingList, planSources, prepShopOverrides, weekShoppingSources } from '../../domain/shopping';
+import { buildShoppingList, dropCarried, firstShopDay, planSources, prepShopOverrides, shopItemSources, weekShoppingSources } from '../../domain/shopping';
 import { addDays, weekStartOf } from '../../domain/dates';
 import { fridgeDays } from '../../domain/mealprep';
 import { ITEMS_DOC, decodeItems, visibleIn } from '../../domain/shopItems';
@@ -38,11 +38,18 @@ export function PrintSheet() {
             const people = store.profile.people ?? 1;
             const next = weekStartOf(addDays(plan.weekStart, 7));
             const nextPlan = activePlan(store.weeks[next]);
+            // wie in der App: Einkaufstage, Rezepte der Folgewoche, schon Gekauftes, Einkäufe ohne Wochenplan
+            const shopDays = store.profile.shopDays;
+            const thisWeek = weekStartOf(new Date());
             const { sources } = weekShoppingSources(
-              planSources(plan, store.recipes, people, { prepShop: prepShopOverrides(store.checked[plan.weekStart]) }),
+              dropCarried(planSources(plan, store.recipes, people, { prepShop: prepShopOverrides(store.checked[plan.weekStart]) }), store.checked[plan.weekStart]),
               nextPlan ? planSources(nextPlan, store.recipes, people, { prepShop: prepShopOverrides(store.checked[next]) }) : [],
+              { nextFirstShop: firstShopDay(shopDays, nextPlan?.shopDay), ownFirstShop: plan.weekStart > thisWeek ? firstShopDay(shopDays, plan.shopDay) : undefined },
             );
+            sources.push(...shopItemSources(manual, store.recipes));
             const items = buildShoppingList(undefined, store.recipes, store.pantry, store.packs, people, sources, {
+              shopDays,
+              today: plan.weekStart === thisWeek ? (new Date().getDay() + 6) % 7 : undefined,
               keepDays: fridgeDays(store.profile),
               shopDay: plan.shopDay,
               histamine: rulesOf(store.profile).histamine !== 'off',

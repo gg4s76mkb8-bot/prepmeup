@@ -1,7 +1,8 @@
 /** Ereignisse und Anlässe: Liste und Editor (inkl. Rezeptauswahl und Rezeptgenerierung). */
 import { batchFactor, batchServings, isBatch } from '../../domain/quantity';
 import { eventSources } from '../../domain/events';
-import { requirementsFromSources } from '../../domain/shopping';
+import { choiceFor, choiceRows, initialSelection } from '../../domain/shopChoice';
+import { ChoiceSections } from '../sheets/ShopChoiceSheet';
 import { fmtQty } from '../../domain/units';
 import { BatchToggle } from '../moments';
 import { Ionicons } from '@expo/vector-icons';
@@ -124,7 +125,13 @@ export function EventSheet({ s }: { s: Extract<SheetState, { type: 'event' }> })
   // Rezeptmenge (Salat, Dip, Platte): Originalmenge statt Portionen pro Gast
   const addRecipe = (r: Recipe) => up({ recipes: [...ev.recipes.filter((x) => x.recipeId !== r.id), { recipeId: r.id, servings: isBatch(r) ? batchServings(r, 1) : eventPortions(ev) }] });
   // gemeinsame Event-Einkaufsliste über alle gewählten Rezepte
-  const shopping = useMemo(() => requirementsFromSources(eventSources(ev, ev.date, 0, recipes)).sort((a, b) => a.name.localeCompare(b.name, 'de')), [ev, recipes]);
+  // gemeinsame Einkaufsauswahl über alle gewählten Rezepte (wie beim Einplanen)
+  const evSources = useMemo(() => eventSources(ev, ev.date, 0, recipes), [ev, recipes]);
+  const store = useStore();
+  const choice = useMemo(() => choiceRows(evSources, { pantry, packs: store.packs, basics: store.profile.kitchenBasics, recipes }), [evSources, pantry, store.packs, store.profile.kitchenBasics, recipes]);
+  const evSel = useMemo(() => initialSelection(choice, ev.shop ? [ev.shop] : []), [choice, ev.shop]);
+  const setEvSel = (n: Set<string>) => up({ shop: choiceFor(evSources.flatMap((x) => x.ingredients), choice, n) });
+  const evCount = choice.filter((x) => evSel.has(x.key) && x.status !== 'stock').length;
 
   const importParticipants = () => {
     const ps = ev.participants.map((id) => fam.diners[id]?.rules).filter(Boolean);
@@ -355,20 +362,15 @@ export function EventSheet({ s }: { s: Extract<SheetState, { type: 'event' }> })
             </Row>
           );
         })}
-        {shopping.length > 0 && (
-          <View testID="event-shopping" style={{ gap: 4, padding: S.md, borderRadius: R.md, backgroundColor: C.card }}>
+        {choice.length > 0 && (
+          <View testID="event-shopping" style={{ gap: S.sm }}>
             <Row gap={8} style={{ flexWrap: 'nowrap' }}>
               <Ionicons name="cart-outline" size={18} color={C.navy} />
-              <Text style={[F.h3, { flex: 1 }]}>Event-Einkaufsliste</Text>
-              <Text style={F.tiny}>{shopping.length} Artikel</Text>
+              <Text style={[F.h3, { flex: 1 }]}>Was brauchst du noch?</Text>
+              <Text style={F.tiny} testID="event-shopping-count">{evCount} {evCount === 1 ? 'Zutat' : 'Zutaten'}</Text>
             </Row>
-            {shopping.map((q) => (
-              <Row key={q.key} style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
-                <Text style={[F.small, { flex: 1 }]}>{q.name}</Text>
-                <Text style={[F.small, F.num, { color: C.navy }]}>{Object.entries(q.qty).map(([u, v]) => fmtQty(v, u)).join(' + ') || (q.amountMissing ? 'Menge fehlt' : 'nach Gefühl')}</Text>
-              </Row>
-            ))}
-            <Text style={F.tiny}>Nach dem Speichern steht alles in der Woche des Ereignisses auch auf deiner Einkaufsliste – dort nach diesem Ereignis filterbar. Salate, Dips und Platten zählen nicht in deine persönliche Bilanz.</Text>
+            <ChoiceSections rows={choice} sel={evSel} setSel={setEvSel} week={ev.recipes.length > 1} />
+            <Text style={F.tiny}>Nach dem Speichern steht die Auswahl in der Woche des Ereignisses auf deiner Einkaufsliste – dort nach diesem Ereignis filterbar.</Text>
           </View>
         )}
         <Text style={F.h3}>Vorschläge aus deiner Sammlung</Text>

@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { ShopChoiceSheet } from './sheets/ShopChoiceSheet';
+import { PlanRecipeSheet } from './sheets/PlanRecipeSheet';
 import * as Linking from 'expo-linking';
 import React, { useEffect, useState } from 'react';
 import { AppState, BackHandler, Modal, Pressable, Text, View } from 'react-native';
@@ -134,7 +135,9 @@ function Sheets() {
     case 'deleteAccount':
       return <DeleteAccountSheet />;
     case 'shopChoice':
-      return <ShopChoiceSheet key={sheet.mode + (sheet.mode === 'plan' ? sheet.entry.id : sheet.mode === 'edit' ? sheet.entryId : sheet.week)} s={sheet} />;
+      return <ShopChoiceSheet key={sheet.mode + (sheet.mode === 'plan' ? sheet.entry.id : sheet.mode === 'edit' ? sheet.entryId : sheet.mode === 'recipe' ? sheet.recipeId + (sheet.itemId ?? '') : sheet.week)} s={sheet} />;
+    case 'planRecipe':
+      return <PlanRecipeSheet key={sheet.recipeId} s={sheet} />;
     case 'profileEdit':
       return (
         <Modal visible animationType="slide" onRequestClose={() => useUi.getState().close()}>

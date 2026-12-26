@@ -8,7 +8,7 @@ export const isTapWater = (ing: { foodId?: string; name: string }) => ing.foodId
 export const shopIng = <I extends { foodId?: string; name: string }>(ing: I): I => (ing.foodId === 'wasser' && BOTTLED.test(ing.name) ? { ...ing, foodId: undefined } : ing);
 
 /** Voreingestellte Küchenbasics (vom Nutzer änderbar) */
-export const DEFAULT_BASICS = new Set(['gewuerz', 'jodsalz', 'senf', 'wasser', 'olivenoel', 'rapsoel', 'essig', 'gemuesebruehe', 'vanilleextrakt', 'backaroma']);
+export const DEFAULT_BASICS = new Set(['gewuerz', 'jodsalz', 'senf', 'wasser', 'olivenoel', 'rapsoel', 'essig', 'gemuesebruehe', 'vanilleextrakt', 'backaroma', 'zucker', 'backpulver']);
 const BASIC_NAME = /^(?:salz|pfeffer|meersalz|kräutersalz|olivenöl|rapsöl|sonnenblumenöl|pflanzenöl|öl|essig|senf|leitungswasser|wasser)$/i;
 
 /** Vorschläge für „Meine Küchenbasics“ (eine Auswahl kann mehrere Lebensmittel umfassen) */

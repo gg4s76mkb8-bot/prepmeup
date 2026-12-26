@@ -435,6 +435,28 @@ Die ganze Zeile ist antippbar. Jeder Bereich lässt sich einklappen und hat „A
 
 Tests: `src/domain/__tests__/shopChoice.test.ts`, `e2e/shopchoice.e2e.js` (`npm run test:e2e-shopchoice`).
 
+### Rezept einplanen oder direkt einkaufen – aus der Rezeptansicht
+
+![Himbeerkuchen einplanen](docs/screenshots/72-himbeerkuchen-auswahl.png)
+
+In der Icon-Leiste der Rezeptansicht (also auch aus Rezeptsammlung, Favoriten, Genussmomenten und Startseite) gibt es zwei Wege:
+
+- **Kalender-Icon → einplanen:** Du wählst einen der nächsten 14 Tage (auch in der Folgewoche), die Mahlzeit und die Menge: Portionen, beim Kuchen Stücke, bei Salat, Dip oder Platte die Rezeptmenge. Mit Familie wählst du außerdem „Mein Plan“ oder „Familienplan“. „Weiter zur Einkaufsauswahl“ öffnet automatisch „Was brauchst du noch?“. Ein Button, „Einplanen & Einkaufsliste aktualisieren“, plant ein und schreibt die Auswahl auf die Einkaufsliste. Meal Prep bleibt über „Stattdessen als Meal Prep planen“ erreichbar.
+- **Einkaufswagen-Icon → direkt einkaufen**, ohne Wochenplan, z. B. für Kuchen, Dips oder Mädelsabend: Es erscheint dieselbe Auswahl mit Mengenwahl. Das Rezept steht danach klein unter „Ohne Wochenplan“ auf der Liste. Antippen ändert die Auswahl, ✕ entfernt sie. Sobald alle Zutaten abgehakt sind, gilt es als erledigt. Gespeichert und synchronisiert wird es wie eigene Artikel, auch in der Familienliste.
+- **Gleiche Auswahl überall:** beim Einplanen aus Wochenplan, Vorschlag, Familienwoche und Rezeptansicht, gemeinsam nach „Plan übernehmen“ und direkt im Ereignis- oder Feier-Blatt. Dort ersetzt die Auswahl die bisherige feste Event-Liste und gilt für alle Rezepte des Ereignisses.
+
+**Einkaufstag statt Zubereitungstag** (`mainShopDay`, `planTrips`, `weekShoppingSources`):
+
+- **Meine Einkaufstage** wählst du in der Einkaufsliste unter Sortierung „Einkaufstag“ (gespeichert im Profil, synchronisiert). Die Familienliste nutzt den Einkaufstag des Familienplans.
+- Beispiel: Heute ist Freitag, der Kuchen ist für Sonntag geplant, Einkaufstag ist Samstag. Die Zutaten stehen sofort auf der Liste, beim Einkauf am Samstag, mit „Für So. · Himbeerkuchen“. Sie lassen sich auch schon am Freitag abhaken.
+- Haltbares kommt in den ersten Einkauf ab heute. Empfindliches wie Himbeeren, Fleisch oder Fisch kommt in den letzten Einkaufstag im Frischefenster vor der Zubereitung. Passt keiner, steht „frisch am Tag kaufen“ dabei. Einkäufe liegen nie in der Vergangenheit. Ohne Einkaufstage steht alles sofort (heute) auf der Liste. Die Zeiten sind vorsichtige Richtwerte ohne Haltbarkeitsgarantie.
+- **Folgewoche:** Rezepte der kommenden Woche vor deren erstem Einkaufstag stehen schon auf der aktuellen Liste, z. B. „Für nächsten Mo. · Frühstücksmuffins“. Gleiche Zutaten werden zusammengeführt („Eier 6 Stück – Für So. · Himbeerkuchen (3), Für nächsten Mo. · Frühstücksmuffins (3)“). In der Folgewoche stehen sie nicht noch einmal.
+- **Schon eingekauft:** Abgehakte Zutaten für Rezepte der Folgewoche werden dort vermerkt (`_carried:`). Nach dem Wochenwechsel tauchen sie nicht erneut auf. Nicht Gekauftes bleibt auf der Liste.
+- **Ändern, verschieben, löschen:** Die Liste wird immer aus Plan, Auswahl, Vorrat und eigenen Artikeln berechnet. Gelöschte oder verschobene Rezepte und geänderte Mengen wirken sofort, ohne Dubletten. Eigene Artikel und die gespeicherte Auswahl bleiben erhalten.
+- Zucker und Backpulver gehören jetzt standardmäßig zu den Küchenbasics (abwählbar unter „Meine Küchenbasics“). Mehl nur, wenn du es dort auswählst.
+
+Tests: `src/domain/__tests__/recipePlanShop.test.ts`, `e2e/recipeplan.e2e.js` (`npm run test:e2e-recipeplan`). Der Browser-Test spielt den Himbeerkuchen-Ablauf mit fester Uhr durch (Freitag, 1. Januar 2027).
+
 ### Einkaufsliste (Aufbau)
 
 1. „Einkaufsliste“ mit Drei-Punkte-Menü (Liste teilen, An Bring! übertragen, Drucken, Als PDF exportieren)
