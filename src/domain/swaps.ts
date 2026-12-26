@@ -10,6 +10,7 @@ import { classifyRecipe, recheckOverrides } from './classify';
 import { FOOD_BY_ID } from './foods';
 import { Issue, checkIngredient, ingredientFood } from './rules';
 import { DietRules, Ingredient, Recipe } from './types';
+import { altSourceKey, ownAltsFor, ownVersion } from './ownAlts';
 
 export type DietProp = 'vegan' | 'glutenfrei' | 'glutenhaltig' | 'laktosefrei' | 'mit Laktose';
 type Dim = 'vegan' | 'gluten' | 'lactose';
@@ -19,7 +20,7 @@ const propCache = new Map<string, Record<Dim, DietProp | undefined>>();
 
 /** Eindeutige Ernährungseigenschaften einer Zutat – aus denselben Regeln wie die Rezept-Badges. */
 export function dietProps(ing: Pick<Ingredient, 'name' | 'foodId' | 'glutenFreeConfirmed'>): Record<Dim, DietProp | undefined> {
-  const key = `${ing.foodId ?? ''}|${ing.name.toLowerCase()}|${ing.glutenFreeConfirmed ? 1 : 0}`;
+  const key = `${ownVersion()}|${ing.foodId ?? ''}|${ing.name.toLowerCase()}|${ing.glutenFreeConfirmed ? 1 : 0}`;
   const hit = propCache.get(key);
   if (hit) return hit;
   const r = { id: '_', title: '', servings: 1, mealTypes: [], tags: [], steps: [], createdAt: 0, updatedAt: 0, ingredients: [{ id: 'i', amount: 100, unit: 'g', ...ing }] } as unknown as Recipe;
@@ -70,21 +71,26 @@ export function originalOf(r: Recipe): Recipe {
  * Alternativen für alle Zutaten des Originals. options[0] = Originalzutat. Alternativen, die eine Allergie
  * oder eine gesperrte Zutat betreffen, werden nicht angeboten; passende stehen vorn.
  */
-export function swapSuggestions(r: Recipe, rules: DietRules): AltSuggestion[] {
+export function swapSuggestions(r: Recipe, rules: DietRules, opts: { includeAll?: boolean } = {}): AltSuggestion[] {
   const base = originalOf(r);
   const out: AltSuggestion[] = [];
   for (const ing of base.ingredients) {
     const food = ingredientFood(ing);
-    if (!food) continue;
+    const key = altSourceKey(ing);
+    const mine = new Set(ownAltsFor(key).map((a) => a.foodId));
+    if (!food && !mine.size && !(opts.includeAll && ing.name.trim() && ing.foodId !== 'wasser')) continue;
+    if (food?.id === 'wasser') continue;
     const ok = (i: Ingredient) => blocking(checkIngredient(i, rules));
-    const cands = groupOf(food.id)
+    const ids = food ? groupOf(food.id) : [...mine].filter((id) => FOOD_BY_ID[id]);
+    const cands = ids
       .map((id) => ({ id, issues: ok({ ...ing, name: FOOD_BY_ID[id].name, foodId: id, glutenFreeConfirmed: false }) }))
       .filter((c) => !c.issues.some((x) => x.cls === 'allergy' || x.rule === 'blocked' || x.rule === 'allergy'))
-      .sort((a, b) => a.issues.length - b.issues.length);
-    if (!cands.length) continue;
+      // passende zuerst; bei gleicher Eignung persönlich hinterlegte Alternativen bevorzugt
+      .sort((a, b) => a.issues.length - b.issues.length || Number(mine.has(b.id)) - Number(mine.has(a.id)));
+    if (!cands.length && !opts.includeAll) continue;
     const alts: AltOption[] = cands.map((c) => convertTo(ing, c.id));
     const orig: AltOption = { name: ing.name, amount: ing.amount, unit: ing.unit, original: true };
-    const labels = labelOptions([{ name: ing.name, foodId: food.id }, ...alts.map((a) => ({ name: FOOD_BY_ID[a.foodId!].name, foodId: a.foodId }))]);
+    const labels = labelOptions([{ name: ing.name, foodId: food?.id }, ...alts.map((a) => ({ name: FOOD_BY_ID[a.foodId!].name, foodId: a.foodId }))]);
     const options = [orig, ...alts].map((o, i) => ({ ...o, props: labels[i] }));
     const origIssues = ok(ing);
     const fitIdx = cands.findIndex((c) => !c.issues.length);

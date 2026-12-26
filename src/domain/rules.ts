@@ -144,6 +144,10 @@ export function checkIngredient(ing: Ingredient, rules: DietRules): Issue[] {
   }
   if (rules.allergies?.length && !food && !ing.foodId && ing.name.trim())
     out.push({ level: 'review', rule: 'unknown', cls: 'allergy', ingredient: name, key, text: `${name}: unbekannte Zutat – Allergene nicht belegt, Zutatenliste prüfen` });
+  if (rules.allergies?.length && food?.unclear?.includes('allergens'))
+    out.push({ level: 'review', rule: 'unknown', cls: 'allergy', ingredient: name, key, text: `${name}: eigene Zutat – Allergene nicht belegt, Zutatenliste prüfen` });
+  if (rules.lactose && food?.unclear?.includes('lactose'))
+    out.push({ level: 'review', rule: 'unknown', cls: 'intolerance', ingredient: name, key, text: `${name}: Laktosegehalt nicht belegt – Kennzeichnung prüfen` });
   if (rules.lactose && food?.lactose === 'high')
     out.push({ level: 'block', rule: 'lactose', cls: 'intolerance', ingredient: name, key, text: `${name}: laktosereich – laktosefreie oder pflanzliche Alternative verwenden` });
   if (rules.fructose && food?.fructose === 'high')
@@ -156,6 +160,7 @@ export function checkIngredient(ing: Ingredient, rules: DietRules): Issue[] {
     const label = diet === 'vegan' ? 'vegan' : diet === 'vegetarian' ? 'vegetarisch' : 'pescetarisch';
     const breaks = diet === 'pescetarian' ? meat : diet === 'vegetarian' ? meat || fish : animal || food?.id === 'ei';
     if (breaks) out.push({ level: 'block', rule: 'diet', cls: 'preference', ingredient: name, key, text: `${name}: nicht ${label}` });
+    else if (diet === 'vegan' && food?.unclear?.includes('vegan')) out.push({ level: 'review', rule: 'unknown', cls: 'preference', ingredient: name, key, text: `${name}: nicht belegt, ob vegan` });
   }
   if (rules.histamine !== 'off') {
     const h = histamineOf(ing, rules);

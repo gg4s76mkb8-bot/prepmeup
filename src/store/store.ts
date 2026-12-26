@@ -16,6 +16,7 @@ import type { PlanEvent } from '../domain/events';
 import type { SportSession } from '../domain/sport';
 import type { ExtraIntake } from '../domain/balance';
 import { mergeProduct, type DiaryEntry, type Product } from '../domain/diary';
+import { registerOwn, type OwnAlt, type OwnFood } from '../domain/ownAlts';
 
 /** DSGVO-Einwilligungen (Zeitpunkt der Zustimmung, Version des Textes) */
 export interface Consents {
@@ -48,6 +49,10 @@ export interface AppState {
   diary: Record<string, DiaryEntry>;
   /** persönlicher Produktkatalog: ein Eintrag pro Barcode */
   products: Record<string, Product>;
+  /** eigene Zutaten (persönliche Lebensmittel) */
+  ownFoods: Record<string, OwnFood>;
+  /** eigene Zutatenalternativen: Ausgangszutat → Zutat */
+  ownAlts: Record<string, OwnAlt>;
   consents: Consents;
   hydrated: boolean;
 
@@ -119,6 +124,9 @@ export interface AppState {
   /** Produkt bestätigt übernehmen (ein Eintrag pro Barcode, manuelle Korrekturen haben Vorrang) */
   saveProduct: (p: Product) => Product;
   touchProduct: (id: string) => void;
+  /** eigene Alternative dauerhaft merken (optional mit neuer eigener Zutat) */
+  saveOwnAlt: (alt: OwnAlt, food?: OwnFood) => void;
+  removeOwnAlt: (id: string) => void;
   resetAll: () => void;
 }
 
@@ -210,6 +218,8 @@ export const initialState = () => ({
   extras: {} as Record<string, ExtraIntake[]>,
   diary: {} as Record<string, DiaryEntry>,
   products: {} as Record<string, Product>,
+  ownFoods: {} as Record<string, OwnFood>,
+  ownAlts: {} as Record<string, OwnAlt>,
   consents: {} as Consents,
 });
 
@@ -494,6 +504,18 @@ export const useStore = create<AppState>()(
           set((s) => ({ products: { ...s.products, [p.id]: merged } }));
           return merged;
         },
+        saveOwnAlt: (alt, food) => {
+          const s0 = get();
+          const ownFoods = food ? { ...s0.ownFoods, [food.id]: food } : s0.ownFoods;
+          const ownAlts = { ...s0.ownAlts, [alt.id]: alt };
+          registerOwn(ownFoods, ownAlts);
+          set({ ownFoods, ownAlts });
+        },
+        removeOwnAlt: (id) =>
+          set((s) => {
+            const { [id]: _gone, ...rest } = s.ownAlts;
+            return { ownAlts: rest };
+          }),
         touchProduct: (id) => set((s) => (s.products[id] ? { products: { ...s.products, [id]: { ...s.products[id], lastUsedAt: Date.now() } } } : {})),
         resetAll: () => set({ ...initialState() }),
       };
@@ -524,7 +546,9 @@ export const useStore = create<AppState>()(
         return { ...initialState(), ...st } as AppState;
       },
       storage: createJSONStorage(() => AsyncStorage),
-      partialize: ({ recipes, tags, profile, weeks, pantry, packs, checked, regen, events, sport, extras, consents, diary, products }) => ({
+      partialize: ({ recipes, tags, profile, weeks, pantry, packs, checked, regen, events, sport, extras, consents, diary, products, ownFoods, ownAlts }) => ({
+        ownFoods,
+        ownAlts,
         diary,
         products,
         recipes,
@@ -540,7 +564,8 @@ export const useStore = create<AppState>()(
         extras,
         consents,
       }),
-      onRehydrateStorage: () => () => {
+      onRehydrateStorage: () => (state) => {
+        if (state) registerOwn(state.ownFoods ?? {}, state.ownAlts ?? {});
         useStore.setState({ hydrated: true });
       },
     },
@@ -550,3 +575,8 @@ export const useStore = create<AppState>()(
 /** Plan, der für Einkaufsliste & Übersicht gilt: übernommener Plan, sonst Entwurf. */
 export const activePlan = (ws?: WeekState) => ws?.accepted ?? ws?.draft;
 export const currentWeekStart = () => weekStartOf(new Date());
+
+// Eigene Zutaten/Alternativen registrieren: nach dem Laden, nach eigenen Änderungen und nach dem Sync
+useStore.subscribe((s, prev) => {
+  if (s.ownFoods !== prev.ownFoods || s.ownAlts !== prev.ownAlts) registerOwn(s.ownFoods ?? {}, s.ownAlts ?? {});
+});

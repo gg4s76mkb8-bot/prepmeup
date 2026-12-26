@@ -149,7 +149,10 @@ export function Wheel<T extends string | number>({
               onPress={() => select(i, true)}
               style={{ height: H, justifyContent: 'center', paddingHorizontal: 8 }}
             >
-              <Animated.Text numberOfLines={1} style={[{ fontFamily: FONT[lg ? 600 : 700], fontSize: fs, color: C.navy, textAlign: align, opacity, transform: [{ scale }] }, F.num]}>
+              <Animated.Text
+                numberOfLines={!lg && String(it.label).length > 30 ? 2 : 1}
+                style={[{ fontFamily: FONT[lg ? 600 : 700], fontSize: !lg && String(it.label).length > 30 ? Math.min(fs, 13) : fs, lineHeight: !lg && String(it.label).length > 30 ? 16 : undefined, color: C.navy, textAlign: align, opacity, transform: [{ scale }] }, F.num]}
+              >
                 {it.label}
               </Animated.Text>
             </Pressable>

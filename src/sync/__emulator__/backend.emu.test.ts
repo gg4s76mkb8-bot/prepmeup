@@ -105,6 +105,8 @@ const personalStore = (): StoreApi<PersonalSlices> =>
     extras: {},
     diary: {},
     products: {},
+    ownFoods: {},
+    ownAlts: {},
     consents: {},
   }));
 
@@ -353,6 +355,31 @@ describe('Persistenz & Sync zwischen Geräten', () => {
     e2.stop();
   });
 
+  test('Eigene Zutatenalternativen werden dauerhaft gespeichert und auf dem zweiten Gerät angeboten', async () => {
+    const phone = await account('Jule', 'jule@example.com');
+    const s1 = personalStore();
+    const e1 = syncPersonal(phone, s1);
+    await e1.whenReady();
+    const food = { id: 'own_feta_laktosefrei', name: 'Feta laktosefrei', baseId: 'feta', per100: { protein: 16, kcal: 260 }, props: { lactoseFree: true, glutenFree: true, vegan: false }, updatedAt: 1 };
+    const alt = { id: 'feta>own_feta_laktosefrei', from: 'feta', foodId: food.id, ratio: 0.75, createdAt: 1, updatedAt: 1 };
+    s1.setState({ ownFoods: { [food.id]: food }, ownAlts: { [alt.id]: alt } });
+    await e1.flush();
+    const ipad = client();
+    await A.login(ipad.auth, 'jule@example.com', 'Sicher123');
+    const s2 = personalStore();
+    const e2 = syncPersonal(ipad, s2);
+    await e2.whenReady();
+    expect(s2.getState().ownFoods[food.id]).toMatchObject({ name: 'Feta laktosefrei', baseId: 'feta', props: { lactoseFree: true } });
+    expect(s2.getState().ownFoods[food.id].per100.carbs).toBeUndefined();
+    expect(s2.getState().ownAlts[alt.id]).toMatchObject({ from: 'feta', ratio: 0.75 });
+    // Entfernen auf dem iPad kommt am Smartphone an
+    s2.setState({ ownAlts: {} });
+    await e2.flush();
+    await until(() => s1.getState().ownAlts[alt.id] === undefined);
+    e1.stop();
+    e2.stop();
+  });
+
   test('kein Zugriff auf fremde Profile', async () => {
     const a = await account('Anna', 'anna@example.com');
     const b = await account('Ben', 'ben@example.com');
@@ -363,6 +390,7 @@ describe('Persistenz & Sync zwischen Geräten', () => {
     await denied(setDoc(doc(b.db, 'users', ua, 'recipes', 'x'), { v: '{}' }));
     await denied(getDocs(collection(b.db, 'users', ua, 'products')));
     await denied(getDocs(collection(b.db, 'users', ua, 'diary')));
+    await denied(getDocs(collection(b.db, 'users', ua, 'ownalts')));
   });
 });
 

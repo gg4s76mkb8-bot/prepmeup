@@ -127,6 +127,12 @@ export interface Food {
   unitG?: Partial<Record<import('./types').Unit, number>>;
   /** roh oder gegart – auf diesen Zustand beziehen sich die Werte */
   state?: 'roh' | 'gegart' | 'verzehrfertig';
+  /** persönlich angelegte Zutat (eigene Alternative) */
+  own?: boolean;
+  /** Nährwerte, die nicht bekannt sind (eigene Zutaten) – werden nie als 0 gezählt */
+  unknownMacros?: ('protein' | 'kcal' | 'fat' | 'carbs' | 'fiber')[];
+  /** Eigenschaften, die nicht eindeutig bestimmbar sind (eigene Zutaten ohne Grundlage) */
+  unclear?: ('lactose' | 'vegan' | 'allergens')[];
 }
 
 type Macro = [protein: number, kcal: number, fat: number, carbs: number, fiber: number];

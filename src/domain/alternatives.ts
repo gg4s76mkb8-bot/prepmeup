@@ -11,6 +11,7 @@ import { Issue, IssueClass, checkIngredient, ingredientFood } from './rules';
 import { SUBSTITUTES } from './suitability';
 import { DietRules, Ingredient, Recipe, Unit } from './types';
 import { gramsOf } from './units';
+import { altSourceKey, ownAlt, ownAltsFor } from './ownAlts';
 
 export interface Conversion {
   /** Faktor auf die Menge (gleiche Einheit) – bei 'perPiece' Gramm je Stück */
@@ -74,7 +75,8 @@ const EXTRA: Record<string, string[]> = {
   ei: ['leinsamen', 'chiasamen', 'tofu'],
 };
 
-export const candidatesFor = (foodId: string): string[] => [...new Set([...(EXTRA[foodId] ?? []), ...(SUBSTITUTES[foodId] ?? []).filter((x) => x !== 'omit')])];
+/** Ersatz-Lebensmittel: persönlich hinterlegte Alternativen zuerst, dann die eingebauten */
+export const candidatesFor = (foodId: string): string[] => [...new Set([...ownAltsFor(foodId).map((a) => a.foodId), ...(EXTRA[foodId] ?? []), ...(SUBSTITUTES[foodId] ?? []).filter((x) => x !== 'omit')])];
 
 export const shortName = (f: Food) => f.name.replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -106,6 +108,8 @@ export interface AltOption {
   original?: boolean;
   /** zutreffende Ernährungseigenschaften, z. B. [„vegan“, „laktosefrei“] */
   props?: string[];
+  /** persönlich hinterlegte Alternative */
+  own?: boolean;
 }
 
 export interface AltSuggestion {
@@ -127,8 +131,9 @@ const round = (v: number, unit: Unit) => (unit === 'g' || unit === 'ml' ? (v >= 
 export function convertTo(ing: Ingredient, toId: string): AltOption {
   const from = ingredientFood(ing);
   const to = FOOD_BY_ID[toId];
-  const conv = CONVERSIONS[`${from?.id}>${toId}`] ?? {};
-  const name = to ? altName(to) : toId;
+  const mine = ownAlt(altSourceKey(ing), toId);
+  const conv: Conversion = mine ? { ratio: mine.ratio ?? 1, note: mine.note } : (CONVERSIONS[`${from?.id}>${toId}`] ?? {});
+  const name = to ? (to.own ? to.name : altName(to)) : toId;
   let amount = ing.amount;
   let unit: Unit = ing.unit;
   let extra: Ingredient | undefined;
@@ -144,7 +149,8 @@ export function convertTo(ing: Ingredient, toId: string): AltOption {
   } else if (amount !== undefined && conv.ratio !== undefined) {
     amount = round(amount * conv.ratio, unit);
   }
-  return { foodId: toId, name, amount, unit, note: conv.note, prep: conv.prep, extra };
+  if (mine?.unit) unit = mine.unit;
+  return { foodId: toId, name, amount, unit, note: conv.note, prep: conv.prep, extra, own: mine ? true : undefined };
 }
 
 const blocking = (issues: Issue[]) => issues.filter((x) => x.level !== 'info');

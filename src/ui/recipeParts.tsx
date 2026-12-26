@@ -10,7 +10,8 @@ import { AltOption, AltSuggestion, PROFILE_STATUS_ICON, PROFILE_STATUS_LABEL, Pr
 import { CAT_CRITERIA, CatId, CatResult, cardCategories } from '../domain/classify';
 import { MICRO_REF, MicroKey } from '../domain/micros';
 import { recipeMicros, recipeNutrition } from '../domain/nutrition';
-import { Recipe } from '../domain/types';
+import { Ingredient, Recipe } from '../domain/types';
+import { OwnAltButton } from './OwnAltForm';
 import { fmtAmount, fmtNum } from '../domain/units';
 import { Button, Card, Row, Stepper } from './components';
 import { C, F, FONT, R, S } from './theme';
@@ -407,12 +408,13 @@ export function ProfileCard({
 
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 /** „Sojajoghurt (vegan, laktosefrei)“ – zutreffende Eigenschaften direkt hinter der Bezeichnung */
-export const optLabel = (o: Pick<AltOption, 'name' | 'props'>) => `${cap(o.name)}${o.props?.length ? ` (${o.props.join(', ')})` : ''}`;
+export const optLabel = (o: Pick<AltOption, 'name' | 'props' | 'own'>) => `${o.own ? '★ ' : ''}${cap(o.name)}${o.props?.length ? ` (${o.props.join(', ')})` : ''}`;
 export const optKey = (o: AltOption) => o.foodId ?? 'orig';
 
 /** Auswahlrädchen: Originalzutat + Alternativen; Übernahme per Bestätigungsbutton. */
-export function AltWheel({ s, initial, onConfirm, testID }: { s: AltSuggestion; initial?: string; onConfirm: (o: AltOption) => void; testID: string }) {
+export function AltWheel({ s, initial, onConfirm, testID, ing }: { s: AltSuggestion; initial?: string; onConfirm: (o: AltOption) => void; testID: string; /** Originalzutat – blendet „+ Eigene Alternative hinzufügen“ ein */ ing?: Ingredient }) {
   const [v, setV] = useState<string>(initial ?? optKey(s.options[s.best] ?? s.options[0]));
+  const [own, setOwn] = useState(false);
   const sel = s.options.find((o) => optKey(o) === v) ?? s.options[0];
   return (
     <View style={{ gap: S.sm }}>
@@ -427,13 +429,18 @@ export function AltWheel({ s, initial, onConfirm, testID }: { s: AltSuggestion; 
           fontSize={16}
         />
       </WheelGroup>
+      {!own && (
+        <>
       <Text style={[F.small, F.num]} testID={`${testID}-amount`}>
         {sel.amount !== undefined ? `${fmtAmount(sel.amount, sel.unit)} ` : ''}
         {sel.amount !== undefined ? `${sel.name}${sel.props?.length ? ` (${sel.props.join(', ')})` : ''}` : optLabel(sel)}
         {sel.extra ? ` + ${fmtAmount(sel.extra.amount, sel.extra.unit)} ${sel.extra.name}` : ''}
       </Text>
       {sel.note && <Text style={F.tiny}>{sel.note}</Text>}
-      <Button testID={`${testID}-confirm`} small kind="accent" icon="checkmark" label="Übernehmen" onPress={() => onConfirm(sel)} />
+      <Button testID={`${testID}-confirm`} small kind="accent" icon="checkmark" label="Übernehmen" onPress={() => onConfirm(sel)} disabled={s.options.length < 2} />
+        </>
+      )}
+      {ing && <OwnAltButton ing={ing} testID={testID} onDone={onConfirm} open={own} setOpen={setOwn} />}
     </View>
   );
 }

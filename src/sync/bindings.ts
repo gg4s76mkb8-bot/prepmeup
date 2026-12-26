@@ -2,7 +2,7 @@
  * Zuordnung lokaler Daten zu Firestore-Sammlungen.
  *
  *   users/{uid}/state/{profile|kitchen|consents}   persönliches Profil, Vorrat, Packungen, Einwilligungen
- *   users/{uid}/recipes|weeks|checked|events|sport|extras|diary|products
+ *   users/{uid}/recipes|weeks|checked|events|sport|extras|diary|products|ownfoods|ownalts
  *
  *   families/{fid}                                  Name, Admins, Mitglieder (Konto-IDs)
  *   families/{fid}/members/{memberId}               Rolle, Rechte, Planungsdaten – ohne Gesundheitsprofil
@@ -28,7 +28,7 @@ export interface StoreLike<S> {
 
 export type PersonalSlices = Pick<
   AppState,
-  'recipes' | 'tags' | 'profile' | 'weeks' | 'pantry' | 'packs' | 'checked' | 'regen' | 'events' | 'sport' | 'extras' | 'consents' | 'diary' | 'products'
+  'recipes' | 'tags' | 'profile' | 'weeks' | 'pantry' | 'packs' | 'checked' | 'regen' | 'events' | 'sport' | 'extras' | 'consents' | 'diary' | 'products' | 'ownFoods' | 'ownAlts'
 >;
 
 export type FamilySlices = Pick<
@@ -141,6 +141,9 @@ export function personalBindings(store: StoreLike<PersonalSlices>, uid: string):
     // Ernährungstagebuch und Produktkatalog (Dokument-ID = Eintrags-ID bzw. Barcode)
     recordBinding(store, `${base}/diary`, 'diary'),
     recordBinding(store, `${base}/products`, 'products'),
+    // eigene Zutaten und Zutatenalternativen
+    recordBinding(store, `${base}/ownfoods`, 'ownFoods'),
+    recordBinding(store, `${base}/ownalts`, 'ownAlts'),
   ];
 }
 

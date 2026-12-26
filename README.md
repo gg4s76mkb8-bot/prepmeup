@@ -233,6 +233,23 @@ Alle Regeln gelten systemübergreifend und an denselben Stellen im Code. Betroff
   - Fehlende Werte oder Dichten werden benannt, nie erfunden.
 - **Datenstand:** Ältere gespeicherte Daten werden beim Update migriert. Unveränderte Basisrezepte werden durch regelkonforme Fassungen ersetzt, eigene Rezepte bleiben unverändert.
 
+## Eigene Zutatenalternativen
+
+| Button unter dem Rad | Neue Zutat anlegen | Übernommen |
+| --- | --- | --- |
+| ![Button](docs/screenshots/30-alternative-button.png) | ![Anlegen](docs/screenshots/32-alternative-anlegen.png) | ![Übernommen](docs/screenshots/33-alternative-uebernommen.png) |
+
+In der Rezeptdetailansicht unter „Alternativen“ (`src/ui/OwnAltForm.tsx`, `src/domain/ownAlts.ts`):
+
+- Unter dem bestehenden Auswahlrad steht dezent **„+ Eigene Alternative hinzufügen“**. Erst beim Antippen öffnet sich ein Eingabefeld. Jede erkannte Zutat hat jetzt eine Zeile, auch ohne eingebaute Alternative.
+- **Zutatenerkennung während der Eingabe:** Vorschläge aus der Lebensmitteldatenbank und den eigenen Zutaten. Eine vorhandene Zutat wird direkt übernommen. Ist sie neu, wird sie angelegt mit Menge und Einheit (vorausgefüllt mit der Originalmenge), Nährwerten je 100 g (Protein, Energie, Kohlenhydrate, Fett) und den Eigenschaften glutenfrei, laktosefrei und vegan (jeweils Ja, Nein oder Unklar). Darunter steht die Prüfung gegen das eigene Verträglichkeitsprofil.
+- **Nichts wird erfunden:** Steckt die Ausgangszutat im Namen („Feta laktosefrei“), werden ihre bekannten Angaben übernommen (Nährwerte als Vorschlag, Histamin, Allergene, Abteilung). Ein Hinweis im Namen wie „laktosefrei“ ändert nur diese Eigenschaft. Laktosefreier Feta bleibt gereifter Käse (Histamin wie Feta) und enthält Milcheiweiß. Ohne Grundlage bleiben Nährwerte unbekannt und Eigenschaften unklar. Die Summen werden dann als vorläufig markiert, die Labels nicht vergeben, und das Profil meldet „bitte prüfen“.
+- **Dauerhaft gemerkt:** Die Alternative (Ausgangszutat → Zutat, inkl. Mengenanpassung und optionalem Zubereitungshinweis) erscheint künftig in jedem Rezept mit dieser Zutat im Rad, mit ★ markiert. Bei gleicher Eignung steht sie vor den eingebauten Vorschlägen. Eigene Zutaten und Alternativen werden über das Konto synchronisiert (`users/{uid}/ownfoods`, `users/{uid}/ownalts`).
+- **Automatisch aktualisiert:** Zutatenliste, Menge und Einheit, Nährwerte und Protein, Verträglichkeiten und Labels mit Icons, Zubereitungstext, Wochenplan und Einkaufsliste. Eigene Zutaten sind vollwertige Lebensmittel der App. „Originalrezept wiederherstellen“ bleibt verfügbar.
+- Lange Bezeichnungen werden im Rad zweizeilig und in der Zutatenliste vollständig umbrochen angezeigt.
+
+Tests: `src/domain/__tests__/ownAlts.test.ts`, Emulatortest „Eigene Zutatenalternativen“ (zweites Gerät) und `npm run test:e2e-alternatives` (Smartphone, iPad, Harbor, Candy).
+
 ## Ernährungstagebuch mit Barcode-Scan
 
 | Tagebuch | Produkt gefunden | Menge | iPad |

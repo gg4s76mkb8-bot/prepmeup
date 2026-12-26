@@ -117,7 +117,7 @@ export function classifyRecipe(recipe: Recipe): CatResult[] {
   res.lactoseFree = byIngredients(
     recipe,
     (i) => food(i)?.lactose === 'high',
-    (i) => unknownIng(i) || !!food(i)?.composite || (food(i)?.dairy === 'animal' && food(i)?.lactose !== 'low' && food(i)?.lactose !== 'high'),
+    (i) => unknownIng(i) || !!food(i)?.composite || !!food(i)?.unclear?.includes('lactose') || (food(i)?.dairy === 'animal' && food(i)?.lactose !== 'low' && food(i)?.lactose !== 'high'),
     'Keine laktosehaltigen Zutaten.',
     'Enthält Laktose',
     'Geringe Laktosemengen möglich, Zusammensetzung unbekannt oder Zutat nicht erkannt',
@@ -138,7 +138,7 @@ export function classifyRecipe(recipe: Recipe): CatResult[] {
   res.vegan = byIngredients(
     recipe,
     animal,
-    (i) => unknownIng(i) || !!food(i)?.composite || ['proteinpulver', 'gemuesebruehe', 'currypaste'].includes(i.foodId ?? ''),
+    (i) => unknownIng(i) || !!food(i)?.composite || !!food(i)?.unclear?.includes('vegan') || ['proteinpulver', 'gemuesebruehe', 'currypaste'].includes(i.foodId ?? ''),
     'Rein pflanzlich.',
     'Tierische Zutaten',
     'Nicht eindeutig (Zusammensetzung des Produkts prüfen)',

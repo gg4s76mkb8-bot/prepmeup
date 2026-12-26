@@ -479,6 +479,8 @@ export function exportData(): string {
       extras: s.extras,
       diary: Object.values(s.diary ?? {}),
       products: Object.values(s.products ?? {}),
+      ownFoods: Object.values(s.ownFoods ?? {}),
+      ownAlts: Object.values(s.ownAlts ?? {}),
       tags: s.tags,
       family: f.meta
         ? {

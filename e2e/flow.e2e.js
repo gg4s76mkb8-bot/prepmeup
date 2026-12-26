@@ -481,11 +481,9 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     // Als gegessen eintragen: nächste Mahlzeit wechselt, gegessen wird getrennt ausgewiesen
     const before = await id('today-next-title').innerText();
     const beforeCard = await id('today-next').innerText();
-    let slotOfNext = '';
-    for (const sl of ['breakfast', 'lunch', 'snack', 'dinner']) {
-      const row = id(`diary-eat-${sl}`);
-      if ((await row.count()) && (await row.innerText()).includes(before)) { slotOfNext = sl; break; }
-    }
+    // Mahlzeit der Karte („Als Nächstes · ABENDESSEN“) – gleiche Gerichte können mehrfach am Tag geplant sein
+    const LBL = { breakfast: 'Frühstück', lunch: 'Mittagessen', snack: 'Snack', dinner: 'Abendessen' };
+    const slotOfNext = Object.keys(LBL).find((k) => beforeCard.toLowerCase().includes(LBL[k].toLowerCase())) || '';
     check(slotOfNext !== '', 'Nächste Mahlzeit steht im Tagebuch');
     await id(`diary-slot-${slotOfNext}`).click();
     await id('diary-confirm').click();

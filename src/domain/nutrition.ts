@@ -62,8 +62,9 @@ export const countsAsVeg = (foodId?: string) => {
 
 export function ingredientNutrition(ing: Ingredient): IngredientNutr {
   const food = ing.foodId ? FOOD_BY_ID[ing.foodId] : undefined;
-  const protein100 = ing.proteinPer100 ?? food?.protein;
-  const kcal100 = ing.kcalPer100 ?? food?.kcal;
+  const unk = food?.unknownMacros ?? [];
+  const protein100 = ing.proteinPer100 ?? (unk.includes('protein') ? undefined : food?.protein);
+  const kcal100 = ing.kcalPer100 ?? (unk.includes('kcal') ? undefined : food?.kcal);
   const corrected = ing.proteinPer100 !== undefined || ing.kcalPer100 !== undefined;
   const micro = food?.micro ?? [];
   const all: NutrKey[] = [...NUTR_KEYS];
@@ -82,6 +83,7 @@ export function ingredientNutrition(ing: Ingredient): IngredientNutr {
   const unknown: NutrKey[] = [];
   if (kcal100 === undefined) unknown.push('kcal');
   if (!food) unknown.push('fat', 'carbs', 'fiber', 'veg', 'fruit');
+  else for (const u of unk) if (u !== 'protein' && u !== 'kcal') unknown.push(u);
   return {
     nutr: {
       protein: protein100 * k,

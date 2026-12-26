@@ -3,7 +3,7 @@ import { PhotoChain } from '../RecipePhoto';
 import { useRules } from '../people';
 import { CAKE_LABEL, CAKE_PIECES, isCake,} from '../../domain/cake';
 import { AltOption, applyAlternatives, profileVerdict } from '../../domain/alternatives';
-import { swapSuggestions, withSwap, withSwaps } from '../../domain/swaps';
+import { originalOf, swapSuggestions, withSwap, withSwaps } from '../../domain/swaps';
 import { CAT_LABEL, DIET_CATS, KINDS, KIND_LABEL, classifyRecipe, confirmedCategories, confirmedLabels, dietOfTag, kindsOf } from '../../domain/classify';
 import { profileFit } from '../../domain/fit';
 import { uid, weekStartOf } from '../../domain/dates';
@@ -74,7 +74,10 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
   const pickList = Object.entries(picks).map(([ingredientId, opt]) => ({ ingredientId, opt }));
   // Familienrezepte: Vorschau + eigene Variante; eigene Rezepte: Austausch wird direkt gespeichert (Original bleibt erhalten)
   const shown = useMemo(() => (r && pickList.length ? applyAlternatives(r, pickList) : r), [r, picks]); // eslint-disable-line react-hooks/exhaustive-deps
-  const altSuggestions = useMemo(() => (r && !r.isIdea ? swapSuggestions(r, rules) : []), [r, rules]);
+  const ownAlts = useStore((s) => s.ownAlts);
+  const ownFoods = useStore((s) => s.ownFoods);
+  // alle Zutaten: auch ohne eingebaute Alternative lässt sich eine eigene hinzufügen
+  const altSuggestions = useMemo(() => (r && !r.isIdea ? swapSuggestions(r, rules, { includeAll: true }) : []), [r, rules, ownAlts, ownFoods]); // eslint-disable-line react-hooks/exhaustive-deps
   const cats = useMemo(() => (shown ? classifyRecipe(shown) : []), [shown]);
   if (!r || !shown || !verdict) return <Empty icon="restaurant-outline" title="Rezept nicht gefunden" text="Es wurde gelöscht oder noch nicht ausgewählt." />;
   // Kuchen: fest 1 Kuchen = 12 Stücke, Zutaten für den ganzen Kuchen (keine Portionsanpassung)
@@ -257,6 +260,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
               {alt && openAlt === i.id && (
                 <AltWheel
                   s={alt}
+                  ing={originalOf(r).ingredients.find((x) => x.id === i.id)}
                   testID={`alt-wheel-${i.id}`}
                   initial={picked ? altKey(picked) : 'orig'}
                   onConfirm={(o) => {
