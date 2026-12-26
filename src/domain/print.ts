@@ -153,7 +153,7 @@ export function shoppingPage(plan: WeekPlan, items: ShoppingItem[], profile: Pro
   }
   const rules = rulesOf(profile);
   return `<section class="page">${header('Einkaufsliste', plan)}${profile.people > 1 ? `<p class="muted">Für ${profile.people} Personen.</p>` : ''}<div class="cols shop">${body || '<p>Nichts zu kaufen.</p>'}</div>
-${basics.length ? `<p class="muted">Vorrat prüfen: ${basics.map(esc).join(', ')}</p>` : ''}${rules.strictGluten ? `<div class="note">${esc(GLUTEN_NOTE)}</div>` : ''}</section>`;
+${basics.length ? `<p class="muted">Vermutlich zu Hause: ${basics.map(esc).join(', ')}</p>` : ''}${rules.strictGluten ? `<div class="note">${esc(GLUTEN_NOTE)}</div>` : ''}</section>`;
 }
 
 function mealPrepPage(plan: WeekPlan, recipes: Record<string, Recipe>, profile: Profile) {

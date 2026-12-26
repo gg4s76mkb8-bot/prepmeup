@@ -8,6 +8,7 @@ import { Pressable, Text, View } from 'react-native';
 import { adaptRecipe } from '../../domain/adaptation';
 import { planningWeights } from '../../domain/goals';
 import { addDays, DAY_LONG, DAY_SHORT, fmtDate, uid, weekLabel, weekStartOf } from '../../domain/dates';
+import { planWithChoice } from '../sheets/ShopChoiceSheet';
 import { Audience, AUDIENCE_LABEL, audiencePeople, generateFamilyWeek, portionSummary, scoreForTable, tasksFromPlan } from '../../domain/familyPlan';
 import { SUITABILITY_ICON, SUITABILITY_LABEL } from '../../domain/suitability';
 import { PlanEntry, Recipe, SLOT_LABEL, SLOTS, Slot, WeekPlan } from '../../domain/types';
@@ -113,7 +114,10 @@ export function FamilyWeekView() {
     const present = diners.filter((d) => !absent[d.id]?.includes(`${day}:${slot}`));
     const sc = scoreForTable(r, present, slot);
     const e: PlanEntry = { id: uid('e'), day, slot, recipeId: r.id, servings: Object.values(sc.portions).reduce((a, b) => a + b, 0), pinned: true, people: present.map((d) => d.id), portions: sc.portions };
-    if (canPlan) save({ ...base, entries: [...base.entries, e] });
+    if (canPlan) {
+      setAdding(undefined);
+      return planWithChoice({ week, scope: 'family', kind: 'accepted', entry: e, commit: (x) => save({ ...base, entries: [...base.entries, x] }) });
+    }
     else {
       upsertTask({ id: uid('t'), title: `Vorschlag: ${r.title} am ${DAY_LONG[day]} (${SLOT_LABEL[slot]})`, kind: 'other', day, done: false, ref: `suggest:${r.id}:${day}:${slot}`, assignee: fam.myId });
       ui.showToast('Vorschlag gesendet');

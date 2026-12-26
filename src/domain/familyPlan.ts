@@ -232,6 +232,7 @@ export function familyMealSources(plan: WeekPlan, recipes: Record<string, Recipe
         day: e.day,
         ingredients: p.ingredients,
         people: [p.diner.id],
+        shop: e.shop,
       });
     }
   }

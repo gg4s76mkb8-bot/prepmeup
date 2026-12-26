@@ -2,8 +2,9 @@ import { claimSuffix } from './claims';
 import { AISLES, Aisle, FOOD_BY_ID, Food, foodKeyOf, foodOfIng, foodOfKey, matchFood } from './foods';
 import { FreshClass, Trip, buyHint, dayLabel, freshClass, freshNotes, leadDays, planTrips } from './freshness';
 import { isAisle } from './shopItems';
+import { isKitchenBasic, isTapWater, shopIng, wants } from './kitchenBasics';
 import { TO_TASTE, toBase, fmtQty, noFixedAmount, unitConversion } from './units';
-import { Ingredient, PackSize, PantryItem, Recipe, ShopItem, Unit, WeekPlan } from './types';
+import { Ingredient, PackSize, PantryItem, Recipe, ShopChoice, ShopItem, Unit, WeekPlan } from './types';
 import { fmtNum } from './units';
 
 /** Menge als Summe je Basiseinheit: { g: 300, Stück: 2 } */
@@ -21,6 +22,19 @@ export interface Requirement {
   sources?: SourceRef[];
   /** bekannte Umrechnungen für Gebinde-/Küchenmaße (z. B. Päckchen → 15 g) */
   conv?: Record<string, { value: number; base: 'g' | 'ml' }>;
+  /** mindestens eine Quelle kauft die Zutat ein */
+  wanted?: boolean;
+  /** Küchenbasic, das (noch) niemand ausgewählt hat ⇒ „Vorrat prüfen“ */
+  homeBasic?: boolean;
+  /** reguläre Zutat, die für mindestens ein Rezept abgewählt wurde (diesmal zu Hause) */
+  skipped?: boolean;
+}
+
+export interface ChoiceOptions {
+  /** Meine Küchenbasics (Profil) */
+  basics?: Record<string, boolean>;
+  /** alles zählen, unabhängig von der Auswahl (für die Auswahlansicht selbst) */
+  everything?: boolean;
 }
 
 const addQty = (q: Qty, unit: string, v: number) => {
@@ -86,6 +100,8 @@ export interface IngredientSource {
   prepDay?: number;
   /** Meal Prep: empfohlener Einkaufstag (Vortag des Meal Preps oder eigene Wahl) */
   shopDay?: number;
+  /** bestätigte Einkaufsauswahl des eingeplanten Rezepts */
+  shop?: ShopChoice;
 }
 
 export interface SourceRef {
@@ -138,6 +154,7 @@ export function planSources(plan: WeekPlan, recipes: Record<string, Recipe>, peo
       day: e.day,
       ingredients: r.ingredients.map((i) => ({ ...i, amount: i.amount === undefined ? undefined : i.amount * k })),
       people: e.people?.length ? e.people : ['me'],
+      shop: e.shop,
     });
   }
   for (const b of plan.batches) {
@@ -162,6 +179,7 @@ export function planSources(plan: WeekPlan, recipes: Record<string, Recipe>, peo
         shopDay,
         ingredients: r.ingredients.map((i) => ({ ...i, amount: i.amount === undefined ? undefined : i.amount * k })),
         people: e?.people?.length ? e.people : ['me'],
+        shop: b.shop,
       });
     }
   }
@@ -201,14 +219,19 @@ export function prepShopOverrides(checked: Record<string, string> | undefined): 
 }
 
 /** Führt alle Quellen zusammen – gleiche Zutaten und kompatible Einheiten werden summiert, ohne Dubletten. */
-export function requirementsFromSources(sources: IngredientSource[]): Requirement[] {
+export function requirementsFromSources(sources: IngredientSource[], opts: ChoiceOptions = {}): Requirement[] {
   const map = new Map<string, Requirement>();
   const per = new Map<string, Map<string, Qty>>();
   for (const src of sources) {
-    for (const ing of src.ingredients) {
-      if (ing.foodId === 'wasser') continue;
+    for (const raw of src.ingredients) {
+      const ing = shopIng(raw);
       const key = foodKeyOf(ing);
       const food = foodOfIng(ing);
+      // Einkaufsauswahl: Küchenbasics nur, wenn ausdrücklich gewählt; abgewählte Zutaten nicht
+      const basic = isKitchenBasic(key, food, ing.name, opts.basics);
+      const want = !!opts.everything || wants(key, basic, src.shop);
+      // Leitungswasser wird nie eingekauft (Mineralwasser ist ein normaler Artikel)
+      if (!want && isTapWater(ing)) continue;
       let req = map.get(key);
       if (!req) {
         // „Feta laktosefrei“ ist ein eigener Artikel – nicht mit „Feta“ zusammenführen
@@ -220,6 +243,12 @@ export function requirementsFromSources(sources: IngredientSource[]): Requiremen
       if (!req.usedIn.includes(title)) req.usedIn.push(title);
       if (!req.sources!.some((x) => x.id === src.id))
         req.sources!.push({ id: src.id, kind: src.kind, label: src.label, people: src.people, eventId: src.eventId, recipeId: src.recipeId, recipeTitle: src.recipeTitle, day: src.day, prepDay: src.prepDay, shopDay: src.shopDay });
+      if (!want) {
+        if (basic) req.homeBasic = true;
+        else req.skipped = true;
+        continue;
+      }
+      req.wanted = true;
       if (ing.amount === undefined) {
         if (!noFixedAmount(ing.unit)) req.amountMissing = true;
         else req.toTaste = true;
@@ -343,6 +372,8 @@ export interface ShoppingItem {
   sources: SourceRef[];
   /** Gewürze & Basics: nur „Vorrat prüfen“ */
   basic: boolean;
+  /** in der Einkaufsauswahl abgewählt (diesmal zu Hause) */
+  skipped?: boolean;
   /** Signatur des Kaufbedarfs – Haken bleibt erhalten, solange sie gleich bleibt */
   sig: string;
   needsPurchase: boolean;
@@ -386,6 +417,8 @@ export interface ShoppingOptions {
   manual?: ShopItem[];
   /** wie lange vorgekochte Portionen im Kühlschrank bleiben dürfen (Tage nach dem Kochtag) */
   keepDays?: number;
+  basics?: Record<string, boolean>;
+  everything?: boolean;
 }
 
 function qtyIn(q: Qty, unit: string, food?: Food, conv?: Requirement['conv']): number | undefined {
@@ -410,7 +443,7 @@ export function buildShoppingList(
   const manualAll = opts.manual ?? [];
   if (!plan && !sources && !manualAll.length) return [];
   const srcs = sources ?? (plan ? planSources(plan, recipes, people) : []);
-  const reqs = requirementsFromSources(srcs);
+  const reqs = requirementsFromSources(srcs, opts);
   const mainDay = mainShopDay(srcs, opts.shopDay);
   const histamine = !!opts.histamine;
   // eigene Artikel nach Lebensmittel bzw. Namen gruppieren (gleiche Artikel werden zusammengeführt)
@@ -429,7 +462,10 @@ export function buildShoppingList(
     const food = req.food;
     const manual = manualBy.get(req.key) ?? [];
     const onlyManual = !req.sources?.length;
-    const basic = !onlyManual && food?.kind === 'spice' && !food.pieceG;
+    // Küchenbasic ohne ausdrückliche Auswahl: nur „Vorrat prüfen“, nie automatisch kaufen
+    const basic = !onlyManual && !req.wanted && !!req.homeBasic;
+    // für alle Rezepte abgewählt: diesmal zu Hause
+    const skipped = !onlyManual && !req.wanted && !req.homeBasic && !manual.length;
     // Vorrat in die Einheiten des Bedarfs umrechnen (gilt nur für den Rezeptbedarf)
     const pantryForKey = onlyManual ? [] : pantry.filter((p) => p.foodKey === req.key);
     const haveQty: Qty = {};
@@ -618,6 +654,7 @@ export function buildShoppingList(
       usedIn: req.usedIn,
       sources: req.sources ?? [],
       basic,
+      skipped: skipped || undefined,
       sig,
       needsPurchase,
       fromOpenPack: pantryForKey.some((p) => p.opened),

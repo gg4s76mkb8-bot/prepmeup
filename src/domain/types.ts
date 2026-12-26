@@ -195,6 +195,20 @@ export interface PlanEntry {
   suggestedBy?: string;
   /** Rezeptmenge (Salat, Dip, Platte): eigene Verzehrmenge in g – nur sie zählt für die persönlichen Ziele */
   eatGrams?: number;
+  /** bestätigte Einkaufsauswahl (Zutaten bleiben vollständig im Rezept und in den Nährwerten) */
+  shop?: ShopChoice;
+}
+
+/**
+ * Einkaufsauswahl eines eingeplanten Rezepts – Schlüssel wie foodKeyOf.
+ * add: ausdrücklich einkaufen; skip: ausdrücklich nicht (diesmal zu Hause). Nicht genannte Zutaten (z. B. nach
+ * einer Rezeptänderung) folgen der Voreinstellung: reguläre Zutaten ja, Küchenbasics nein.
+ * Gespeichert werden nur Schlüssel, keine Mengen – Portionsänderungen passen die Einkaufsmengen automatisch an;
+ * spätere Änderungen an „Meine Küchenbasics“ verändern bestätigte Auswahlen nicht.
+ */
+export interface ShopChoice {
+  skip?: string[];
+  add?: string[];
 }
 
 export interface PrepBatch {
@@ -203,6 +217,7 @@ export interface PrepBatch {
   /** -1 = Sonntag der Vorwoche, 0 = Montag … 6 = Sonntag */
   cookDay: number;
   totalServings: number;
+  shop?: ShopChoice;
 }
 
 export interface Supplement {
@@ -358,6 +373,11 @@ export interface Profile {
   dietFilters: string[];
   rules: DietRules;
   onboarded: boolean;
+  /**
+   * Meine Küchenbasics: Lebensmittel, die normalerweise zu Hause sind (true) – oder bewusst nicht (false,
+   * überschreibt die Voreinstellung, z. B. Senf). Schlüssel wie foodKeyOf bzw. 'gewuerz' für alle Gewürze.
+   */
+  kitchenBasics?: Record<string, boolean>;
 }
 
 /** Eigener Artikel auf der Einkaufsliste (unabhängig von Rezepten und Wochenplan). */

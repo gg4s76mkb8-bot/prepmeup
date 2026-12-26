@@ -45,6 +45,12 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   const openDesign = async () => { await id('row-design').waitFor(); if (!(await id('design-card').count())) await id('row-design').click(); await id('design-card').waitFor(); };
   const openImport = async () => { await id('new-recipe').click(); await id('import-recipe').click(); };
   const shot = (n) => page.screenshot({ path: path.join(SHOTS, `${n}.png`) });
+  /** Einkaufsauswahl „Was brauchst du noch?“ bestätigen (öffnet sich beim Einplanen und nach „Plan übernehmen“) */
+  const confirmShop = async () => {
+    await id('shop-choice').waitFor({ timeout: 5000 });
+    await id('shop-choice-confirm').click();
+    await page.waitForTimeout(400);
+  };
   // Ziehen am Griff per Maus (Computer) – in kleinen Schritten wie ein Mensch
   const mouseDrag = async (handle, dy) => {
     await handle.scrollIntoViewIfNeeded();
@@ -375,6 +381,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       await shot('05i-woche-mahlzeit-hinzufuegen');
       await id('slot-suggest').click();
       await page.waitForTimeout(400);
+      if (await id('shop-choice').count()) await confirmShop();
       const slot = slotId.replace('add-', '');
       if (await id('picker-sheet').count()) {
         check(true, 'Kein passendes Rezept → Auswahl geöffnet');
@@ -459,6 +466,10 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('draft-row').click();
   await id('accept-draft').click();
   await page.waitForTimeout(300);
+  // gemeinsame Einkaufsauswahl für die ganze Woche – eine Bestätigung
+  await id('shop-choice').waitFor();
+  check((await id('shop-choice-title').innerText()).includes('Wocheneinkauf'), 'Plan übernehmen: eine gemeinsame Zutatenauswahl für die Woche');
+  await confirmShop();
   check((await id('draft-row').count()) === 0 && (await id('draft-status').count()) === 0, 'Entwurfszeile und Status verschwinden nach der Übernahme');
   // Mahlzeit mit unklarer Zutat einplanen → kurzer Hinweis direkt an der Mahlzeit
   {
@@ -470,7 +481,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('picker-search').fill('Quark-Bowl');
     await page.waitForTimeout(200);
     await page.locator('[data-testid^="pick-r"]').first().click();
-    await page.waitForTimeout(300);
+    await confirmShop();
     const pills = page.locator('[data-testid^="meal-check-6-"]');
     if (await pills.count()) {
       check(/\d+ Zutat(en)? prüfen/.test(await pills.first().innerText()), `Hinweis an der Mahlzeit: „${(await pills.first().innerText()).replace(/\s+/g, " ").trim()}“`);
@@ -2527,7 +2538,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('picker-search').fill('Nudelsalat');
     await page.waitForTimeout(200);
     await id('pick-gm_salat').click();
-    await page.waitForTimeout(400);
+    await confirmShop();
     const tile = page.locator('[data-testid^="meal-"]', { hasText: 'Mediterraner Nudelsalat' }).first();
     check(/Verzehrmenge offen/.test(await tile.innerText()) && /Originalmenge/.test(await tile.innerText()), 'Wochenplan: Salat ohne Verzehrmenge zählt nicht für die Ziele');
     await tile.locator('[data-testid^="more-"]').click();

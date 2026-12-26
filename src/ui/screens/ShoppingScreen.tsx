@@ -12,7 +12,8 @@ import { familyMealSources } from '../../domain/familyPlan';
 import { useFamily } from '../../store/family';
 import { useAllRecipes, useFamilyCtx } from '../people';
 import { useWeekData } from '../weekData';
-import { AISLES, FOODS, FOOD_BY_ID, normalizeName } from '../../domain/foods';
+import { AISLES, FOODS, FOOD_BY_ID, matchFood, normalizeName } from '../../domain/foods';
+import { BASIC_SUGGESTIONS, suggestionOn } from '../../domain/kitchenBasics';
 import { IngredientSource, ItemPart, PREP_SHOP_KEY, ShoppingItem, bringExportText, filterSources, groupByTrip, prepShopOverrides, usesText, planSources, buildShoppingList, leftoverHints, weekShoppingSources } from '../../domain/shopping';
 import { fridgeDays } from '../../domain/mealprep';
 import { PantryItem, ShopItem, Unit, WeekPlan } from '../../domain/types';
@@ -159,8 +160,8 @@ export function ShoppingScreen() {
   const histamine = rules.histamine !== 'off';
   const shopManual = filter.kind === 'all' ? manual : [];
   const items = useMemo(
-    () => (sources.length || shopManual.length ? buildShoppingList(undefined, recipes, pantryApi.items, store.packs, people, sources, { shopDay: plan?.shopDay, histamine, manual: shopManual, keepDays: fridgeDays(store.profile) }) : []),
-    [sources, recipes, pantryApi.items, store.packs, people, plan?.shopDay, histamine, shopManual],
+    () => (sources.length || shopManual.length ? buildShoppingList(undefined, recipes, pantryApi.items, store.packs, people, sources, { shopDay: plan?.shopDay, histamine, manual: shopManual, keepDays: fridgeDays(store.profile), basics: store.profile.kitchenBasics }) : []),
+    [sources, recipes, pantryApi.items, store.packs, people, plan?.shopDay, histamine, shopManual, store.profile.kitchenBasics],
   );
   const checked = checkedNow;
   const setChecked = family ? setFamChecked : store.setChecked;
@@ -205,7 +206,9 @@ export function ShoppingScreen() {
   const plannedIds = useMemo(() => new Set(plan?.entries.map((e) => e.recipeId) ?? []), [plan]);
   const hints = useMemo(() => leftoverHints(items, Object.values(recipes), plannedIds), [items, recipes, plannedIds]);
   const toBuy = items.filter((i) => i.needsPurchase);
-  const covered = items.filter((i) => !i.basic && !i.needsPurchase);
+  const covered = items.filter((i) => !i.basic && !i.needsPurchase && !i.skipped);
+  // in der Einkaufsauswahl abgewählt: diesmal zu Hause (kein Vorratsbestand)
+  const skipped = items.filter((i) => i.skipped && !i.needsPurchase);
   const basics = items.filter((i) => i.basic);
   const doneCount = toBuy.filter(itemDone).length;
   const personIds = useMemo(() => [...new Set(allSources.flatMap((x) => x.people))].filter((id) => fam.names[id] || id === fam.myId), [allSources, fam]);
@@ -229,7 +232,7 @@ export function ShoppingScreen() {
       }
       out.push('');
     }
-    if (basics.length) out.push(`Vorrat prüfen: ${basics.map((b) => b.name).join(', ')}`, '');
+    if (basics.length) out.push(`Vermutlich zu Hause: ${basics.map((b) => b.name).join(', ')}`, '');
     out.push('Geteilt mit Prepmeup');
     return out.join('\n');
   };
@@ -241,7 +244,7 @@ export function ShoppingScreen() {
   const total = toBuy.length;
   const allDone = total > 0 && doneCount === total;
   const prevPrepDays = [...new Set(planPart.movedToPrev.map((x) => x.prepDay ?? -1))].map((d) => `${DAY_SHORT[(d + 7) % 7]}.`).join(', ');
-  const hasHints = (!family && isDraft) || planPart.movedToPrev.length > 0 || family || (!family && people > 1) || basics.length > 0 || hints.length > 0;
+  const hasHints = (!family && isDraft) || planPart.movedToPrev.length > 0 || family || (!family && people > 1) || basics.length > 0 || skipped.length > 0 || hints.length > 0;
   const shift = (n: number) => {
     const w = weekStartOf(addDays(week, n * 7));
     store.ensureWeek(w);
@@ -318,7 +321,10 @@ export function ShoppingScreen() {
         ]}
       />
       {tab === 'pantry' ? (
-        <PantryEditor api={pantryApi} />
+        <View style={{ gap: S.lg }}>
+          <KitchenBasics />
+          <PantryEditor api={pantryApi} />
+        </View>
       ) : items.length === 0 ? (
         <>
           <View testID="sl-empty" style={{ alignItems: 'center', gap: S.sm, paddingVertical: S.xl }}>
@@ -412,7 +418,8 @@ export function ShoppingScreen() {
               {family && <HintText icon="sync-outline" text={`Gemeinsame Liste: Mengen aller Familienmitglieder werden zusammengeführt; Haken und Vorrat werden live geteilt.${shopper ? ` Einkauf: ${shopper}${famPlan?.shopDay !== undefined ? ` am ${DAY_SHORT[famPlan.shopDay]}` : ''}.` : ''}`} />}
               {!family && people > 1 && <HintText icon="people-outline" text={`Mengen für ${people} Personen.`} />}
               {planPart.movedToPrev.length > 0 && <PrevWeekHint days={prevPrepDays} onGo={() => ui.setWeek(prevWeek)} />}
-              {basics.length > 0 && <HintText icon="flask-outline" text={`Gewürze & Basics – nur Vorrat prüfen: ${basics.map((b) => b.name).join(', ')}`} />}
+              {basics.length > 0 && <HintText testID="sl-basics" icon="home-outline" text={`Vermutlich zu Hause – nicht auf der Liste: ${basics.map((b) => b.name).join(', ')}`} />}
+              {skipped.length > 0 && <HintText testID="sl-skipped" icon="checkmark-done-outline" text={`Diesmal zu Hause (abgewählt): ${skipped.map((b) => b.name).join(', ')}`} />}
               {hints.length > 0 && (
                 <View testID="leftovers" style={{ gap: 6 }}>
                   <HintText icon="leaf-outline" text="Reste clever verwerten" strong />
@@ -525,9 +532,9 @@ const AISLE_GROUPS: { title: string; aisles: string[] }[] = (() => {
 
 const card = { backgroundColor: C.card, borderRadius: 20, overflow: 'hidden' } as const;
 
-function HintText({ icon, text, strong }: { icon: IconName; text: string; strong?: boolean }) {
+function HintText({ icon, text, strong, testID }: { icon: IconName; text: string; strong?: boolean; testID?: string }) {
   return (
-    <Row gap={8} style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
+    <Row testID={testID} gap={8} style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
       <Ionicons name={icon} size={16} color={C.navy} style={{ marginTop: 2 }} accessibilityElementsHidden />
       <Text style={[F.small, { flex: 1, color: C.navy }, strong && { fontFamily: FONT[700] }]}>{text}</Text>
     </Row>
@@ -602,6 +609,62 @@ function PillToggle<T extends string>({ options, value, onChange, label }: { opt
           </Pressable>
         );
       })}
+    </View>
+  );
+}
+
+/**
+ * „Meine Küchenbasics“: Was normalerweise zu Hause ist. Wird in der Einkaufsauswahl als „vielleicht zu Hause“
+ * vorgeschlagen (nicht vorausgewählt) – erzeugt aber keinen Vorratsbestand. Im Nutzerkonto gespeichert.
+ */
+function KitchenBasics() {
+  const prefs = useStore((st) => st.profile.kitchenBasics) ?? {};
+  const setProfile = useStore((st) => st.setProfile);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const set = (keys: string[], on: boolean) => {
+    const next = { ...prefs };
+    for (const k of keys) next[k] = on;
+    setProfile({ kitchenBasics: next });
+  };
+  const sugKeys = new Set(BASIC_SUGGESTIONS.flatMap((x) => x.keys));
+  // eigene Einträge: so angezeigt, wie eingegeben (zusätzlich gilt das erkannte Lebensmittel, z. B. Sojasauce ⇒ Tamari)
+  const own = Object.entries(prefs).filter(([k, v]) => v && k.startsWith('name:')).map(([k]) => k);
+  const ownName = (k: string) => k.replace(/^name:/, '').replace(/^./, (c) => c.toUpperCase());
+  const foodOfName = (k: string) => matchFood(ownName(k))?.id;
+  const on = BASIC_SUGGESTIONS.filter((x) => suggestionOn(x, prefs)).length + own.length;
+  const add = () => {
+    const n = name.trim();
+    if (!n) return;
+    const f = matchFood(n)?.id;
+    set([`name:${normalizeName(n)}`, ...(f && !sugKeys.has(f) ? [f] : [])], true);
+    setName('');
+  };
+  return (
+    <View testID="kitchen-basics" style={{ backgroundColor: C.card, borderRadius: R.lg, paddingHorizontal: S.md }}>
+      <Pressable testID="kitchen-basics-toggle" accessibilityRole="button" aria-expanded={open} onPress={() => setOpen(!open)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 }}>
+        <Ionicons name="home-outline" size={19} color={C.navy} accessibilityElementsHidden />
+        <Text style={[F.body, { flex: 1, fontFamily: FONT[700], color: C.navy }]}>Meine Küchenbasics ({on})</Text>
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={C.navy} accessibilityElementsHidden />
+      </Pressable>
+      {open && (
+        <View style={{ gap: S.sm, paddingBottom: S.md }}>
+          <Text style={[F.small, { color: C.muted }]}>Hast du normalerweise zu Hause – beim Einplanen nur auf Wunsch auf die Einkaufsliste.</Text>
+          <Row gap={6}>
+            {BASIC_SUGGESTIONS.map((x) => {
+              const sel = suggestionOn(x, prefs);
+              return <Chip key={x.name} testID={`basic-${x.keys[0]}`} label={x.name} selected={sel} onPress={() => set(x.keys, !sel)} />;
+            })}
+            {own.map((k) => (
+              <Chip key={k} testID={`basic-${k}`} label={`${ownName(k)} ✕`} selected onPress={() => { const f = foodOfName(k); set([k, ...(f && !sugKeys.has(f) ? [f] : [])], false); }} />
+            ))}
+          </Row>
+          <Row gap={8} style={{ flexWrap: 'nowrap' }}>
+            <TextInput value={name} onChangeText={setName} onSubmitEditing={add} placeholder="Weiteres, z. B. Sojasauce" accessibilityLabel="Küchenbasic hinzufügen" style={[inp, { flex: 1 }]} testID="kitchen-basics-input" />
+            <IconButton testID="kitchen-basics-add" icon="add" label="Küchenbasic hinzufügen" onPress={add} />
+          </Row>
+        </View>
+      )}
     </View>
   );
 }

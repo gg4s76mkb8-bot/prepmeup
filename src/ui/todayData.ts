@@ -50,6 +50,7 @@ export function useOpenPurchases(week: string): ShopDay[] {
       shopDay: plan?.shopDay,
       histamine: rulesOf(store.profile).histamine !== 'off',
       manual,
+              basics: store.profile.kitchenBasics,
       keepDays: fridgeDays(store.profile),
     });
     const by = new Map<number, ShopDay>();

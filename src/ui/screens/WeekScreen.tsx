@@ -15,7 +15,8 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { create } from 'zustand';
-import { DAY_LONG, DAY_SHORT, addDays, cookDayLabel, dayIndexToday, fmtDate, weekStartOf } from '../../domain/dates';
+import { DAY_LONG, DAY_SHORT, addDays, cookDayLabel, dayIndexToday, fmtDate, uid, weekStartOf } from '../../domain/dates';
+import { planWithChoice } from '../sheets/ShopChoiceSheet';
 import { recipeNutrition } from '../../domain/nutrition';
 import { dayBalance, dayHints, microGaps, plannable, poolInfo, suggestSupplement, supplementText, weekSummary } from '../../domain/planner';
 import { mealPrepPlan } from '../../domain/mealprep';
@@ -587,9 +588,9 @@ function SlotSheet({ day, slot }: { day: number; slot: Slot }) {
   const suggest = () => {
     const r = suggestFor(plan, day, slot);
     if (!r) return thenDo(() => ui.open({ type: 'picker', day, slot, mode: 'add' }));
-    store.addEntry(week, kind, day, slot, r.id, isBatch(r) ? batchServings(r, 1) : 1);
     close();
-    ui.showToast(`${r.title} am ${DAY_LONG[day]} eingeplant`);
+    const entry = { id: uid('e'), day, slot, recipeId: r.id, servings: isBatch(r) ? batchServings(r, 1) : 1, pinned: false };
+    thenDo(() => planWithChoice({ week, kind, entry, commit: (e) => store.addPlanEntry(week, kind, e) }));
   };
   return (
     <Sheet visible title={`${SLOT_LABEL[slot]} · ${DAY_LONG[day]}`} onClose={close} testID="slot-sheet">
@@ -910,7 +911,7 @@ function DraftSheet() {
         {hasAccepted ? 'Bis zur Übernahme gilt dein bisheriger Plan.' : 'Der Entwurf ist noch nicht übernommen.'} Fixierte Mahlzeiten bleiben bei einem neuen Vorschlag erhalten.
       </Text>
       <View style={{ gap: 2 }}>
-        <SheetOption testID="accept-draft" icon="checkmark-circle-outline" label="Plan übernehmen" sub="Wird zu deinem Wochenplan und zur Einkaufsliste" onPress={() => { store.acceptDraft(week); ui.setView('accepted'); close(); ui.showToast('Wochenplan übernommen'); }} />
+        <SheetOption testID="accept-draft" icon="checkmark-circle-outline" label="Plan übernehmen" sub="Wird zu deinem Wochenplan und zur Einkaufsliste" onPress={() => { store.acceptDraft(week); ui.setView('accepted'); close(); thenDo(() => ui.open({ type: 'shopChoice', mode: 'week', week, scope: 'me', kind: 'accepted' })); }} />
         <SheetOption testID="propose-week" icon="refresh" label="Woche neu vorschlagen" sub="Fixierte Mahlzeiten bleiben" onPress={() => { store.proposeWeek(week); ui.setView('draft'); close(); ui.showToast('Neuer Vorschlag – fixierte Mahlzeiten bleiben'); }} />
         <SheetOption testID="draft-edit" icon="create-outline" label="Entwurf bearbeiten" sub="Mahlzeiten antippen, tauschen oder fixieren" onPress={close} />
         {hasAccepted && <SheetOption testID="show-accepted" icon="calendar-outline" label="Bisherigen Plan ansehen" onPress={() => { ui.setView('accepted'); close(); }} />}

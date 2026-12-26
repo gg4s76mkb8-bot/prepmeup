@@ -3,7 +3,8 @@ import { portionWord } from '../../domain/cake';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { DAY_LONG, DAY_SHORT, cookDayLabel } from '../../domain/dates';
+import { DAY_LONG, DAY_SHORT, cookDayLabel, uid } from '../../domain/dates';
+import { planWithChoice } from './ShopChoiceSheet';
 import { recipeNutrition } from '../../domain/nutrition';
 import { BatchFactor, batchFactor, batchServings, entryIntake, isBatch } from '../../domain/quantity';
 import { BatchToggle } from '../moments';
@@ -96,11 +97,14 @@ export function PickerSheet({ s }: { s: Extract<SheetState, { type: 'picker' }> 
     if (s.mode === 'swap' && s.entryId) {
       store.swapEntry(week, kind, s.entryId, r.id);
       store.setServings(week, kind, s.entryId, servings);
+      // neue Zutaten: Standardauswahl
+      store.patchEntry(week, kind, s.entryId, { shop: undefined });
       ui.showToast(`Getauscht: ${r.title}`);
     } else {
       // Rezeptmenge (Salat, Dip, Platte): Originalmenge – Verzehrmenge in g optional im Eintrag
-      store.addEntry(week, kind, day, slot, r.id, isBatch(r) ? batchServings(r, 1) : servings);
-      ui.showToast(`${r.title} am ${DAY_LONG[day]} eingeplant`);
+      // erst die Einkaufsauswahl bestätigen, dann einplanen
+      const entry = { id: uid('e'), day, slot, recipeId: r.id, servings: isBatch(r) ? batchServings(r, 1) : servings, pinned: false };
+      return planWithChoice({ week, kind, entry, commit: (e) => store.addPlanEntry(week, kind, e) });
     }
     ui.close();
   };
@@ -192,6 +196,7 @@ export function EntrySheet({ s }: { s: Extract<SheetState, { type: 'entry' }> })
         <Button icon="swap-horizontal" label="Austauschen" kind="soft" onPress={() => ui.open({ type: 'picker', day: e.day, slot: e.slot, mode: 'swap', entryId: e.id })} testID="entry-swap" />
         <Button testID="entry-pin" icon={e.pinned ? 'lock-closed' : 'lock-open-outline'} label={e.pinned ? 'Fixierung lösen' : 'Fixieren'} kind="soft" onPress={() => store.togglePin(week, kind, e.id)} />
         <Button icon="book-outline" label="Rezept ansehen" kind="ghost" onPress={() => { ui.close(); ui.push({ name: 'recipe', id: e.recipeId, servings: e.servings }); }} />
+        <Button testID="entry-shop" icon="cart-outline" label="Einkaufsauswahl bearbeiten" kind="soft" onPress={() => ui.open({ type: 'shopChoice', mode: 'edit', week, scope: 'me', kind, entryId: e.id })} />
       </Row>
       <View style={{ gap: S.sm, backgroundColor: C.card, padding: S.md, borderRadius: R.md }}>
         <Text style={F.h3}>Verschieben oder kopieren nach</Text>

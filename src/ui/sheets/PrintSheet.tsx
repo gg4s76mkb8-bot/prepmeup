@@ -47,6 +47,7 @@ export function PrintSheet() {
               shopDay: plan.shopDay,
               histamine: rulesOf(store.profile).histamine !== 'off',
               manual,
+              basics: store.profile.kitchenBasics,
             });
             const order = PRINT_PAGES.map((p) => p.id).filter((p) => pages.includes(p));
             const ok = await printDocument(printHtml(order, plan, store.recipes, store.profile, items));

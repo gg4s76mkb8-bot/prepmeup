@@ -1,7 +1,7 @@
 import { Share, Platform } from 'react-native';
 import { create } from 'zustand';
 import { currentWeekStart, PlanKind } from '../store/store';
-import { Slot } from '../domain/types';
+import { PlanEntry, Slot } from '../domain/types';
 import { dayIndexToday } from '../domain/dates';
 import { RecipeDraft } from '../domain/instagram';
 
@@ -62,7 +62,11 @@ export type SheetState =
   | { type: 'adapt'; recipeId: string; slot?: Slot }
   | { type: 'profileEdit' }
   | { type: 'lunchbox'; memberId: string }
-  | { type: 'deleteAccount' };
+  | { type: 'deleteAccount' }
+  /** Einkaufsauswahl: beim Einplanen (plan), nachträglich (edit) oder für die ganze Woche (week) */
+  | { type: 'shopChoice'; mode: 'plan'; week: string; scope: 'me' | 'family'; kind: PlanKind; entry: PlanEntry; commit: (e: PlanEntry) => void }
+  | { type: 'shopChoice'; mode: 'edit'; week: string; scope: 'me' | 'family'; kind: PlanKind; entryId: string }
+  | { type: 'shopChoice'; mode: 'week'; week: string; scope: 'me' | 'family'; kind: PlanKind };
 
 interface UiState {
   tab: Tab;

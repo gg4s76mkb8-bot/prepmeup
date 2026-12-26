@@ -1,3 +1,4 @@
+import { foodKeyOf } from '../foods';
 import { convertTo } from '../alternatives';
 import { suggestAmount, toTasteFits } from '../amountSuggest';
 import { parseCaption, parseIngredientLine, unglue } from '../instagram';
@@ -79,9 +80,16 @@ describe('„Nach Gefühl“', () => {
 
   it('Einkaufsliste: ohne erfundene Menge', () => {
     const plan = { weekStart: '2026-12-21', entries: [{ id: 'e', day: 0, slot: 'breakfast' as const, recipeId: 'r1', servings: 2, pinned: false }], batches: [], createdAt: 1, auto: false };
-    const items = buildShoppingList(plan, { r1: recipe([oel, ei]) }, [], {});
+    // Öl ist ein Küchenbasic: ohne Auswahl nur „Vorrat prüfen“ …
+    const basic = buildShoppingList(plan, { r1: recipe([oel, ei]) }, [], {}).find((i) => /Olivenöl/.test(i.name))!;
+    expect([basic.basic, basic.needsPurchase]).toEqual([true, false]);
+    // … ausdrücklich gewählt: auf die Liste – ohne erfundene Menge
+    const key = foodKeyOf(oel);
+    const chosen = { ...plan, entries: [{ ...plan.entries[0], shop: { add: [key] } }] };
+    const items = buildShoppingList(chosen, { r1: recipe([oel, ei]) }, [], {});
     const o = items.find((i) => /Olivenöl/.test(i.name))!;
     expect(o).toBeDefined();
+    expect(o.needsPurchase).toBe(true);
     expect(o.amountMissing).toBe(false);
     expect(o.lines).toHaveLength(0);
     expect(itemQtyText(o)).toBe('nach Gefühl');

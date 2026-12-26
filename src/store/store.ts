@@ -81,6 +81,10 @@ export interface AppState {
   discardDraft: (weekStart: string) => void;
 
   addEntry: (w: string, kind: PlanKind, day: number, slot: Slot, recipeId: string, servings?: number) => void;
+  /** vollständigen Planeintrag hinzufügen (z. B. mit bestätigter Einkaufsauswahl) */
+  addPlanEntry: (w: string, kind: PlanKind, e: PlanEntry) => void;
+  /** Meal-Prep-Charge teilweise ändern (z. B. Einkaufsauswahl) */
+  patchBatch: (w: string, kind: PlanKind, id: string, patch: Partial<PrepBatch>) => void;
   removeEntry: (w: string, kind: PlanKind, id: string) => void;
   moveEntry: (w: string, kind: PlanKind, id: string, day: number, slot: Slot) => void;
   copyEntry: (w: string, kind: PlanKind, id: string, day: number, slot: Slot) => void;
@@ -393,6 +397,8 @@ export const useStore = create<AppState>()(
 
         addEntry: (w, kind, day, slot, recipeId, servings = 1) =>
           mutate(w, kind, (p) => ({ ...p, entries: [...p.entries, { id: uid('e'), day, slot, recipeId, servings, pinned: false }] })),
+        addPlanEntry: (w, kind, e) => mutate(w, kind, (p) => ({ ...p, entries: [...p.entries, e] })),
+        patchBatch: (w, kind, id, patch) => mutate(w, kind, (p) => ({ ...p, batches: p.batches.map((b) => (b.id === id ? { ...b, ...patch } : b)) })),
         removeEntry: (w, kind, id) => editEntry(w, kind, id, () => null),
         moveEntry: (w, kind, id, day, slot) => editEntry(w, kind, id, (e) => ({ ...e, day, slot })),
         copyEntry: (w, kind, id, day, slot) =>

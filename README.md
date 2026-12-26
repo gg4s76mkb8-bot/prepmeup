@@ -413,6 +413,28 @@ Hinweis: Die Referenzwerte für Kinder (Energie, Protein, Portionsgrößen nach 
 - **Neue Kategorien:** Vorratsprodukte, Haushalt, Drogerie & Hygiene, Tierbedarf (bestehende bleiben).
 - **Drucken/PDF:** kompakt mit Haken, Gesamtmenge, Rezeptzuordnung, Kaufhinweis und eigenen Artikeln – ohne Vorrats- und Packungsdetails.
 
+### Intelligente Zutatenauswahl: „Was brauchst du noch?“
+
+![Einkaufsauswahl](docs/screenshots/60-einkaufsauswahl.png)
+
+Beim Einplanen eines Rezepts (Rezept wählen, Vorschlag, Familienwoche) öffnet sich ein kompaktes Bottom Sheet mit Rezeptfoto, Name und Portionen. Die Zutaten sind für die geplante Menge berechnet und in zwei Bereiche geteilt:
+
+- **Das brauchst du:** reguläre Zutaten, vorausgewählt. Was du schon hast, wählst du einfach ab.
+- **Das hast du vielleicht zu Hause:** Küchenbasics wie Salz, Pfeffer, Gewürze, Öl, Essig, Senf, Brühe und Leitungswasser. Sie sind nicht ausgewählt und kommen nur auf die Liste, wenn du sie antippst.
+
+Die ganze Zeile ist antippbar. Jeder Bereich lässt sich einklappen und hat „Alle auswählen“ bzw. „Auswahl aufheben“. Der Button bleibt unten sichtbar und zählt mit („4 Zutaten zur Einkaufsliste“). Erst die Bestätigung plant das Rezept ein; Schließen bricht ab.
+
+- **Vorrat:** Was nachweislich im Vorrat liegt, wird nicht gekauft (Haus-Symbol, z. B. „2 Stück im Vorrat“). Bei teilweisem Vorrat ist nur die fehlende Menge vorausgewählt („300 g Hackfleisch · 200 g im Vorrat“). Andere Rezepte der Woche teilen sich denselben Vorrat. Die Annahme „vermutlich zu Hause“ erzeugt nie einen Vorratsbestand.
+- **Wasser:** Leitungswasser wird nie eingekauft. Mineral- oder Flaschenwasser ist ein normaler Artikel.
+- **Meine Küchenbasics** (Einkauf → Vorrat, aufklappbar): Hier legst du fest, was du normalerweise zu Hause hast, z. B. Mehl, Haferflocken, Paniermehl, Reis, oder eigene Einträge wie „Sojasauce“. Voreinstellungen wie Senf lassen sich abwählen. Gespeichert wird im Profil, also im Nutzerkonto. Eine einmalige Abwahl beim Einplanen macht nichts dauerhaft zum Küchenbasic.
+- **Gespeichert** wird je eingeplantem Rezept (Meal Prep: je Charge), wie der Wochenplan synchronisiert, auch in Prepmeup Family. Gespeichert werden nur Zutaten, keine Mengen. Ändern sich Portionen oder Rezeptmenge, passen sich die Einkaufsmengen an; Abgewähltes kommt nicht ungefragt zurück. Spätere Änderungen an den Küchenbasics verändern bestätigte Auswahlen nicht.
+- **Nachträglich:** Drei-Punkte-Menü einer Mahlzeit → „Einkaufsauswahl bearbeiten“, z. B. wenn das Olivenöl leer ist.
+- **Automatische Wochenplanung:** Nach „Plan übernehmen“ erscheint eine gemeinsame Auswahl für die ganze Woche, ebenfalls in beiden Bereichen und mit einer einzigen Bestätigung.
+- **Einkaufsliste, Bring!-Export, Druck:** Nur ausgewählte und noch benötigte Zutaten. Gleiche Zutaten aus mehreren Rezepten werden zusammengeführt und nur die ausgewählten Mengen addiert; Rezeptzuordnung und Einkaufstage bleiben. Unter „Planungshinweise“ stehen „Vermutlich zu Hause“ und „Diesmal zu Hause (abgewählt)“.
+- Rezepte und Nährwerte behalten immer alle Zutaten.
+
+Tests: `src/domain/__tests__/shopChoice.test.ts`, `e2e/shopchoice.e2e.js` (`npm run test:e2e-shopchoice`).
+
 ### Einkaufsliste (Aufbau)
 
 1. „Einkaufsliste“ mit Drei-Punkte-Menü (Liste teilen, An Bring! übertragen, Drucken, Als PDF exportieren)
