@@ -1,5 +1,3 @@
-import { SortableList } from '../SortableList';
-import { moveItem } from '../../domain/move';
 import { Ionicons } from '@expo/vector-icons';
 import { CAKE_LABEL, CAKE_PIECES } from '../../domain/cake';
 import * as Clipboard from 'expo-clipboard';
@@ -11,22 +9,23 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { OCR_AVAILABLE, mergeShots, recognizeImages } from '../ocr';
 import { applyAlternatives, profileVerdict } from '../../domain/alternatives';
-import { KINDS, KIND_LABEL, RecipeKind, classifyRecipe, confirmedCategories, openCategories, slotsOfKinds, suggestKinds } from '../../domain/classify';
+import { CatId, DIET_CATS, KIND_LABEL, RecipeKind, classifyRecipe, confirmedCategories, dietConflicts, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { uid } from '../../domain/dates';
-import { fetchInstagramOEmbed, ideaFromLink } from '../../domain/instagram';
+import { UnclearLine, fetchInstagramOEmbed, ideaFromLink, parseIngredientLine } from '../../domain/instagram';
 import { computeNeeds } from '../../domain/needs';
 import { Recipe, Unit } from '../../domain/types';
 import { planAfterSave } from '../hooks';
-import { TO_TASTE, amountMissing, fmtAmount, noFixedAmount } from '../../domain/units';
+import { amountMissing, fmtAmount, fmtIngredientLine, noFixedAmount } from '../../domain/units';
 import { matchFood } from '../../domain/foods';
 import { AmountFixCard } from '../AmountFix';
-import { BatchNutritionCard, MomentPicker } from '../moments';
+import { BatchNutritionCard } from '../moments';
+import { AddLink, DietChips, FoodMapList, Fold, IngLine, KindChips, ListCard, OpenItem, ReviewStatus, SectionHead, StepItem, StepList, useJump, useUndo } from '../recipeForm';
 import { Moments, cleanMoments, suggestMoments } from '../../domain/moments';
 import { isBatch } from '../../domain/quantity';
 import { ImportError, ImportFailure, WebDraft, detectSource, draftFromText, extractUrl, importFromUrl, siteName } from '../../domain/webImport';
 import { useFamily } from '../../store/family';
 import { useStore } from '../../store/store';
-import { Button, IconButton, Chip, Field, Notice, Row, Sheet, Stepper, Tag } from '../components';
+import { AutoGrowInput, Button, IconButton, Chip, Field, Notice, Row, Sheet, Stepper } from '../components';
 import { FoodThumb } from '../FoodThumb';
 import { useAllRecipes, useFamilyCtx, useRules } from '../people';
 import { bringDeepTarget, bringOriginalUrl, findDuplicate, isBringLink, isBringShortLink } from '../../domain/bring';
@@ -69,7 +68,7 @@ const FAIL_TEXT: Record<ImportError | 'instagram', string> = {
 
 const toRecipe = (
   d: WebDraft,
-  o: { title: string; servings: number; photo?: string; kinds: RecipeKind[]; catOverrides?: Recipe['catOverrides']; moments?: Moments },
+  o: { title: string; servings: number; photo?: string; kinds: RecipeKind[]; catOverrides?: Recipe['catOverrides']; moments?: Moments; presentation?: Recipe['presentation']; notes?: string[] },
   now = Date.now(),
 ): Recipe => ({
   id: uid('r'),
@@ -77,7 +76,7 @@ const toRecipe = (
   photoUri: o.photo,
   photoCandidates: d.photoCandidates.length > 1 ? d.photoCandidates : undefined,
   servings: o.servings,
-  ingredients: d.ingredients.map(({ issues: _i, raw: _r, ...rest }) => rest),
+  ingredients: d.ingredients.filter((i) => i.name.trim()).map(({ issues: _i, raw: _r, ...rest }) => rest),
   steps: d.steps,
   minutes: d.minutes,
   category: o.kinds[0] ? KIND_LABEL[o.kinds[0]] : 'Sonstiges',
@@ -90,6 +89,8 @@ const toRecipe = (
   catOverrides: o.catOverrides,
   moments: cleanMoments(o.moments),
   occasion: o.kinds.includes('finger') ? { finger: true } : undefined,
+  presentation: o.presentation,
+  notes: o.notes?.length ? o.notes : undefined,
   createdAt: now,
   updatedAt: now,
 });
@@ -194,14 +195,24 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const [ocrStep, setOcrStep] = useState<number | undefined>();
   const [partial, setPartial] = useState<WebDraft | undefined>();
   const [draft, setDraft] = useState<WebDraft | undefined>();
-  // Zutat, deren Menge gerade in der Prüfansicht ergänzt/korrigiert wird
+  // genau eine Zutat bzw. ein Schritt ist zur Bearbeitung geöffnet
   const [editIng, setEditIng] = useState<string | undefined>();
+  const [openStep, setOpenStep] = useState<string | undefined>();
   const draftIng = (id: string) => draft?.ingredients.find((x) => x.id === id);
-  // stabile Schlüssel der Zubereitungsschritte (Verschieben per Ziehgriff)
-  const [stepKeys, setStepKeys] = useState<string[]>([]);
-  useEffect(() => {
-    if (draft && stepKeys.length !== draft.steps.length) setStepKeys(draft.steps.map(() => uid('s')));
-  }, [draft, stepKeys.length]);
+  // Zubereitungsschritte mit stabilen Schlüsseln (Bearbeiten, Verschieben per Ziehgriff)
+  const [stepItems, setStepItems] = useState<StepItem[]>([]);
+  // nicht eindeutig zugeordnete Zeilen und sonstige Rezeptinformationen
+  const [unclear, setUnclear] = useState<UnclearLine[]>([]);
+  const [notes, setNotes] = useState<string[]>([]);
+  const [ingOpen, setIngOpen] = useState(true);
+  const [stepsOpen, setStepsOpen] = useState(true);
+  const [presOpen, setPresOpen] = useState(false);
+  const [nutrOpen, setNutrOpen] = useState(false);
+  const [presText, setPresText] = useState('');
+  const [presPhotos, setPresPhotos] = useState<string[]>([]);
+  const [momentsOn, setMomentsOn] = useState(false);
+  const { ref: jumpRef, jump } = useJump();
+  const undo = useUndo('import-undo');
   const [title, setTitle] = useState('');
   const [titleH, setTitleH] = useState(36);
   const [servings, setServings] = useState(2);
@@ -241,6 +252,13 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     const sm = suggestMoments({ title: merged.title, tags: merged.tags ?? [], kinds: k });
     setSugMoments(sm);
     setMoments(sm ?? { occasions: [], types: [] });
+    // Genussmomente nur auf Wunsch: Vorschlag (✦) am Chip, Unterkategorien erst nach Auswahl
+    setMomentsOn(false);
+    setStepItems(merged.steps.map((text) => ({ id: uid('s'), text })));
+    setUnclear(merged.unclear ?? []);
+    setNotes(merged.notes ?? []);
+    setEditIng(undefined);
+    setOpenStep(undefined);
     setPicks({});
     setOverrides(undefined);
     setFail(undefined);
@@ -377,7 +395,18 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   // Salat, Dip, Snackplatte: feste Rezeptmenge (Original/doppelt) – keine Portionszahl nötig
   const batch = isBatch({ kinds });
   const sv = cake ? CAKE_PIECES : batch && !servingsSet ? 1 : servings;
-  const base = useMemo(() => (draft ? toRecipe(draft, { title, servings: sv, photo, kinds, catOverrides: overrides, moments }) : undefined), [draft, title, sv, photo, kinds, overrides, moments]);
+  const steps = useMemo(() => stepItems.map((x) => x.text.trim()).filter(Boolean), [stepItems]);
+  const presentation = presText.trim() || presPhotos.length ? { text: presText.trim() || undefined, photos: presPhotos.length ? presPhotos : undefined } : undefined;
+  const base = useMemo(
+    () => (draft ? toRecipe({ ...draft, steps }, { title, servings: sv, photo, kinds, catOverrides: overrides, moments: momentsOn ? moments : undefined, presentation, notes: [...notes, ...unclear.map((u) => u.text)] }) : undefined),
+    [draft, steps, title, sv, photo, kinds, overrides, moments, momentsOn, presText, presPhotos, notes, unclear], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const setOverride = (id: CatId, v: boolean | undefined) => {
+    const next = { ...(overrides ?? {}) };
+    if (v === undefined) delete next[id];
+    else next[id] = v;
+    setOverrides(Object.keys(next).length ? next : undefined);
+  };
   const verdict = useMemo(() => (base ? profileVerdict(base, rules) : undefined), [base, rules]);
   const pickList = Object.entries(picks).map(([ingredientId, opt]) => ({ ingredientId, opt }));
   const adapted = useMemo(() => (base && pickList.length ? applyAlternatives(base, pickList) : base), [base, picks]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -421,7 +450,104 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     ui.showToast('Als Rezeptidee gespeichert');
   };
 
-  const canSave = !!draft && draft.ingredients.length > 0 && kinds.length > 0 && !!title.trim() && (servingsSet || cake || batch);
+  // ── Zutaten ⇄ Zubereitung verschieben (ohne Textverlust, mit „Rückgängig“) ──
+  const snapshot = () => {
+    const d = draft;
+    const st = stepItems;
+    const un = unclear;
+    const no = notes;
+    const pk = picks;
+    return () => {
+      setDraft(d);
+      setStepItems(st);
+      setUnclear(un);
+      setNotes(no);
+      setPicks(pk);
+    };
+  };
+  const ingToStep = (id: string) => {
+    const ing = draftIng(id);
+    if (!ing || !draft) return;
+    const back = snapshot();
+    // vollständiger Originaltext der Zeile (Screenshot/Text), sonst die aktuelle Angabe
+    const text = (ing.raw ?? fmtIngredientLine(ing)).trim();
+    setDraft({ ...draft, ingredients: draft.ingredients.filter((x) => x.id !== id) });
+    setPicks((p) => {
+      const n = { ...p };
+      delete n[id];
+      return n;
+    });
+    setStepItems((cur) => [...cur, { id: uid('s'), text }]);
+    setEditIng(undefined);
+    setStepsOpen(true);
+    undo.offer('Zur Zubereitung verschoben', back);
+  };
+  const stepToIng = (item: StepItem) => {
+    if (!draft) return;
+    const back = snapshot();
+    // Menge, Einheit und Name neu erkennen – zur Bestätigung geöffnet
+    const ing = parseIngredientLine(item.text);
+    setStepItems((cur) => cur.filter((x) => x.id !== item.id));
+    setDraft({ ...draft, ingredients: [...draft.ingredients, ing] });
+    setOpenStep(undefined);
+    setIngOpen(true);
+    setEditIng(ing.id);
+    undo.offer('Zu den Zutaten verschoben', back);
+  };
+  const resolveUnclear = (u: UnclearLine, as: 'ing' | 'step' | 'info' | 'drop') => {
+    if (!draft) return;
+    const back = snapshot();
+    setUnclear((cur) => cur.filter((x) => x.id !== u.id));
+    if (as === 'ing') {
+      const ing = parseIngredientLine(u.text);
+      setDraft({ ...draft, ingredients: [...draft.ingredients, ing] });
+      setIngOpen(true);
+      if (amountMissing(ing)) setEditIng(ing.id);
+    } else if (as === 'step') setStepItems((cur) => [...cur, { id: uid('s'), text: u.text }]);
+    else if (as === 'info') setNotes((cur) => [...cur, u.text]);
+    undo.offer(as === 'drop' ? 'Zeile entfernt' : as === 'info' ? 'Als Rezeptinformation übernommen' : as === 'ing' ? 'Als Zutat übernommen' : 'Als Schritt übernommen', back);
+  };
+  const addIngredient = () => {
+    if (!draft) return;
+    const ing = { id: uid('i'), name: '', unit: 'Stück' as Unit, issues: [] as string[], raw: '' };
+    setDraft({ ...draft, ingredients: [...draft.ingredients, ing] });
+    setIngOpen(true);
+    setEditIng(ing.id);
+  };
+  const openAt = (key: string, then?: () => void) => {
+    then?.();
+    setTimeout(() => jump(key), 60);
+  };
+
+  // ── offene Angaben: immer aus dem aktuellen Bearbeitungsstand berechnet ──
+  const conflicts = useMemo(() => dietConflicts(cats), [cats]);
+  const openItems: OpenItem[] = !draft
+    ? []
+    : [
+        ...(!title.trim() ? [{ key: 'title', label: 'Rezeptname ergänzen', onPress: () => openAt('title') }] : []),
+        ...(!servingsSet && !cake && !batch ? [{ key: 'servings', label: 'Portionen festlegen', onPress: () => openAt('meta') }] : []),
+        ...(!kinds.length ? [{ key: 'kinds', label: 'Rezeptart wählen', onPress: () => openAt('kinds') }] : []),
+        ...(!draft.ingredients.length ? [{ key: 'ings', label: 'Zutaten ergänzen', onPress: () => openAt('ings', () => setIngOpen(true)) }] : []),
+        ...draft.ingredients
+          .filter((i) => amountMissing(i) || !i.name.trim())
+          .map((i) => ({ key: `ing-${i.id}`, label: i.name.trim() ? `Menge fehlt: ${i.name}` : 'Zutat ohne Namen', onPress: () => openAt(`ing-${i.id}`, () => { setIngOpen(true); setEditIng(i.id); }) })),
+        ...unclear.map((u) => ({ key: `u-${u.id}`, label: `Zuordnung prüfen: „${u.text.length > 40 ? `${u.text.slice(0, 40)}…` : u.text}“`, onPress: () => openAt('unclear') })),
+        ...conflicts.map((c) => ({ key: `diet-${c.id}`, label: `„${c.label}“ passt nicht zu den Zutaten`, onPress: () => openAt('diet') })),
+        ...(!steps.length ? [{ key: 'steps', label: 'Zubereitung ergänzen', onPress: () => openAt('steps', () => setStepsOpen(true)) }] : []),
+      ];
+
+  const pickPresPhoto = async () => {
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+      if (res.canceled || !res.assets[0]) return;
+      const ref = await savePhoto(res.assets[0].uri, { width: res.assets[0].width });
+      setPresPhotos((l) => (l.includes(ref) ? l : [...l, ref]));
+    } catch (e) {
+      ui.showToast(e instanceof Error ? e.message : 'Das Foto konnte nicht gespeichert werden.');
+    }
+  };
+
+  const canSave = !!draft && draft.ingredients.some((i) => i.name.trim()) && kinds.length > 0 && !!title.trim() && (servingsSet || cake || batch);
 
   return (
     <Sheet
@@ -432,7 +558,11 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
       scrollKey={wiz ? (savedId ? 'done' : phase === 'review' ? 'recipe' : wizStep) : phase}
       footer={
         savedId ? undefined : phase === 'review' ? (
-          <Button testID="import-save" big style={{ flexGrow: 1 }} label="Rezept speichern" kind="accent" disabled={!canSave} onPress={save} />
+          <>
+            {undo.bar}
+            <Button testID="import-save" big style={{ flexGrow: 1 }} label="Rezept speichern" kind="accent" disabled={!canSave} onPress={save} />
+            <Button testID="import-cancel" big label="Abbrechen" kind="ghost" onPress={ui.close} />
+          </>
         ) : wiz && wizStep === 'shots' ? (
           OCR_AVAILABLE ? (
             <Button
@@ -644,6 +774,8 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
       {phase === 'review' && !savedId && draft && base && adapted && verdict && (
         <View style={{ gap: S.lg }} testID="import-review">
           {wiz && <BackLink label="Text" onPress={() => { setPhase('link'); setWizStep('text'); }} />}
+          {/* 1. kompakter Importstatus */}
+          <ReviewStatus testID="import-check" headline="Rezept importiert" items={openItems} />
           {dup && (
             <Row testID="import-duplicate" gap={6} style={{ alignItems: 'center', flexWrap: 'wrap' }}>
               <Ionicons name="copy-outline" size={15} color={C.mark} accessibilityElementsHidden />
@@ -651,14 +783,14 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
               <Button testID="import-open-duplicate" small kind="soft" label="Vorhandenes öffnen" onPress={() => { ui.close(); ui.openRecipe(dup.id, { force: true }); }} />
             </Row>
           )}
-          {/* Foto (mit Quelle) + alternative Bildauswahl */}
+          {/* 2. Foto (mit Quelle) + Titel */}
           <View style={{ gap: S.sm }}>
             <View>
               {photo ? (
                 <RecipePhoto testID="import-photo" uri={photo} label={`Foto: ${title}`} style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 20, backgroundColor: C.sandDeep }} fallback={null} />
               ) : (
-                <View style={{ alignItems: 'center', backgroundColor: C.sandDeep, borderRadius: 20, paddingVertical: S.md }}>
-                  <FoodThumb recipe={base} size={140} radius={70} />
+                <View style={{ alignItems: 'center', backgroundColor: C.sandDeep, borderRadius: 20, paddingVertical: S.sm }}>
+                  <FoodThumb recipe={base} size={96} radius={48} />
                 </View>
               )}
               {draft.site && (
@@ -667,22 +799,21 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
                 </View>
               )}
             </View>
-            {(draft.photoCandidates.length > 1 || !photo) && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                {draft.photoCandidates.length > 1 &&
-                  draft.photoCandidates.map((u, i) => (
-                    <Pressable key={u} testID={`import-photo-${i}`} accessibilityRole="radio" aria-checked={u === photo} accessibilityLabel={`Bild ${i + 1}`} onPress={() => setPhoto(u)}>
-                      <RecipePhoto uri={u} style={{ width: 56, height: 56, borderRadius: 12, borderWidth: 3, borderColor: u === photo ? C.navy : 'transparent' }} fallback={null} />
-                    </Pressable>
-                  ))}
-                <Pressable testID="import-own-photo" accessibilityRole="button" accessibilityLabel="Eigenes Foto wählen" onPress={pickPhoto} style={{ width: 56, height: 56, borderRadius: 12, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' }}>
-                  <Ionicons name="camera-outline" size={22} color={C.navy} />
-                </Pressable>
-              </ScrollView>
-            )}
+            <Row gap={8} style={{ flexWrap: 'nowrap' }}>
+              {draft.photoCandidates.length > 1 &&
+                draft.photoCandidates.map((u, i) => (
+                  <Pressable key={u} testID={`import-photo-${i}`} accessibilityRole="radio" aria-checked={u === photo} accessibilityLabel={`Bild ${i + 1}`} onPress={() => setPhoto(u)}>
+                    <RecipePhoto uri={u} style={{ width: 48, height: 48, borderRadius: 10, borderWidth: 3, borderColor: u === photo ? C.navy : 'transparent' }} fallback={null} />
+                  </Pressable>
+                ))}
+              <Pressable testID="import-own-photo" accessibilityRole="button" accessibilityLabel={photo ? 'Anderes Foto wählen' : 'Foto hinzufügen'} onPress={pickPhoto} style={{ flexDirection: 'row', gap: 6, alignItems: 'center', minHeight: 44 }}>
+                <Ionicons name="camera-outline" size={18} color={C.navy} />
+                <Text style={[F.small, { color: C.navy }]}>{photo ? 'Foto ändern' : 'Foto hinzufügen'}</Text>
+              </Pressable>
+            </Row>
           </View>
 
-          <View style={{ gap: S.md }}>
+          <View ref={jumpRef('title')} style={{ gap: S.sm }}>
             <TextInput
               testID="import-title"
               accessibilityLabel="Rezeptname"
@@ -697,202 +828,250 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
               onContentSizeChange={(e) => setTitleH(Math.max(36, Math.ceil(e.nativeEvent.contentSize.height)))}
               style={{ fontFamily: FONT[700], fontSize: 30, lineHeight: 36, color: C.navy, padding: 0, letterSpacing: -0.4, height: titleH, textAlignVertical: 'top' }}
             />
-            <ConfirmedCats cats={confirmedCategories(cats)} testID="import-cats" />
-            {openCategories(cats).length > 0 && (
-              <Text style={[F.tiny, { color: C.muted }]} testID="import-cats-open">
-                {openCategories(cats).length} Merkmal{openCategories(cats).length === 1 ? '' : 'e'} nicht eindeutig – nach dem Speichern unter „Bearbeiten“ prüfen.
-              </Text>
-            )}
-            <Row gap={18} testID="import-meta" style={{ alignItems: 'center' }}>
-              {draft.minutes ? (
-                <Row gap={6} style={{ alignItems: 'center' }}>
-                  <Ionicons name="time-outline" size={19} color={C.navy} />
-                  <Text style={[F.body, F.num]}>{draft.minutes} Min.</Text>
-                </Row>
-              ) : null}
-              {cake ? (
-                <Row gap={6} style={{ alignItems: 'center' }}>
-                  <Ionicons name="pie-chart-outline" size={19} color={C.navy} />
-                  <Text style={[F.body, F.num]} testID="import-cake-pieces">{CAKE_LABEL}</Text>
-                </Row>
-              ) : batch ? (
-                <Row gap={6} style={{ alignItems: 'center' }}>
-                  <Ionicons name="albums-outline" size={19} color={C.navy} />
-                  <Text style={[F.body, F.num]} testID="import-batch">Rezeptmenge: Originalmenge{servingsSet ? ` (laut Quelle ${servings} Portionen)` : ''}</Text>
-                </Row>
-              ) : (
-              <Row gap={4} style={{ alignItems: 'center' }}>
-                <Ionicons name="people-outline" size={19} color={C.navy} />
-                <Stepper
-                  testID="import-servings"
-                  label="Portionen"
-                  value={servings}
-                  onChange={(v) => {
-                    setServings(v);
-                    setServingsSet(true);
-                  }}
-                  step={1}
-                  min={1}
-                  format={(v) => `${v} ${v === 1 ? 'Portion' : 'Portionen'}`}
-                />
-              </Row>
-              )}
-              {draft.site && !photo && <Text style={[F.small, { color: C.muted }]}>{draft.site}</Text>}
-            </Row>
-            {draft.missing.length > 0 && <Text style={[F.tiny, { color: C.ink }]}>Nicht in der Quelle: {draft.missing.join(', ')} – bitte prüfen.</Text>}
-            {!servingsSet && !cake && !batch && (
-              <Row gap={8}>
-                <Text style={[F.tiny, { color: C.ink, flex: 1 }]}>Portionszahl steht nicht in der Quelle – bitte festlegen.</Text>
-                <Button testID="import-servings-ok" small kind="soft" label={`${servings} passt`} onPress={() => setServingsSet(true)} />
-              </Row>
-            )}
-          </View>
-
-          {batch ? <BatchNutritionCard recipe={adapted} factor={1} testID="import-nutrition" /> : <NutritionFocus recipe={{ ...adapted, servings: sv }} need={{ protein: need.protein, kcal: need.kcal }} testID="import-nutrition" />}
-
-          <ProfileCard verdict={verdict} testID="import-status" />
-
-          <View style={{ gap: 6 }} testID="import-ingredients">
-            <Text style={F.h3}>{adapted.ingredients.some(amountMissing) ? 'Zutaten überprüfen' : 'Zutaten'}</Text>
-            {altSuggestions.length > 0 && <AltToggle testID="import-alts-toggle" on={altMode} onPress={() => { setAltMode(!altMode); setOpenAlt(undefined); }} />}
-            {adapted.ingredients.map((i) => {
-              const missing = amountMissing(i);
-              const flag = missing ? 'Menge fehlt' : !i.foodId ? 'Nährwerte unbekannt' : undefined;
-              // Menge, Einheit und Name unabhängig: nur geänderte Angaben werden übernommen
-              const saveAmount = (amount: number | undefined, unit: Unit, name?: string) => {
-                setDraft((d) =>
-                  d
-                    ? {
-                        ...d,
-                        ingredients: d.ingredients.map((x) => {
-                          if (x.id !== i.id) return x;
-                          const n = { ...x, amount: noFixedAmount(unit) ? undefined : amount, unit, issues: x.issues.filter((t) => !/menge|mengenangabe|belieben/i.test(t)) };
-                          if (name === undefined) return n;
-                          const food = matchFood(name);
-                          return { ...n, name, foodId: food?.id, issues: food ? n.issues.filter((t) => !/Nährwert/.test(t)) : n.issues };
-                        }),
-                      }
-                    : d,
-                );
-                setEditIng(undefined);
-              };
-              const removeIng = () => {
-                setDraft((d) => (d ? { ...d, ingredients: d.ingredients.filter((x) => x.id !== i.id) } : d));
-                setEditIng(undefined);
-              };
-              // fehlende Menge: kompakte Karte mit Menge, Einheit und unverbindlichem Vorschlag – direkt sichtbar
-              if (missing && draftIng(i.id))
-                return (
-                  <View key={i.id} testID={`import-ing-${i.id}`} style={{ gap: S.sm, paddingBottom: 6 }}>
-                    <AmountFixCard ing={draftIng(i.id)!} missing servings={sv} text={draft.steps.join('\n')} tid={i.id} onSave={saveAmount} onRemove={removeIng} />
-                  </View>
-                );
-              const alt = altFor[i.id];
-              const picked = picks[i.id];
-              const hints = mergeHints(picked?.props, ingredientHints(i, rules));
-              return (
-                <View key={i.id} testID={`import-ing-${i.id}`} style={{ gap: S.sm, borderBottomWidth: 1, borderBottomColor: C.line, paddingBottom: 6 }}>
-                  <Row style={{ flexWrap: 'nowrap', alignItems: 'center' }}>
-                    {/* Menge direkt hier ergänzen oder korrigieren (z. B. „Menge fehlt“ aus Bring!-Screenshots) */}
-                    <Pressable
-                      testID={`import-amount-${i.id}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={i.amount !== undefined ? `Menge von ${i.name} ändern: ${fmtAmount(i.amount, i.unit)}` : `Menge für ${i.name} ergänzen`}
-                      onPress={() => setEditIng(editIng === i.id ? undefined : i.id)}
-                      hitSlop={6}
-                      style={{ width: 92 }}
-                    >
-                      {noFixedAmount(i.unit) ? (
-                        <Ionicons name="create-outline" size={18} color={C.navy} />
-                      ) : i.amount !== undefined ? (
-                        <Text style={[F.body, F.num, { fontFamily: FONT[700], textDecorationLine: 'underline', textDecorationStyle: 'dotted' }]}>{fmtAmount(i.amount, i.unit)}</Text>
-                      ) : (
-                        <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 2, paddingHorizontal: 8, paddingVertical: 4, borderRadius: R.pill, borderWidth: 1.5, borderColor: C.navy }}>
-                          <Ionicons name="add" size={14} color={C.navy} />
-                          <Text style={{ fontFamily: FONT[700], fontSize: 13, color: C.navy }}>Menge</Text>
-                        </View>
-                      )}
-                    </Pressable>
-                    {/* Name antippen: Zutat, Menge und Einheit korrigieren */}
-                    <Pressable testID={`import-name-${i.id}`} accessibilityRole="button" accessibilityLabel={`${i.name} bearbeiten`} onPress={() => setEditIng(editIng === i.id ? undefined : i.id)} style={{ flex: 1 }}>
-                      <Text style={F.body}>
-                        {i.name}
-                        {noFixedAmount(i.unit) && <Text>{` – ${TO_TASTE}`}</Text>}
-                        {hints.length > 0 && <Text style={[F.small, { color: C.muted }]}>{'  '}{hintText(hints)}</Text>}
-                      </Text>
-                    </Pressable>
-                    {flag && <Tag label={flag} tone="warn" />}
-                    {alt && (altMode || picked) && (
-                      <IconButton testID={`import-alt-${i.id}`} icon={picked ? 'swap-horizontal' : 'swap-horizontal-outline'} bg={picked ? C.coast : undefined} label={`Alternative für ${alt.from} wählen${picked ? `, ersetzt durch ${picked.name}` : ''}`} onPress={() => setOpenAlt(openAlt === i.id ? undefined : i.id)} />
-                    )}
+            <ConfirmedCats cats={confirmedCategories(cats).filter((c) => !(DIET_CATS as readonly CatId[]).includes(c.id))} testID="import-cats" />
+            {/* 3. Menge bzw. Portionen und Zubereitungszeit */}
+            <View ref={jumpRef('meta')}>
+              <Row gap={14} testID="import-meta" style={{ alignItems: 'center' }}>
+                {draft.minutes ? (
+                  <Row gap={6} style={{ alignItems: 'center' }}>
+                    <Ionicons name="time-outline" size={18} color={C.navy} />
+                    <Text style={[F.body, F.num]}>{draft.minutes} Min.</Text>
                   </Row>
-                  {editIng === i.id && draftIng(i.id) && (
-                    <AmountFixCard key={i.id} ing={draftIng(i.id)!} missing={false} autoFocus servings={sv} text={draft.steps.join('\n')} tid={i.id} onSave={saveAmount} onRemove={removeIng} onCancel={() => setEditIng(undefined)} />
-                  )}
-                  {alt && openAlt === i.id && (
-                    <AltWheel
-                      s={alt}
-                      testID={`import-alt-wheel-${i.id}`}
-                      initial={picked ? optKey(picked) : alt.preferred !== undefined ? optKey(alt.options[alt.preferred]) : undefined}
-                      onConfirm={(o) => {
-                        setPicks((p) => {
-                          const n = { ...p };
-                          if (o.original) delete n[i.id];
-                          else n[i.id] = o;
-                          return n;
-                        });
-                        setOpenAlt(undefined);
+                ) : null}
+                {cake ? (
+                  <Row gap={6} style={{ alignItems: 'center' }}>
+                    <Ionicons name="pie-chart-outline" size={18} color={C.navy} />
+                    <Text style={[F.body, F.num]} testID="import-cake-pieces">{CAKE_LABEL}</Text>
+                  </Row>
+                ) : batch ? (
+                  <Row gap={6} style={{ alignItems: 'center' }}>
+                    <Ionicons name="albums-outline" size={18} color={C.navy} />
+                    <Text style={[F.body, F.num]} testID="import-batch">Rezeptmenge: Originalmenge{servingsSet ? ` (laut Quelle ${servings} Portionen)` : ''}</Text>
+                  </Row>
+                ) : (
+                  <Row gap={4} style={{ alignItems: 'center' }}>
+                    <Stepper
+                      testID="import-servings"
+                      label="Portionen"
+                      value={servings}
+                      onChange={(v) => {
+                        setServings(v);
+                        setServingsSet(true);
                       }}
+                      step={1}
+                      min={1}
+                      format={(v) => `${v} ${v === 1 ? 'Portion' : 'Portionen'}`}
                     />
-                  )}
-                </View>
-              );
-            })}
-          </View>
-          {draft.steps.length > 0 && (
-            <View style={{ gap: 8 }} testID="import-steps-list">
-              <Text style={F.h3}>Zubereitung</Text>
-              <SortableList
-                testID="import-steps-sort"
-                keys={stepKeys}
-                handleLabel={(i) => `Schritt ${i + 1} verschieben`}
-                onMove={(from, to) => {
-                  setStepKeys((k) => moveItem(k, from, to));
-                  setDraft((d) => (d ? { ...d, steps: moveItem(d.steps, from, to) } : d));
-                }}
-                renderItem={(i, handle) => (
-                  <Row gap={S.sm} style={{ flexWrap: 'nowrap', alignItems: 'center', backgroundColor: C.sand }}>
-                    <Text testID={`import-step-num-${i}`} style={[F.small, { fontFamily: FONT[800], color: C.navy, width: 20 }]}>{i + 1}</Text>
-                    <Text testID={`import-step-${i}`} style={[F.body, { flex: 1 }]}>{adapted.steps[i] ?? draft.steps[i]}</Text>
-                    {handle}
+                    {!servingsSet && <Button testID="import-servings-ok" small kind="soft" label={`${servings} passt`} onPress={() => setServingsSet(true)} />}
                   </Row>
                 )}
-              />
+              </Row>
+            </View>
+          </View>
+
+          {/* 4. Rezeptarten und Genussmomente */}
+          <View ref={jumpRef('kinds')}>
+            <KindChips
+              prefix="import"
+              kinds={kinds}
+              onKinds={setKinds}
+              moments={moments}
+              onMoments={setMoments}
+              momentsOn={momentsOn}
+              onMomentsOn={setMomentsOn}
+              all={Object.values(allRecipes)}
+              suggestedMoments={sugMoments}
+              momentsToggleID="import-moments"
+              pickerID="import-moments-picker"
+            />
+          </View>
+          {/* 5. Ernährungskennzeichnung */}
+          <View ref={jumpRef('diet')}>
+            <DietChips recipe={adapted} onOverride={setOverride} prefix="import" />
+          </View>
+          {verdict.status !== 'fits' && <ProfileCard verdict={verdict} testID="import-status" />}
+
+          {/* nicht eindeutig zugeordnete Zeilen */}
+          {unclear.length > 0 && (
+            <View ref={jumpRef('unclear')} testID="import-unclear" style={{ gap: S.sm }}>
+              <SectionHead title="Zuordnung prüfen" right={`${unclear.length} ${unclear.length === 1 ? 'Zeile' : 'Zeilen'}`} />
+              <ListCard>
+                {unclear.map((u, i) => (
+                  <View key={u.id} testID={`import-unclear-${i}`} style={{ gap: 6, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: C.line }}>
+                    <Text style={F.body}>{u.text}</Text>
+                    <Row gap={6}>
+                      <Chip testID={`import-unclear-${i}-ing`} label={`Zutat${u.guess === 'ingredient' ? ' ✦' : ''}`} onPress={() => resolveUnclear(u, 'ing')} />
+                      <Chip testID={`import-unclear-${i}-step`} label={`Zubereitungsschritt${u.guess === 'step' ? ' ✦' : ''}`} onPress={() => resolveUnclear(u, 'step')} />
+                      <Chip testID={`import-unclear-${i}-info`} label="Sonstige Information" onPress={() => resolveUnclear(u, 'info')} />
+                      <Chip testID={`import-unclear-${i}-drop`} label="Entfernen" onPress={() => resolveUnclear(u, 'drop')} />
+                    </Row>
+                  </View>
+                ))}
+              </ListCard>
             </View>
           )}
-          <Pressable
-            testID="import-edit"
-            accessibilityRole="button"
-            onPress={() => ui.open({ type: 'editor', planFor: s.planFor, draft: { ...draft, catOverrides: overrides, title, servings: cake ? CAKE_PIECES : servingsSet ? servings : batch ? 1 : draft.servings, photoUri: photo, kinds, mealTypes: slotsOfKinds(kinds), moments: cleanMoments(moments) } })}
-            style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}
-          >
-            <Ionicons name="create-outline" size={18} color={C.navy} />
-            <Text style={[F.small, { color: C.navy, textDecorationLine: 'underline' }]}>Zutaten oder Schritte korrigieren</Text>
-          </Pressable>
 
-          <View style={{ gap: S.md }} testID="import-kinds">
-            <Text style={[F.h2, { fontFamily: FONT[600] }]}>Rezeptart auswählen</Text>
-            <Row gap={8}>
-              {KINDS.map((k) => (
-                <PillChoice key={k} testID={`import-kind-${k}`} label={KIND_LABEL[k]} on={kinds.includes(k)} onPress={() => setKinds(kinds.includes(k) ? kinds.filter((x) => x !== k) : [...kinds, k])} />
+          {/* 6. kompakte Zutatenliste */}
+          <View ref={jumpRef('ings')} style={{ gap: S.sm }} testID="import-ingredients">
+            <SectionHead testID="import-ingredients-toggle" title="Zutaten" right={`${draft.ingredients.length} ${draft.ingredients.length === 1 ? 'Zutat' : 'Zutaten'} erkannt`} onPress={() => setIngOpen(!ingOpen)} open={ingOpen} />
+            {ingOpen && altSuggestions.length > 0 && <AltToggle testID="import-alts-toggle" on={altMode} onPress={() => { setAltMode(!altMode); setOpenAlt(undefined); }} />}
+            {ingOpen && (
+              <ListCard>
+                {draft.ingredients.map((di, idx) => {
+                  const i = adapted.ingredients.find((x) => x.id === di.id) ?? di;
+                  const missing = amountMissing(di);
+                  // Menge, Einheit und Name unabhängig: nur geänderte Angaben werden übernommen
+                  const saveAmount = (amount: number | undefined, unit: Unit, name?: string) => {
+                    setDraft((d) =>
+                      d
+                        ? {
+                            ...d,
+                            ingredients: d.ingredients.map((x) => {
+                              if (x.id !== di.id) return x;
+                              const n = { ...x, amount: noFixedAmount(unit) ? undefined : amount, unit, issues: x.issues.filter((t) => !/menge|mengenangabe|belieben/i.test(t)) };
+                              if (name === undefined) return n;
+                              const food = matchFood(name);
+                              return { ...n, name, foodId: food?.id, issues: food ? n.issues.filter((t) => !/Nährwert/.test(t)) : n.issues };
+                            }),
+                          }
+                        : d,
+                    );
+                    setEditIng(undefined);
+                  };
+                  const removeIng = () => {
+                    const back = snapshot();
+                    setDraft((d) => (d ? { ...d, ingredients: d.ingredients.filter((x) => x.id !== di.id) } : d));
+                    setEditIng(undefined);
+                    undo.offer('Zutat gelöscht', back);
+                  };
+                  const alt = altFor[di.id];
+                  const picked = picks[di.id];
+                  const hints = mergeHints(picked?.props, ingredientHints(i, rules));
+                  const open = editIng === di.id;
+                  return (
+                    <IngLine
+                      key={di.id}
+                      first={idx === 0}
+                      innerRef={jumpRef(`ing-${di.id}`)}
+                      testID={`import-ing-${di.id}`}
+                      amountTestID={`import-amount-${di.id}`}
+                      nameTestID={`import-name-${di.id}`}
+                      amount={noFixedAmount(i.unit) ? 'Nach Gefühl' : i.amount !== undefined ? fmtAmount(i.amount, i.unit) : ''}
+                      name={i.name || 'Neue Zutat'}
+                      hint={hints.length ? hintText(hints) : undefined}
+                      missing={missing}
+                      open={open || openAlt === di.id}
+                      onPress={() => {
+                        setEditIng(open ? undefined : di.id);
+                        setOpenAlt(undefined);
+                      }}
+                      right={
+                        alt && (altMode || picked) ? (
+                          <IconButton testID={`import-alt-${di.id}`} icon={picked ? 'swap-horizontal' : 'swap-horizontal-outline'} bg={picked ? C.coast : undefined} label={`Alternative für ${alt.from} wählen${picked ? `, ersetzt durch ${picked.name}` : ''}`} onPress={() => { setOpenAlt(openAlt === di.id ? undefined : di.id); setEditIng(undefined); }} />
+                        ) : undefined
+                      }
+                    >
+                      {open ? (
+                        <AmountFixCard key={di.id} ing={di} missing={missing} autoFocus={missing && !!di.name} servings={sv} text={steps.join('\n')} tid={di.id} onSave={saveAmount} onRemove={removeIng} onCancel={missing ? undefined : () => setEditIng(undefined)} onMoveToSteps={() => ingToStep(di.id)} />
+                      ) : alt && openAlt === di.id ? (
+                        <AltWheel
+                          s={alt}
+                          testID={`import-alt-wheel-${di.id}`}
+                          initial={picked ? optKey(picked) : alt.preferred !== undefined ? optKey(alt.options[alt.preferred]) : undefined}
+                          onConfirm={(o) => {
+                            setPicks((p) => {
+                              const n = { ...p };
+                              if (o.original) delete n[di.id];
+                              else n[di.id] = o;
+                              return n;
+                            });
+                            setOpenAlt(undefined);
+                          }}
+                        />
+                      ) : null}
+                    </IngLine>
+                  );
+                })}
+                <AddLink testID="import-add-ingredient" label="Zutat hinzufügen" onPress={addIngredient} />
+              </ListCard>
+            )}
+          </View>
+
+          {/* 7. nummerierte Zubereitungsschritte */}
+          <View ref={jumpRef('steps')} style={{ gap: S.sm }} testID="import-steps-list">
+            <SectionHead testID="import-steps-toggle" title="Zubereitung" right={`${steps.length} ${steps.length === 1 ? 'Schritt' : 'Schritte'} erkannt`} onPress={() => setStepsOpen(!stepsOpen)} open={stepsOpen} />
+            {stepsOpen && (
+              <ListCard>
+                <StepList
+                  testID="import-steps-sort"
+                  items={stepItems}
+                  display={pickList.length && base ? (t) => applyAlternatives({ ...base, steps: [t] }, pickList.map((p) => ({ ...p, opt: { ...p.opt, note: undefined, prep: undefined } }))).steps[0] ?? t : undefined}
+                  onChange={setStepItems}
+                  openId={openStep}
+                  setOpenId={(id) => {
+                    setOpenStep(id);
+                    if (id) setEditIng(undefined);
+                  }}
+                  onMoveToIngredients={stepToIng}
+                  stepTestID={(i) => `import-step-${i}`}
+                  numTestID={(i) => `import-step-num-${i}`}
+                />
+                <AddLink
+                  testID="import-add-step"
+                  label="Schritt hinzufügen"
+                  onPress={() => {
+                    const it = { id: uid('s'), text: '' };
+                    setStepItems((cur) => [...cur, it]);
+                    setOpenStep(it.id);
+                  }}
+                />
+              </ListCard>
+            )}
+          </View>
+
+          {notes.length > 0 && (
+            <View testID="import-notes" style={{ gap: 4 }}>
+              {notes.map((n, i) => (
+                <Text key={i} style={[F.small, { color: C.muted }]}>
+                  {n}
+                </Text>
               ))}
+            </View>
+          )}
+
+          {/* 8. Anrichten & Präsentieren */}
+          <Fold testID="import-presentation" title="Anrichten & Präsentieren" right={presText.trim() || presPhotos.length ? 'ergänzt' : 'optional'} open={presOpen} onToggle={() => setPresOpen(!presOpen)}>
+            <AutoGrowInput
+              testID="import-presentation-text"
+              value={presText}
+              onChangeText={setPresText}
+              placeholder="z. B. in einer flachen Schale mit Kräutern servieren …"
+              placeholderTextColor={C.placeholder}
+              accessibilityLabel="Anrichten und Präsentieren"
+              minHeight={64}
+              style={{ borderRadius: R.md, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, padding: 12, fontSize: 16, color: C.navy, fontFamily: FONT[500] }}
+            />
+            <Row gap={8}>
+              {presPhotos.map((u, i) => (
+                <Pressable key={u} testID={`import-pres-photo-${i}`} accessibilityRole="button" accessibilityLabel={`Präsentationsfoto ${i + 1} entfernen`} onPress={() => setPresPhotos(presPhotos.filter((x) => x !== u))}>
+                  <RecipePhoto uri={u} style={{ width: 64, height: 64, borderRadius: R.sm, backgroundColor: C.sandDeep }} fallback={null} />
+                </Pressable>
+              ))}
+              <Button testID="import-pres-photo" small kind="ghost" icon="image-outline" label="Foto zur Präsentation" onPress={pickPresPhoto} />
             </Row>
-          </View>
-          <View style={{ gap: S.sm }} testID="import-moments">
-            <Text style={[F.h2, { fontFamily: FONT[600] }]}>Genussmomente (optional)</Text>
-            <Text style={F.small}>{sugMoments ? 'Vorschlag aus Titel und Rezeptart (✦) – bitte bestätigen oder ändern.' : 'Für besondere Anlässe, Gastgeben und Buffet – erscheint zusätzlich unter „Genussmomente“.'}</Text>
-            <MomentPicker value={moments} onChange={setMoments} all={Object.values(allRecipes)} suggested={sugMoments} testID="import-moments-picker" />
-          </View>
+          </Fold>
+
+          {/* 9. Nährwerte & Berechnung – standardmäßig geschlossen */}
+          <Fold testID="import-nutrition-fold" title="Nährwerte & Berechnung" open={nutrOpen} onToggle={() => setNutrOpen(!nutrOpen)}>
+            {batch ? <BatchNutritionCard recipe={adapted} factor={1} testID="import-nutrition" /> : <NutritionFocus recipe={{ ...adapted, servings: sv }} need={{ protein: need.protein, kcal: need.kcal }} testID="import-nutrition" />}
+            <FoodMapList
+              testID="import-foods"
+              items={draft.ingredients.filter((i) => i.name.trim()).map((i) => ({ id: i.id, name: i.name, foodId: i.foodId }))}
+              onPick={(id, foodId) => setDraft((d) => (d ? { ...d, ingredients: d.ingredients.map((x) => (x.id === id ? { ...x, foodId, issues: x.issues.filter((t) => !/Nährwert/.test(t)) } : x)) } : d))}
+            />
+            <Text style={[F.tiny, { color: C.muted }]}>Berechnet aus der Lebensmitteldatenbank (BLS/USDA) je 100 g. „ca.“ = geschätzt oder unvollständig.</Text>
+          </Fold>
+
           {famOk && (
             <Row>
               <PillChoice testID="import-to-me" label="Meine Rezepte" on={!toFamily} onPress={() => setToFamily(false)} />

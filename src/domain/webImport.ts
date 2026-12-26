@@ -11,6 +11,19 @@
  */
 import { DraftIngredient, RecipeDraft, extractInstagramUrl, parseCaption, parseIngredientLine } from './instagram';
 import { amountMissing } from './units';
+import { guessLine } from './lineKind';
+
+/** Zutatenliste einer Website: eindeutige Handlungssätze gehören zur Zubereitung (nichts geht verloren) */
+function splitIngLines(lines: string[]): { ingredients: DraftIngredient[]; steps: string[] } {
+  const steps: string[] = [];
+  const ingredients: DraftIngredient[] = [];
+  for (const l of lines) {
+    const g = guessLine(l, { section: 'ing' });
+    if (g.kind === 'step' && !g.unsure) steps.push(l.trim());
+    else ingredients.push(parseIngredientLine(l));
+  }
+  return { ingredients, steps };
+}
 
 export type SourceKind = 'instagram' | 'pinterest' | 'web';
 
@@ -261,12 +274,12 @@ export function parseRecipeHtml(html: string, url: string): WebDraft {
     const r = findRecipe(j);
     if (!r) continue;
     const ingLines = (Array.isArray(r.recipeIngredient) ? r.recipeIngredient : Array.isArray(r.ingredients) ? r.ingredients : []).map((x) => str(x) ?? '').filter(Boolean);
-    const ingredients: DraftIngredient[] = ingLines.map((l) => parseIngredientLine(l));
+    const { ingredients, steps: extraSteps } = splitIngLines(ingLines);
     const minutes = isoMinutes(r.totalTime) ?? ((isoMinutes(r.prepTime) ?? 0) + (isoMinutes(r.cookTime) ?? 0) || undefined);
     return finish({
       title: (str(r.name) ?? meta(html, 'og:title') ?? '').trim(),
       ingredients,
-      steps: instructions(r.recipeInstructions),
+      steps: [...extraSteps, ...instructions(r.recipeInstructions)],
       servings: servingsOf(r.recipeYield),
       minutes,
       sourceUrl: url,
@@ -297,6 +310,8 @@ export function parseRecipeHtml(html: string, url: string): WebDraft {
     title: d?.title || title.replace(/\s*[|·–-]\s*(Instagram|Pinterest).*$/i, '').replace(/^.*? on Instagram:\s*/i, ''),
     ingredients: d?.ingredients ?? [],
     steps: d?.steps ?? [],
+    unclear: d?.unclear,
+    notes: d?.notes,
     servings: d?.servings,
     minutes: d?.minutes,
     sourceUrl: url,

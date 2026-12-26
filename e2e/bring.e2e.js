@@ -218,13 +218,16 @@ const num = (s) => Number(String(s).replace(/\./g, '').match(/(\d+(?:,\d+)?)/)[1
   await page.waitForTimeout(200);
   check((await id(`import-name-${eiId}`).innerText()).startsWith('Bio-Ei Größe M') && (await id(`import-amount-${eiId}`).innerText()).trim() === '2 Stück', 'Menge geändert, Name unverändert');
   // Salz: „Nach Gefühl“ als Vorschlag
-  const salzId = (await page.locator('[data-testid^="import-amount-name-"]').evaluateAll((els) => els.filter((e) => e.value === 'Salz').map((e) => e.getAttribute('data-testid'))))[0].replace('import-amount-name-', '');
+  const salzId = await rowId('Salz');
+  check((await id(`import-amount-${salzId}`).innerText()).trim() === 'Menge fehlt' && (await id(`import-amount-editor-${salzId}`).count()) === 0, 'Fehlende Menge: kompakte Zeile mit Hinweis, Bearbeitung zunächst geschlossen');
+  await id(`import-name-${salzId}`).click();
   check((await id(`import-amount-totaste-${salzId}`).count()) === 1, 'Salz: „Nach Gefühl“ wird vorgeschlagen');
   await id(`import-amount-totaste-${salzId}`).click();
   await page.waitForTimeout(200);
-  check(/Salz – nach Gefühl/.test(await id(`import-name-${salzId}`).innerText()), 'Salz – nach Gefühl');
+  check((await id(`import-amount-${salzId}`).innerText()).trim() === 'Nach Gefühl' && (await id(`import-name-${salzId}`).innerText()).startsWith('Salz'), 'Nach Gefühl · Salz');
   // Olivenöl: Einheit „nach Gefühl“ wählen ⇒ Zahlenfeld verschwindet, speichern ohne Zahl
-  const oelId = (await page.locator('[data-testid^="import-amount-name-"]').evaluateAll((els) => els.filter((e) => e.value === 'Olivenöl').map((e) => e.getAttribute('data-testid'))))[0].replace('import-amount-name-', '');
+  const oelId = await rowId('Olivenöl');
+  await id(`import-name-${oelId}`).click();
   check((await id(`import-amount-input-${oelId}`).count()) === 1, 'Olivenöl: Mengenfeld vorhanden');
   await id(`import-amount-unit-${oelId}`).click();
   await id(`import-amount-unit-${oelId}-nach Gefühl`).click();
@@ -232,7 +235,7 @@ const num = (s) => Number(String(s).replace(/\./g, '').match(/(\d+(?:,\d+)?)/)[1
   await shot('46-nach-gefuehl');
   await id(`import-amount-save-${oelId}`).click();
   await page.waitForTimeout(200);
-  check(/Olivenöl – nach Gefühl/.test(await id(`import-name-${oelId}`).innerText()), 'Olivenöl – nach Gefühl, ohne Fehlermeldung');
+  check((await id(`import-amount-${oelId}`).innerText()).trim() === 'Nach Gefühl' && !(await id('import-check').innerText()).includes('Olivenöl'), 'Nach Gefühl · Olivenöl, ohne Fehlermeldung');
   // Knoblauch-Mengen etc. vollständig ⇒ speichern
   if (await id('import-servings-ok').count()) await id('import-servings-ok').click();
   if (!(await id('import-save').isEnabled()) && (await id('import-kind-breakfast').count())) await id('import-kind-breakfast').click();
@@ -249,18 +252,26 @@ const num = (s) => Number(String(s).replace(/\./g, '').match(/(\d+(?:,\d+)?)/)[1
   check(/Salz – nach Gefühl/.test(detail) && /Olivenöl – nach Gefühl/.test(detail), 'Rezept: „Salz – nach Gefühl“, „Olivenöl – nach Gefühl“');
   check(/ca\./.test(await id('protein-per-serving').innerText()) || /unvollständig/.test(detail), 'Nährwerte als unvollständig gekennzeichnet (Öl nicht quantifiziert)');
   await shot('48-rezept-nach-gefuehl');
-  // Editor: kein Zahlenfeld bei „nach Gefühl“, Name frei änderbar
+  // Editor: gleiche kompakte Zeilen – eine Zutat geöffnet, kein Zahlenfeld bei „nach Gefühl“, Name frei änderbar
   await id('recipe-edit').click();
-  await id('ing-name-0').waitFor();
-  const names = await page.locator('[data-testid^="ing-name-"]').evaluateAll((els) => els.map((e) => e.value));
+  await id('ing-label-0').waitFor();
+  const names = await page.locator('[data-testid^="ing-label-"]').evaluateAll((els) => els.map((e) => e.innerText.trim()));
   const si = names.indexOf('Salz');
-  check(si >= 0 && (await id(`ing-amount-${si}`).count()) === 0 && (await id(`ing-unit-${si}`).innerText()).includes('nach Gefühl'), 'Editor: „nach Gefühl“ ohne Mengenfeld');
+  check(si >= 0 && (await id(`ing-row-${si}`).innerText()).trim() === 'Nach Gefühl' && (await page.locator('[data-testid^="ing-name-"]').count()) === 0, 'Editor: kompakte Zeilen, „Nach Gefühl · Salz“, keine offenen Eingabefelder');
+  await id(`ing-row-${si}`).click();
+  check((await id(`ing-amount-${si}`).count()) === 0 && (await id(`ing-unit-${si}`).innerText()).includes('nach Gefühl'), 'Editor: „nach Gefühl“ ohne Mengenfeld');
   const fi = names.indexOf('Feta');
+  await id(`ing-row-${fi}`).click();
+  check((await page.locator('[data-testid^="ing-edit-"]').count()) === 1, 'Editor: immer nur eine Zutat geöffnet');
+  const scrollBefore = await page.evaluate(() => Math.max(...[...document.querySelectorAll('div')].map((d) => d.scrollTop)));
   await id(`ing-name-${fi}`).fill('Feta natur');
   check((await id(`ing-amount-${fi}`).inputValue()) === '200', 'Editor: Name ändern lässt Menge unverändert');
   await id(`ing-unit-${fi}`).click();
   await id(`unit-${fi}-nach Gefühl`).click();
   check((await id(`ing-amount-${fi}`).count()) === 0, 'Editor: „nach Gefühl“ blendet Mengenfeld aus');
+  await id(`ing-done-${fi}`).click();
+  const scrollAfter = await page.evaluate(() => Math.max(...[...document.querySelectorAll('div')].map((d) => d.scrollTop)));
+  check(scrollAfter > 0 && Math.abs(scrollAfter - scrollBefore) < 400, `Editor: Scrollposition bleibt beim Bearbeiten erhalten (${scrollBefore} → ${scrollAfter})`);
   await id('editor-save').click();
   await id('recipe-detail').waitFor();
   const om2 = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes).find((r) => r.title === 'Feta-Omelett'));

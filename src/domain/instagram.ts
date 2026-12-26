@@ -2,6 +2,7 @@ import { matchFood } from './foods';
 import { uid } from './dates';
 import { Ingredient, Recipe, Slot, UNITS, Unit } from './types';
 import { TO_TASTE, amountMissing, parseAmount } from './units';
+import { LineKind, guessLine, lineScore } from './lineKind';
 
 const IG_RE = /https?:\/\/(?:www\.)?(?:instagram\.com|instagr\.am)\/(?:[A-Za-z0-9_.]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)[^\s]*/i;
 
@@ -46,6 +47,18 @@ export interface RecipeDraft {
   /** Herkunft für die Importinfo */
   from?: 'instagram' | 'web' | 'pinterest' | 'text';
   site?: string;
+  /** nicht eindeutig zuordenbare Zeilen – „Zuordnung prüfen“ (Zutat, Schritt, Information oder entfernen) */
+  unclear?: UnclearLine[];
+  /** sonstige Rezeptinformationen (Tipps, Hinweise) */
+  notes?: string[];
+}
+
+export interface UnclearLine {
+  id: string;
+  /** vollständiger Originaltext */
+  text: string;
+  /** wahrscheinlichste Zuordnung */
+  guess: LineKind;
 }
 
 const UNIT_WORDS: [RegExp, Unit][] = [
@@ -193,6 +206,9 @@ export function parseCaption(text: string, sourceUrl?: string): RecipeDraft {
     .filter(Boolean);
   const ingredients: DraftIngredient[] = [];
   const steps: string[] = [];
+  const unclear: UnclearLine[] = [];
+  const notes: string[] = [];
+  let prev: LineKind | undefined;
   let title = '';
   let mode: 'intro' | 'ing' | 'steps' | 'skip' = 'intro';
   let servings: number | undefined;
@@ -220,6 +236,8 @@ export function parseCaption(text: string, sourceUrl?: string): RecipeDraft {
     }
     const tm = line.match(/(\d+)\s*(min|minuten|minutes)\b/i);
     if (tm && minutes === undefined && mode !== 'steps') minutes = Number(tm[1]);
+    // reine Zeitangabe („30 Min.“, „Zubereitungszeit: 45 Minuten“) ist weder Zutat noch Schritt
+    if (/^(?:(?:zubereitungs|arbeits|gesamt|koch|back)?zeit\s*:?\s*)?(?:ca\.?\s*)?\d+\s*(?:min|minuten|minutes|std|stunden?|h)\.?$/i.test(line)) continue;
     if (ING_HEAD.test(line)) {
       mode = 'ing';
       const after = line.replace(ING_HEAD, '').replace(/^[^A-Za-z0-9äöüÄÖÜ½¼¾]*(\(.*?\))?[:\s]*/, '').trim();
@@ -241,22 +259,57 @@ export function parseCaption(text: string, sourceUrl?: string): RecipeDraft {
       if (after.length > 3) steps.push(after);
       continue;
     }
-    const numbered = line.match(/^(\d+)[.)]\s+(.+)$/);
-    if (mode === 'steps' || (numbered && !looksLikeIngredient(numbered[2]) && numbered[2].length > 25)) {
-      mode = 'steps';
-      if (numbered) steps.push(numbered[2]);
-      else addStep(line);
+    // sonstige Rezeptinformation („Tipp: …“) – weder Zutat noch Schritt
+    if (/^(tipp|tip|hinweis|info|notiz|anmerkung)\b\s*[:!-]/i.test(line)) {
+      notes.push(line);
       continue;
     }
-    if (mode === 'ing' || looksLikeIngredient(line)) {
-      if (mode !== 'ing' && !looksLikeIngredient(line)) continue;
-      if (line.length > 90) {
+    const numbered = line.match(/^(\d+)[.)]\s+(.+)$/);
+    const ingLike = looksLikeIngredient(line);
+    // kontextbezogene Einschätzung: Satzbau, Tätigkeitswörter, Länge, Menge, Lebensmittel, Abschnitt, vorige Zeile
+    const g = guessLine(line, { section: mode === 'ing' ? 'ing' : mode === 'steps' ? 'steps' : 'intro', prev });
+    const lastStep = steps[steps.length - 1];
+    if (mode === 'steps') {
+      // umbrochener Satz geht immer weiter; eindeutige Zutatenzeile (mit Menge) bleibt Zutat
+      if (lastStep && !/[.!?:)]$/.test(lastStep) && !numbered && !/^[-•*–]/.test(rawLine.trim()) && /^\p{Ll}/u.test(line)) addStep(line);
+      else if (!numbered && ingLike && g.kind === 'ingredient' && !g.unsure) {
+        ingredients.push(parseIngredientLine(line));
+        prev = 'ingredient';
+      } else {
+        if (numbered) steps.push(numbered[2]);
+        else addStep(line);
+        prev = 'step';
+      }
+      continue;
+    }
+    if (numbered && !looksLikeIngredient(numbered[2]) && (numbered[2].length > 25 || lineScore(numbered[2]) > 1)) {
+      mode = 'steps';
+      steps.push(numbered[2]);
+      prev = 'step';
+      continue;
+    }
+    if (mode === 'ing' || ingLike) {
+      if (mode !== 'ing' && g.kind === 'step' && !g.unsure && lineScore(line) >= 4) {
         mode = 'steps';
         steps.push(line);
+        prev = 'step';
+        continue;
+      }
+      if (mode !== 'ing' && !ingLike) continue;
+      if (g.kind === 'step' && !g.unsure) {
+        // Handlungssatz im Zutatenbereich (OCR ohne Überschrift „Zubereitung“): ab hier Zubereitung
+        if (lineScore(line) >= 4) mode = 'steps';
+        steps.push(line);
+        prev = 'step';
+        continue;
+      }
+      if (g.unsure) {
+        unclear.push({ id: uid('u'), text: line, guess: g.kind });
         continue;
       }
       mode = 'ing';
       ingredients.push(parseIngredientLine(line));
+      prev = 'ingredient';
       continue;
     }
     if (!title && line.length <= 80 && !/^https?:/.test(line)) title = line.replace(/[!.:]+$/, '');
@@ -293,6 +346,8 @@ export function parseCaption(text: string, sourceUrl?: string): RecipeDraft {
     missing,
     mealTypes: [],
     tags: [],
+    unclear: unclear.length ? unclear : undefined,
+    notes: notes.length ? notes : undefined,
   };
 }
 

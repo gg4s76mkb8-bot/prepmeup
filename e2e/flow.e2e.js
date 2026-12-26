@@ -416,13 +416,27 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   check(!/#|@prepqueen|Link in Bio|Ihr habt/.test(rev), 'Hashtags, Erwähnungen, Aufrufe und persönliche Einleitung entfernt');
   check((await id('import-kind-breakfast').getAttribute('aria-selected')) === 'true' || (await id('import-kind-breakfast').getAttribute('aria-checked')) === 'true', 'Rezeptart „Frühstück“ automatisch vorgeschlagen');
   check((await id('import-cats').innerText()).includes('Vegetarisch'), 'Ernährungskategorien automatisch erkannt (Vegetarisch)');
-  check(await id('protein-per-serving').isVisible(), 'Nährwerte bereits im Prüfschritt');
-  await id('import-edit').click();
+  check((await id('protein-per-serving').count()) === 0 && (await id('import-nutrition-fold-toggle').getAttribute('aria-expanded')) === 'false', 'Nährwerte im Prüfschritt eingeklappt');
+  await id('import-nutrition-fold-toggle').click();
+  check(await id('protein-per-serving').isVisible(), 'Nährwerte im Prüfschritt aufklappbar');
+  await id('import-save').click();
+  await id('toast').waitFor();
+  check(/Rezept gespeichert/.test(await id('toast').innerText()), 'Importiertes Rezept gespeichert');
+  await id('tab-rezepte').click();
+  await id('recipe-search').fill('Quark-Bowl');
+  await page.waitForTimeout(300);
+  await page.locator('[data-testid^="recipe-r_"]', { hasText: 'Quark-Bowl' }).first().click();
+  await id('recipe-detail').waitFor();
+  await id('recipe-edit').click();
   await id('editor-sheet').waitFor();
   check((await id('editor-title').inputValue()) === 'Quark-Bowl', 'Korrektur im Editor möglich: Titel übernommen');
+  check((await id('ing-row-3').innerText()).trim() === '½ Päckchen', 'Editor: kompakte Zeile „½ Päckchen · Vanillezucker“');
+  await id('ing-row-3').click();
   check((await id('ing-amount-3').inputValue()) === '½' && (await id('ing-unit-3').innerText()).includes('Päckchen'), 'Import: „½ Päckchen Vanillezucker“ mit Bruch und Einheit erkannt');
-  check((await id('ing-unit-4').innerText()).includes('Prise'), 'Import: „1 Prise Salz“ erkannt');
   check((await id('unit-size-3').innerText()).includes('8 g'), 'Bekannte Größe angezeigt: 1 Päckchen Vanillezucker ≈ 8 g');
+  check((await id('ing-row-4').innerText()).includes('Prise'), 'Import: „1 Prise Salz“ erkannt');
+  await id('ing-row-2').click();
+  check((await id('ing-amount-3').count()) === 0, 'Nur eine Zutat gleichzeitig geöffnet');
   await id('ing-unit-2').click();
   const menu = await id('unit-menu-2').innerText();
   check(['Päckchen', 'Schuss', 'Prise', 'Messerspitze', 'Tropfen', 'Handvoll', 'Packung', 'Becher', 'Dose', 'Glas', 'Bund', 'Zweig', 'Blatt', 'Scheibe', 'Zehe'].every((u) => menu.includes(u)), 'Einheiten-Menü enthält alle neuen Maßeinheiten');
@@ -434,8 +448,13 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   check((await id('unit-size-2').innerText()).includes('Eigene Angabe'), 'Eigene Größe je Einheit wird übernommen');
   check((await id('editor-kind-breakfast').getAttribute('aria-selected')) === 'true' || (await id('editor-kind-breakfast').getAttribute('aria-checked')) === 'true', 'Editor: Rezeptart aus dem Import übernommen');
   await id('editor-save').click();
-  await id('toast').waitFor();
-  check((await id('toast').innerText()) === 'Rezept angelegt', 'Importiertes Rezept gespeichert');
+  await id('recipe-detail').waitFor();
+  await page.waitForTimeout(300);
+  check((await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes).find((r) => r.title === 'Quark-Bowl'))).ingredients[2].unit === 'Handvoll', 'Bearbeitetes Rezept gespeichert');
+  await id('back').click();
+  await id('recipe-search').fill('');
+  await id('tab-woche').click();
+  await page.waitForTimeout(300);
 
   await id('draft-row').click();
   await id('accept-draft').click();
@@ -950,14 +969,14 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     const h = id('import-steps-sort-handle-2');
     check((await h.innerText()).replace(/\s/g, '') !== '' && !/[A-Za-zÄÖÜäöü]/.test(await h.innerText()) && (await h.evaluate((e) => getComputedStyle(e.querySelector('div') ?? e).color)) === 'rgb(33, 70, 105)', 'Import: Ziehgriff (drei Striche) in Harbor Navy, ohne Schriftzug');
     const rowH = (await id('import-steps-sort-item-1').boundingBox()).height;
-    await mouseDrag(h, -(rowH + 8) * 2);
+    await mouseDrag(h, -rowH * 2);
     const after = await stepTexts('import-step-', 3);
     check(after[0] === before[2] && after[1] === before[0] && after[2] === before[1], 'Import: letzter Schritt per Maus an den Anfang gezogen');
     check([...after].sort().join('|') === [...before].sort().join('|'), 'Import: Inhalte der Schritte vollständig erhalten');
     check((await id('import-step-num-0').innerText()) === '1' && (await id('import-step-num-2').innerText()) === '3', 'Import: Nummerierung passt sich an');
-    await mouseDrag(id('import-steps-sort-handle-0'), (rowH + 8) * 2);
+    await mouseDrag(id('import-steps-sort-handle-0'), rowH * 2);
     check((await stepTexts('import-step-', 3)).join('|') === before.join('|'), 'Import: zurück an die alte Stelle gezogen');
-    await mouseDrag(id('import-steps-sort-handle-0'), (rowH + 8) * 1);
+    await mouseDrag(id('import-steps-sort-handle-0'), rowH * 1);
     var importOrder = await stepTexts('import-step-', 3);
     check(importOrder[0] === before[1] && importOrder[1] === before[0], 'Import: Schritt 1 und 2 getauscht');
   }
@@ -1336,6 +1355,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check((await id('import-servings-ok').count()) === 0, 'Import: keine Abfrage der Portionszahl bei Kuchen');
     const ingA = await id('import-ingredients').innerText();
     check(ingA.includes('250 g') && ingA.includes('150 g') && ingA.includes('125 g'), 'Import: Zutatenmengen unverändert (ganzer Kuchen)');
+    await id('import-nutrition-fold-toggle').click();
     check((await id('import-nutrition-unit').innerText()) === 'Nährwerte pro Stück', 'Import: Nährwerte „pro Stück“ beschriftet');
     await page.locator('[data-testid="import-nutrition"] [data-testid="more-nutrients"]').click();
     {
@@ -1428,7 +1448,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check(await sel('import-kind-cake'), 'Bohnenbrownies: automatisch als Kuchen erkannt');
     const icats = await id('import-cats').innerText();
     check(!icats.includes('Vegan') && !icats.includes('?') && icats.includes('Vegetarisch'), 'Import: kein Vegan wegen der Eier, keine Fragezeichen-Chips');
-    check((await id('import-cats-open').innerText()).includes('nach dem Speichern unter „Bearbeiten“ prüfen'), 'Import: offene Merkmale nur als Hinweis auf „Bearbeiten“');
+    check(/Glutenfrei\s*·\s*bitte prüfen/.test(await id('import-diet').innerText()) && (await id('import-diet-glutenFree').getAttribute('aria-checked')) === 'false', 'Import: offene Kennzeichnung als kurzer Hinweis direkt bei den Ernährungs-Chips');
     await id('import-save').click();
     await id('recipe-detail').waitFor();
     const det = await id('recipe-detail').innerText();
@@ -1446,6 +1466,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('editor-sheet').waitFor();
     check(!(await id('editor-sheet').innerText()).includes('Ernährung & Verträglichkeit'), 'Bearbeiten: kein Bereich „Ernährung & Verträglichkeit“');
     await shot('14c-brownies-bearbeiten');
+    await id('ing-row-4').click();
     await id('ing-amount-4').fill('80');
     await id('editor-save').click();
     await id('recipe-detail').waitFor();
@@ -1611,6 +1632,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     let allFit = true;
     for (let i = 0; i < n; i++) allFit = allFit && (await fits(`step-${i}`));
     check(allFit, 'Alle Schritt-Textfelder zeigen den vollständigen Text (nichts abgeschnitten)');
+    await id(`step-${n - 2}`).click();
+    check((await page.locator('[data-testid^="steps-done-"]').count()) === 1, 'Schritte einzeln bearbeitbar – immer nur einer geöffnet');
     const short = await hOf(`step-${n - 2}`);
     await id(`step-${n - 2}`).fill('Form einfetten. Den Boden mit Backpapier auslegen, die Ränder dünn mit Öl bestreichen und mit etwas Kakao bestäuben, damit sich die Brownies später leicht lösen.');
     await page.waitForTimeout(100);
@@ -1620,6 +1643,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id(`step-${n - 2}`).fill('Form einfetten.');
     await page.waitForTimeout(100);
     check(Math.abs((await hOf(`step-${n - 2}`)) - short) < 2, 'Text gekürzt: Feld schrumpft wieder auf die Grundhöhe');
+    await id(`steps-done-${n - 2}`).click();
     await page.setViewportSize({ width: 320, height: 700 });
     await page.waitForTimeout(300);
     let fitNarrow = true;
@@ -1637,7 +1661,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check((await page.locator('[data-testid^="steps-handle-"]').count()) === n, 'Jeder Schritt hat einen Ziehgriff');
     await shot('18a-schritte-ziehgriff');
     // Touch (Smartphone): letzten Schritt ganz nach oben ziehen; die anderen rücken währenddessen nach unten
-    const rowH = (await id(`steps-item-1`).boundingBox()).height + 8;
+    const rowH = (await id(`steps-item-1`).boundingBox()).height;
     const scroll0 = await sheetScroll();
     let shifted = false;
     let lifted = false;
@@ -1654,7 +1678,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check([...after].sort().join('|') === [...before].sort().join('|'), 'Inhalte aller Schritte vollständig erhalten');
     check(Math.abs((await sheetScroll()) - scroll0) < 2, 'Beim Ziehen scrollt das Fenster nicht mit');
     const nums = []; for (let i = 0; i < n; i++) nums.push(await id(`step-num-${i}`).innerText());
-    check(nums.join(' ') === Array.from({ length: n }, (_, i) => `${i + 1}.`).join(' '), 'Nummerierung automatisch angepasst');
+    check(nums.join(' ') === Array.from({ length: n }, (_, i) => `${i + 1}`).join(' '), 'Nummerierung automatisch angepasst');
     // Maus (Computer): ersten Schritt um zwei nach unten
     await mouseDrag(id('steps-handle-0'), rowH * 2);
     after = await stepTexts('step-', n);
@@ -1707,7 +1731,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await openNew();
     await id('editor-sheet').waitFor();
     for (const [i, t] of ['Zwiebel würfeln.', 'Anbraten.', 'Würzen.'].entries()) { await id('add-step').click(); await id(`step-${i}`).fill(t); }
-    await mouseDrag(id('steps-handle-0'), ((await id('steps-item-0').boundingBox()).height + 8) * 2);
+    await id('steps-done-2').click();
+    await mouseDrag(id('steps-handle-0'), (await id('steps-item-0').boundingBox()).height * 2);
     check((await stepTexts('step-', 3)).join('|') === 'Anbraten.|Würzen.|Zwiebel würfeln.', 'Neues Rezept: Schritte per Ziehgriff verschiebbar');
     await id('sheet-close').click();
   }
@@ -1728,10 +1753,12 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('add-ingredient').click();
     await id('ing-name-2').fill('Zimt');
     await page.waitForTimeout(150);
-    check(/Menge fehlt · Vorschlag: 1 TL/.test(await id('ing-suggest-2').innerText()), `Editor: Vorschlag unter der Zutat („${(await id('ing-suggest-2').innerText()).replace(/\n/g, ' ')}“)`);
+    check(/Menge fehlt[\s\S]*1 TL/.test(await id('ing-suggest-2').innerText()), `Editor: Vorschlag unter der Zutat („${(await id('ing-suggest-2').innerText()).replace(/\n/g, ' ')}“)`);
     await shot('32c-editor-vorschlag');
     await id('ing-suggest-2-accept').click();
-    check((await id('ing-amount-2').inputValue()) === '1' && /TL/.test(await id('ing-unit-2').innerText()) && (await id('ing-suggest-2').count()) === 0, 'Editor: Vorschlag übernommen (1 TL), Hinweis verschwindet');
+    await page.waitForTimeout(150);
+    check((await id('ing-row-2').innerText()).trim() === '1 TL' && (await id('ing-suggest-2').count()) === 0, 'Editor: Vorschlag übernommen (1 TL), Hinweis verschwindet, Zutat eingeklappt');
+    await id('ing-row-2').click();
     await id('ing-unit-2').click();
     const em = await id('unit-menu-2').innerText();
     check(em.trim().startsWith('Passend') && ['Zehe', 'nach Gefühl', 'Handvoll', 'Schuss'].every((u) => em.includes(u)), 'Editor: gleiche vollständige Einheitenliste wie beim Import');
@@ -1911,6 +1938,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check(!!stored.ref && stored.ref.startsWith('media:') && !stored.blob && !stored.data, `Rezept speichert nur die dauerhafte Referenz (${stored.ref?.slice(0, 12)}…), keine temporäre Bildadresse`);
     // Zutaten ändern und erneut speichern: Foto bleibt
     await id('recipe-edit').click();
+    await id('ing-row-0').click();
     await id('ing-amount-0').fill('450');
     await id('editor-save').click();
     await id('recipe-detail').waitFor();
@@ -2053,6 +2081,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check((await detailColor()) === 'blau', 'Nach Neustart: gewähltes Titelbild bleibt');
     // andere Rezeptänderung speichern: Titelbild bleibt
     await id('recipe-edit').click();
+    await id('ing-row-0').click();
     await id('ing-amount-0').fill('460');
     await id('editor-save').click();
     await id('recipe-detail').waitFor();
@@ -2116,11 +2145,11 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     const idOf = async (name) => (await row(name).getAttribute('data-testid')).replace('import-ing-', '');
     const eid = await idOf('Eier');
     const kid = await idOf('Knoblauch');
-    check((await id('import-ingredients').innerText()).includes('Zutaten überprüfen'), 'Prüfansicht: „Zutaten überprüfen“ bei fehlenden Mengen');
+    check((await id(`import-amount-${kid}`).innerText()).trim() === 'Menge fehlt' && (await id('import-check').innerText()).includes('Angaben noch zu prüfen'), 'Prüfansicht: „Menge fehlt“ in der Zeile, offene Angaben oben');
+    await id(`import-name-${kid}`).click();
     const card = await id(`import-amount-editor-${kid}`).innerText();
     check((await id(`import-amount-name-${kid}`).inputValue()) === 'Knoblauch' && /Menge fehlt/.test(card) && /Auswählen/.test(card), 'Fehlende Menge: Karte mit Menge, Einheit „Auswählen“ und Hinweis „Menge fehlt“ – direkt sichtbar');
     check((await id(`import-amount-suggestion-text-${kid}`).innerText()) === '2 Zehen' && /Intelligenter Vorschlag/.test(await id(`import-amount-suggestion-${kid}`).innerText()), 'Knoblauch: Vorschlag „2 Zehen“ (4 Portionen)');
-    check((await id(`import-amount-suggestion-text-${eid}`).innerText()) === '4 Stück', 'Eier: Vorschlag „4 Stück“');
     check(/Pfeffer/.test(await id('import-ingredients').innerText()) && (await page.locator('[data-testid^="import-amount-editor-"]', { hasText: 'Pfeffer' }).count()) === 0, '„Pfeffer nach Geschmack“ ⇒ „nach Gefühl“ ohne „Menge fehlt“');
     await id(`import-amount-editor-${kid}`).scrollIntoViewIfNeeded();
     await shot('32a-import-vorschlag');
@@ -2137,6 +2166,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(200);
     check(/3 Zehen/.test(await row('Knoblauch').innerText()) && !/Menge fehlt/.test(await row('Knoblauch').innerText()), 'Eigene Menge mit Einheit „Zehe“ übernommen, Hinweis verschwindet');
     // Vorschlag mit einem Klick übernehmen
+    await id(`import-name-${eid}`).click();
+    check((await id(`import-amount-suggestion-text-${eid}`).innerText()) === '4 Stück', 'Eier: Vorschlag „4 Stück“');
     await id(`import-amount-accept-${eid}`).click();
     await page.waitForTimeout(200);
     const eTxt = await row('Eier').innerText();
@@ -2150,6 +2181,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check(/120 g/.test(await row('Mehl').innerText()), 'Vorhandene Menge korrigiert (120 g)');
     // falsch erkannte Zeile entfernen
     const xid = await idOf('Xqzt');
+    await id(`import-name-${xid}`).click();
     await id(`import-amount-remove-${xid}`).click();
     await page.waitForTimeout(200);
     check((await row('Xqzt').count()) === 0, 'Falsch erkannte Zeile entfernt');
@@ -2251,8 +2283,8 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     // Widerspruch: Vegan bei Zutat mit Ei ⇒ Hinweis, kein Badge
     await id('recipe-edit').click();
     await id('add-ingredient').click();
-    await page.locator('[data-testid^="ing-amount-"]').last().fill('2');
     await page.locator('[data-testid^="ing-name-"]').last().fill('Eier');
+    await page.locator('[data-testid^="ing-amount-"]').last().fill('2');
     await page.waitForTimeout(200);
     await id('editor-diet-vegan').click();
     await page.waitForTimeout(200);
@@ -2467,6 +2499,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('moment-add-occasions').click();
     await id('moment-new-occasions').fill('Jubiläum');
     await id('moment-new-occasions-ok').click();
+    await id('editor-presentation-toggle').click();
     await id('editor-presentation-text').fill('Auf einem Holzbrett im Kreis anrichten.');
     await id('editor-model-inspiration').click();
     await id('editor-moments').scrollIntoViewIfNeeded();

@@ -317,6 +317,12 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
               <Text style={[F.body, { flex: 1 }]}>{st}</Text>
             </Row>
           ))}
+          {/* sonstige Rezeptinformationen aus dem Import (Tipps, Hinweise) */}
+          {r.notes?.map((n, i) => (
+            <Text key={`n${i}`} testID={`detail-note-${i}`} style={[F.small, { color: C.muted }]}>
+              {n}
+            </Text>
+          ))}
         </Card>
       )}
       <PresentationCard recipe={r} />

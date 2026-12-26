@@ -5,10 +5,10 @@
  */
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { suggestAmount } from '../domain/amountSuggest';
 import { Unit } from '../domain/types';
-import { TO_TASTE, UNIT_GROUPS, fmtAmount, fmtNum, noFixedAmount, normUnit, parseAmount, unitLabel } from '../domain/units';
+import { TO_TASTE, UNIT_GROUPS, fmtAmount, fmtFraction, fmtNum, fractionUnit, noFixedAmount, normUnit, parseAmount, unitLabel } from '../domain/units';
 import { Button, Chip, Row } from './components';
 import { C, F, FONT, R, S } from './theme';
 
@@ -47,7 +47,44 @@ export function UnitPanel({ value, preferred, onPick, testID, chipID }: { value?
 
 const field = { minHeight: 48, borderRadius: R.pill, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 18 } as const;
 
-/** Karte „Knoblauch · Menge fehlt“ mit Menge, Einheit und „Intelligenter Vorschlag“. */
+export interface IngEditIds {
+  editor: string;
+  name: string;
+  amount: string;
+  unit: string;
+  units: string;
+  unitChip: (u: Unit) => string;
+  suggestion: string;
+  suggestionText: string;
+  accept: string;
+  totaste: string;
+  save: string;
+  remove: string;
+  toSteps: string;
+}
+const importIds = (tid: string): IngEditIds => ({
+  editor: `import-amount-editor-${tid}`,
+  name: `import-amount-name-${tid}`,
+  amount: `import-amount-input-${tid}`,
+  unit: `import-amount-unit-${tid}`,
+  units: `import-amount-units-${tid}`,
+  unitChip: (u) => `import-amount-unit-${tid}-${u}`,
+  suggestion: `import-amount-suggestion-${tid}`,
+  suggestionText: `import-amount-suggestion-text-${tid}`,
+  accept: `import-amount-accept-${tid}`,
+  totaste: `import-amount-totaste-${tid}`,
+  save: `import-amount-save-${tid}`,
+  remove: `import-amount-remove-${tid}`,
+  toSteps: `import-amount-to-steps-${tid}`,
+});
+
+/**
+ * Bearbeitung genau einer Zutat – Menge, Einheit und Name unabhängig voneinander, „nach Gefühl“ ohne Zahl,
+ * unverbindlicher Vorschlag bei fehlender Menge, „Zur Zubereitung verschieben“ und „Zutat löschen“.
+ * Gemeinsam für alle Importe und den Rezepteditor.
+ *
+ * `live`: jede Änderung wird sofort übernommen (Editor) – „Fertig“ klappt nur zu.
+ */
 export function AmountFixCard({
   ing,
   servings,
@@ -55,9 +92,13 @@ export function AmountFixCard({
   missing,
   autoFocus,
   tid,
+  ids: idsIn,
   onSave,
+  live,
   onRemove,
   onCancel,
+  onMoveToSteps,
+  children,
 }: {
   ing: { name: string; foodId?: string; amount?: number; unit: Unit };
   servings?: number;
@@ -67,51 +108,84 @@ export function AmountFixCard({
   autoFocus?: boolean;
   /** Suffix für Test-IDs, z. B. die Zutaten-ID */
   tid: string;
-  /** Menge, Einheit und Zutatenname – jeweils unabhängig geändert (der Name nur, wenn er bearbeitet wurde) */
+  ids?: Partial<IngEditIds>;
+  /** Menge, Einheit und Zutatenname – jeweils unabhängig geändert (der Name nur, wenn er bearbeitet wurde); klappt zu */
   onSave: (amount: number | undefined, unit: Unit, name?: string) => void;
+  /** sofortige Übernahme jeder Änderung (Rezepteditor) */
+  live?: (p: { amount?: number; amountText: string; unit?: Unit; name: string }) => void;
   onRemove?: () => void;
   onCancel?: () => void;
+  onMoveToSteps?: () => void;
+  /** weitere Zutateneinstellungen (z. B. Packungsgröße, Glutenfrei-Bestätigung) */
+  children?: React.ReactNode;
 }) {
+  const ids = { ...importIds(tid), ...idsIn };
   // Zutatenname unabhängig von Menge und Einheit korrigierbar (z. B. „1Ei“ ⇒ „Ei“)
   const [name, setName] = useState(ing.name);
   const nameOut = name.trim() && name.trim() !== ing.name ? name.trim() : undefined;
   const sug = useMemo(() => suggestAmount({ name: name.trim() || ing.name, foodId: nameOut ? undefined : ing.foodId }, { servings, text }), [name, ing.name, ing.foodId, servings, text]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [amountText, setAmountText] = useState(ing.amount !== undefined && !noFixedAmount(ing.unit) ? fmtNum(ing.amount, 2) : '');
-  const [unit, setUnit] = useState<Unit | undefined>(missing ? undefined : normUnit(ing.unit));
+  const [amountText, setAmountText] = useState(ing.amount !== undefined && !noFixedAmount(ing.unit) ? (fractionUnit(normUnit(ing.unit)) ? fmtFraction(ing.amount) : fmtNum(ing.amount, 2)) : '');
+  const [unit, setUnit] = useState<Unit | undefined>(missing && !live ? undefined : normUnit(ing.unit));
   const [open, setOpen] = useState(false);
   const value = parseAmount(amountText.replace(',', '.'));
   const toTaste = noFixedAmount(unit ?? '');
   const valid = !!name.trim() && !!unit && (toTaste || (value !== undefined && value > 0));
-  const save = () => valid && onSave(toTaste ? undefined : value, unit!, nameOut);
+  const stillMissing = !toTaste && (value === undefined || !unit);
+  const save = () => {
+    if (live) return onCancel?.();
+    if (valid) onSave(toTaste ? undefined : value, unit!, nameOut);
+  };
+  const push = (p: { amountText?: string; unit?: Unit; name?: string }) => {
+    const at = p.amountText ?? amountText;
+    const u = p.unit ?? unit;
+    live?.({ amountText: noFixedAmount(u ?? '') ? '' : at, amount: noFixedAmount(u ?? '') ? undefined : parseAmount(at.replace(',', '.')), unit: u, name: p.name ?? name });
+  };
+  const pick = (amount: number | undefined, u: Unit) => {
+    if (live) {
+      const at = amount === undefined ? (noFixedAmount(u) ? '' : amountText) : fmtNum(amount, 2);
+      setUnit(u);
+      setAmountText(at);
+      push({ amountText: at, unit: u });
+      if (amount !== undefined || noFixedAmount(u)) onCancel?.();
+      return;
+    }
+    if (amount !== undefined || noFixedAmount(u)) onSave(amount, u, nameOut);
+    else setUnit(u);
+  };
   const preferred = sug.units.slice(0, 5);
   const sugText = sug.amount !== undefined ? fmtAmount(sug.amount, sug.unit) : `Einheit: ${sug.unit}`;
+  const showSug = live ? stillMissing : missing;
   return (
-    <View testID={`import-amount-editor-${tid}`} style={{ gap: S.md, padding: S.lg, borderRadius: R.lg, backgroundColor: C.card, borderWidth: 1, borderColor: C.line }}>
-      <Row style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
-        <TextInput
-          testID={`import-amount-name-${tid}`}
-          value={name}
-          onChangeText={(v) => setName(v.replace(/\n+/g, ' '))}
-          multiline
-          blurOnSubmit
-          placeholder="Zutat"
-          placeholderTextColor={C.placeholder}
-          accessibilityLabel="Zutatenname"
-          style={[F.h3, { flex: 1, padding: 0, paddingVertical: 2, borderBottomWidth: 1, borderBottomColor: C.line }]}
-        />
-        {missing && <Text style={[F.small, { color: MISSING, fontFamily: FONT[600] }]}>Menge fehlt</Text>}
-      </Row>
+    <View testID={ids.editor} style={{ gap: S.md, padding: S.md, borderRadius: R.md, backgroundColor: C.sand }}>
+      <TextInput
+        testID={ids.name}
+        value={name}
+        onChangeText={(v) => {
+          const n = v.replace(/\n+/g, ' ');
+          setName(n);
+          push({ name: n });
+        }}
+        multiline
+        blurOnSubmit
+        placeholder="Zutat"
+        placeholderTextColor={C.placeholder}
+        accessibilityLabel="Zutatenname"
+        style={[F.h3, { padding: 0, paddingVertical: 4, borderBottomWidth: 1, borderBottomColor: C.line }]}
+      />
       <Row gap={S.md} style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
         {/* „nach Gefühl“: kein Zahlenfeld */}
         {!toTaste && (
           <View style={{ flex: 1, gap: 6 }}>
             <Text style={[F.small, { fontFamily: FONT[600] }]}>Menge</Text>
             <TextInput
-              testID={`import-amount-input-${tid}`}
+              testID={ids.amount}
               value={amountText}
-              onChangeText={setAmountText}
+              onChangeText={(v) => {
+                setAmountText(v);
+                push({ amountText: v });
+              }}
               autoFocus={autoFocus}
-              keyboardType="decimal-pad"
+              keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'decimal-pad'}
               placeholder="Menge"
               placeholderTextColor={C.placeholder}
               accessibilityLabel={`Menge für ${name || ing.name}`}
@@ -123,7 +197,7 @@ export function AmountFixCard({
         <View style={{ flex: 1, gap: 6 }}>
           <Text style={[F.small, { fontFamily: FONT[600] }]}>Einheit</Text>
           <Pressable
-            testID={`import-amount-unit-${tid}`}
+            testID={ids.unit}
             accessibilityRole="button"
             aria-expanded={open}
             accessibilityLabel={`Einheit für ${name || ing.name}: ${unit ?? 'auswählen'}`}
@@ -139,71 +213,77 @@ export function AmountFixCard({
       </Row>
       {open && (
         <UnitPanel
-          testID={`import-amount-units-${tid}`}
+          testID={ids.units}
           value={unit}
           preferred={preferred}
-          chipID={(u) => `import-amount-unit-${tid}-${u}`}
+          chipID={ids.unitChip}
           onPick={(u) => {
             setUnit(u);
+            if (noFixedAmount(u)) setAmountText('');
+            push({ unit: u, amountText: noFixedAmount(u) ? '' : undefined });
             setOpen(false);
           }}
         />
       )}
-      {missing && (
-        <View testID={`import-amount-suggestion-${tid}`} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: S.md, padding: S.md, borderRadius: R.md, backgroundColor: C.sand }}>
-          <Ionicons name="sparkles-outline" size={20} color={C.navy} />
+      {showSug && (
+        <View testID={ids.suggestion} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: S.sm, padding: S.md, borderRadius: R.md, backgroundColor: C.card }}>
+          <Ionicons name="sparkles-outline" size={18} color={C.navy} />
           <View style={{ flex: 1, minWidth: 120 }}>
-            <Text style={F.tiny}>{sug.source === 'text' ? 'Vorschlag aus dem Rezepttext' : 'Intelligenter Vorschlag'}</Text>
-            <Text style={[F.h3, F.num]} testID={`import-amount-suggestion-text-${tid}`}>
+            <Text style={F.tiny}>
+              <Text style={{ color: MISSING, fontFamily: FONT[600] }}>Menge fehlt</Text> · {sug.source === 'text' ? 'Vorschlag aus dem Rezepttext' : 'Intelligenter Vorschlag'}
+            </Text>
+            <Text style={[F.h3, F.num]} testID={ids.suggestionText}>
               {sugText}
             </Text>
           </View>
           {sug.toTaste && !toTaste && (
             <Pressable
-              testID={`import-amount-totaste-${tid}`}
+              testID={ids.totaste}
               accessibilityRole="button"
               accessibilityLabel={`${name || ing.name}: nach Gefühl übernehmen`}
-              onPress={() => name.trim() && onSave(undefined, TO_TASTE, nameOut)}
-              style={({ pressed }) => [{ minHeight: 40, paddingHorizontal: 14, borderRadius: R.pill, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.card, justifyContent: 'center' }, pressed && { opacity: 0.7 }]}
+              onPress={() => name.trim() && pick(undefined, TO_TASTE)}
+              style={({ pressed }) => [chipBtn, pressed && { opacity: 0.7 }]}
             >
               <Text style={[F.small, { color: C.ink, fontFamily: FONT[700] }]}>Nach Gefühl</Text>
             </Pressable>
           )}
           <Pressable
-            testID={`import-amount-accept-${tid}`}
+            testID={ids.accept}
             accessibilityRole="button"
             accessibilityLabel={`Vorschlag ${sugText} übernehmen`}
-            onPress={() => {
-              if (sug.amount !== undefined) onSave(sug.amount, sug.unit, nameOut);
-              else {
-                // nur Einheit vorgeschlagen: Einheit setzen, Menge selbst eintragen
-                setUnit(sug.unit);
-              }
-            }}
-            style={({ pressed }) => [{ minHeight: 40, paddingHorizontal: 16, borderRadius: R.pill, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.card, justifyContent: 'center' }, pressed && { opacity: 0.7 }]}
+            onPress={() => pick(sug.amount, sug.unit)}
+            style={({ pressed }) => [chipBtn, pressed && { opacity: 0.7 }]}
           >
             <Text style={[F.small, { color: C.ink, fontFamily: FONT[700] }]}>{sug.amount !== undefined ? 'Übernehmen' : 'Einheit übernehmen'}</Text>
           </Pressable>
         </View>
       )}
-      {(valid || !missing || onRemove) && (
-        <Row gap={8} style={{ justifyContent: 'space-between' }}>
-          <Row gap={8}>
-            {(valid || !missing) && (
-              <Button testID={`import-amount-save-${tid}`} icon="checkmark" label="Übernehmen" small disabled={!valid} onPress={save} />
-            )}
-            {onCancel && <Button testID={`import-amount-cancel-${tid}`} label="Abbrechen" kind="ghost" small onPress={onCancel} />}
-          </Row>
+      {children}
+      <Row gap={8} style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <Row gap={8}>
+          {(live || valid || !missing) && (
+            <Button testID={ids.save} icon="checkmark" label={live ? 'Fertig' : 'Übernehmen'} small disabled={!live && !valid} onPress={save} />
+          )}
+          {onCancel && !live && <Button testID={`import-amount-cancel-${tid}`} label="Abbrechen" kind="ghost" small onPress={onCancel} />}
+        </Row>
+        <Row gap={S.md}>
+          {onMoveToSteps && (
+            <Pressable testID={ids.toSteps} accessibilityRole="button" onPress={onMoveToSteps} hitSlop={6} style={{ minHeight: 40, justifyContent: 'center' }}>
+              <Text style={[F.tiny, { color: C.navy, textDecorationLine: 'underline' }]}>Zur Zubereitung verschieben</Text>
+            </Pressable>
+          )}
           {onRemove && (
-            <Pressable testID={`import-amount-remove-${tid}`} accessibilityRole="button" onPress={onRemove} style={{ minHeight: 40, justifyContent: 'center', paddingHorizontal: 4 }}>
-              <Text style={[F.tiny, { color: C.navy, textDecorationLine: 'underline' }]}>Zutat entfernen</Text>
+            <Pressable testID={ids.remove} accessibilityRole="button" onPress={onRemove} hitSlop={6} style={{ minHeight: 40, justifyContent: 'center' }}>
+              <Text style={[F.tiny, { color: C.navy, textDecorationLine: 'underline' }]}>Zutat löschen</Text>
             </Pressable>
           )}
         </Row>
-      )}
+      </Row>
     </View>
   );
 }
+
+const chipBtn = { minHeight: 40, paddingHorizontal: 14, borderRadius: R.pill, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, justifyContent: 'center' as const };
 
 /** Kompakter Vorschlag unter einer Zutat im Editor: „✦ Vorschlag: 2 Zehen · Übernehmen“. */
 export function SuggestLine({ name, foodId, servings, text, onAccept, testID }: { name: string; foodId?: string; servings?: number; text?: string; onAccept: (amount: number | undefined, unit: Unit) => void; testID: string }) {

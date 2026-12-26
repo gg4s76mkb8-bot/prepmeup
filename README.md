@@ -397,6 +397,7 @@ Die Web-App ist zusätzlich mit `noindex` markiert und erscheint nicht in Suchma
 | `npm run test:emulator` | Mit Firebase-Emulator (Java nötig): Registrierung, Bestätigung, Login, Passwort-Reset, Persistenz und Sync Handy ↔ iPad, Farbschema-Übernahme nach Login, Einladungen, Rollen, Freigaben, Einkaufs-Sync, Austritt, Konto löschen, Zugriffsschutz |
 | `npx expo export --platform web && node e2e/flow.e2e.js` | End-to-End im Browser (Playwright): Willkommen mit Claim und Farbkreisen, Auswahlrädchen, Wenig Fleisch, Geburtsdatum → Alter, Ziele mit Hauptziel, neue Einheiten, Onboarding, Generator, Woche, Import (Instagram gesperrt → Text, Website-Link mit Fotos, Kategorien, Status, Alternativen-Rädchen, Variante), Nährwertfokus, Einkauf, Design-Wechsel, Neustart, Familie, iPad-Layout |
 
+| `npm run test:e2e-review` | Entwurf prüfen und Bearbeiten: Zutaten vs. Schritte, Verschieben in beide Richtungen mit Rückgängig, dynamische offene Angaben, „Nach Gefühl“, Rezeptarten und Genussmomente, Ernährungs-Chips, eingeklappte Nährwerte, Scrollposition, Speichern, iPad und Harbor Blue |
 | `npm run test:e2e-auth` | End-to-End gegen die Emulatoren: Farbschema auf dem Login-Bildschirm, Registrierung übernimmt es, zweites Gerät lädt das Profilschema, Neuauswahl beim Login gewinnt, Sync zwischen Geräten, Einwilligung beim ersten Login angelegter Konten |
 
 Hinweis: Die Referenzwerte für Kinder (Energie, Protein, Portionsgrößen nach Altersgruppen) sind Orientierungswerte und sollten fachlich (Kinderärztin/-arzt bzw. Ernährungsfachkraft) validiert werden. Für Kinder gibt es bewusst keine Erwachsenenformeln, kein Kaloriendefizit und keine Diäten.
@@ -494,6 +495,17 @@ Weitere Wege:
 | Vorlage (nachgestellt) | Ergebnis |
 |---|---|
 | ![Vorlage](docs/screenshots/23d-bring-vorlage-nachgestellt.png) | ![Ergebnis](docs/screenshots/23c-bring-screenshot-zutaten.png) |
+
+### Entwurf prüfen und Rezept bearbeiten (eine gemeinsame Ansicht)
+
+Bring!-, Link-, Screenshot- und Textimport sowie „Rezept selbst erstellen“ und „Bearbeiten“ nutzen dieselben Bausteine (`src/ui/recipeForm.tsx`):
+
+- **Reihenfolge:** Status → Foto und Titel → Portionen/Menge und Zeit → Rezeptart (Chips, inkl. „Genussmomente“ mit Unterkategorien nur bei Auswahl) → Ernährungskennzeichnung (Glutenfrei · Laktosefrei · Vegan als Chips, Widersprüche kurz direkt darunter) → Zutaten → Zubereitung → „Anrichten & Präsentieren“ → „Nährwerte & Berechnung“ (standardmäßig eingeklappt). „Speichern“ und „Abbrechen“ bleiben unten erreichbar.
+- **Status oben:** „N Angaben noch zu prüfen“ – immer aus dem aktuellen Stand berechnet (verschobene oder gelöschte Zutaten, „nach Gefühl“, optionale Felder und Original/doppelt-Rezepte ohne Portionen erzeugen keine Hinweise). Antippen zeigt die Liste, ein Eintrag springt zur Stelle und öffnet die Zutat. Alles erledigt ⇒ „Dein Rezept ist bereit.“
+- **Zutaten kompakt** in einer Karte: Menge + Einheit · Name · Pfeil bzw. „!“ bei fehlenden Angaben. Antippen öffnet nur diese Zutat (Menge, Einheit, Name, Vorschlag, „Zur Zubereitung verschieben“, „Zutat löschen“); Scrollposition bleibt.
+- **Zubereitung** als nummerierte Liste, einzeln bearbeitbar, per Ziehgriff sortierbar, „Zu den Zutaten verschieben“ erkennt Menge, Einheit und Name neu und öffnet die Zutat zur Bestätigung. Verschieben und Löschen ohne Rückfrage, mit „Rückgängig“ in der Fußleiste; der Originaltext bleibt vollständig erhalten. Schritte zählen nie in Nährwerte oder Einkaufsliste.
+- **Zeilenerkennung** (`src/domain/lineKind.ts`): Überschriften, Nummerierung, Satzbau, Verben (Infinitiv am Ende, Imperativ), Küchenbegriffe und Nachbarzeilen entscheiden – eine Mengenangabe allein macht noch keine Zutat („2 EL Olivenöl in einer Pfanne erhitzen.“ bleibt Schritt, „1 Zwiebel, fein gewürfelt“ bleibt Zutat). Umbrochene Sätze werden zusammengeführt, Zeitangaben übersprungen, Tipps/Hinweise als sonstige Rezeptinformation gespeichert (`recipe.notes`). Unklare Zeilen erscheinen unter „Zuordnung prüfen“ (Zutat · Zubereitungsschritt · Sonstige Information · Entfernen); nicht zugeordnete Zeilen gehen beim Speichern nicht verloren.
+- Tests: `src/domain/__tests__/lineKind.test.ts`, `npm run test:e2e-review` (Bring!-Import, Verschieben in beide Richtungen, Rückgängig, Status, „Nach Gefühl“, Rezeptarten, Ernährungs-Chips, Nährwerte eingeklappt, Speichern, Editor, iPad, Harbor Blue).
 
 ### Rezeptübersicht und Filter
 

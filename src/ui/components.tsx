@@ -446,6 +446,9 @@ export function Empty({ icon, title, text, action }: { icon: IconName; title: st
 /** Scrollen des umgebenden Fensters während eines Zieh-Vorgangs sperren (z. B. Schritte verschieben) */
 export const ScrollLock = createContext<(locked: boolean) => void>(() => undefined);
 
+/** native Plattformen: Bereiche eines Blatts gezielt in den Blick holen (z. B. offene Angaben im Import) */
+export const sheetScroller: { current?: (node: unknown) => void } = {};
+
 export function Sheet({
   visible,
   title,
@@ -470,6 +473,17 @@ export function Sheet({
   useEffect(() => {
     if (scrollKey !== undefined) scrollRef.current?.scrollTo({ y: 0, animated: false });
   }, [scrollKey]);
+  useEffect(() => {
+    sheetScroller.current = (node) => {
+      const sv = scrollRef.current as unknown as { getInnerViewNode?: () => unknown; scrollTo: (o: object) => void } | null;
+      const n = node as { measureLayout?: (rel: unknown, ok: (x: number, y: number) => void, fail: () => void) => void };
+      if (!sv || !n?.measureLayout) return;
+      n.measureLayout(sv.getInnerViewNode?.() ?? sv, (_x, y) => sv.scrollTo({ y: Math.max(0, y - 96), animated: true }), () => undefined);
+    };
+    return () => {
+      sheetScroller.current = undefined;
+    };
+  }, []);
   return (
     <Modal
       visible={visible}

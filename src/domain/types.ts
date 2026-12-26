@@ -129,6 +129,8 @@ export interface Recipe {
   swap?: { base: { ingredients: Ingredient[]; steps: string[] }; picks: Record<string, string> };
   /** Genussmomente: Anlässe und Rezeptarten (Mehrfachauswahl, eigene als „c:Name“) – leer = nur normale Übersicht */
   moments?: import('./moments').Moments;
+  /** sonstige Rezeptinformationen aus dem Import (Tipps, Hinweise) – weder Zutat noch Schritt */
+  notes?: string[];
   /** „Anrichten & Präsentieren“: Hinweise und Fotos zur Präsentation */
   presentation?: { text?: string; photos?: string[] };
   /** ausdrücklich gewähltes Mengenmodell (sonst aus der Rezeptart): Portionen oder Rezeptmenge */

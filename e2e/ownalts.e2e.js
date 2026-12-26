@@ -215,6 +215,7 @@ const salad = (id, title) => ({
   // ── 6. Zutat im Editor umbenennen: Kennzeichnung im Namen hat Vorrang ──
   await openRecipe('Feta-Gurken-Bowl');
   await id('recipe-edit').click();
+  await id('ing-row-0').click();
   await id('ing-name-0').waitFor();
   await id('editor-diet-lactoseFree').click();
   await page.waitForTimeout(200);
