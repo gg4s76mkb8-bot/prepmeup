@@ -350,6 +350,7 @@ export function KindChips({
   onMomentsOn,
   all,
   suggestedMoments,
+  autoMoments,
   prefix,
   momentsToggleID,
   pickerID,
@@ -362,6 +363,8 @@ export function KindChips({
   onMomentsOn: (on: boolean) => void;
   all: Recipe[];
   suggestedMoments?: Moments;
+  /** automatisch passende Anlässe/Rezeptarten (abwählbar) */
+  autoMoments?: string[];
   prefix: string;
   momentsToggleID: string;
   pickerID: string;
@@ -375,7 +378,7 @@ export function KindChips({
         ))}
         <Chip testID={momentsToggleID} label={`Genussmomente${suggestedMoments && !momentsOn ? ' ✦' : ''}`} selected={momentsOn} onPress={() => onMomentsOn(!momentsOn)} />
       </Row>
-      {momentsOn && <MomentPicker value={moments} onChange={onMoments} all={all} suggested={suggestedMoments} testID={pickerID} />}
+      {momentsOn && <MomentPicker value={moments} onChange={onMoments} all={all} suggested={suggestedMoments} auto={autoMoments} testID={pickerID} />}
     </View>
   );
 }

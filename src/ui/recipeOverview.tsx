@@ -136,6 +136,26 @@ export function CatTile({ icon, label, selected, onPress, testID, dim }: { icon:
   );
 }
 
+/** Breite Kachel „Genussmomente“ unter dem Kategorienraster: Akzentfarbe dezent, Sparkles, Pfeil */
+export function MomentsEntry({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable
+      testID="cat-moments"
+      accessibilityRole="button"
+      accessibilityLabel="Genussmomente: Besondere Anlässe und schöne Food-Ideen"
+      onPress={onPress}
+      style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 76, borderRadius: 20, paddingHorizontal: 18, paddingVertical: 14, backgroundColor: C.pinkSoft }, pressed && { opacity: 0.85 }]}
+    >
+      <Ionicons name="sparkles-outline" size={26} color={C.navy} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={{ fontFamily: FONT[700], fontSize: 18, lineHeight: 23, color: C.navy }}>Genussmomente</Text>
+        <Text style={[F.small, { color: C.navy, fontSize: 15, lineHeight: 20 }]}>Besondere Anlässe & schöne Food‑Ideen</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={20} color={C.navy} />
+    </Pressable>
+  );
+}
+
 const activeCount = (q: RecipeQuery) => (q.filters?.length ?? 0) + (q.occ?.length ?? 0) + q.tags.length + (q.fit ? 1 : 0) + (q.sort && q.sort !== 'newest' ? 1 : 0);
 
 /** Filtermenü als Blatt: Gruppen mit kleinen Auswahlfeldern, Mehrfachauswahl, Anzahl im Button */
@@ -231,7 +251,7 @@ export function RecipeList() {
   const restored = useRef(false);
   const rules = useRules();
   const moments = q.view === 'moments';
-  const cat = q.cat ?? 'all';
+  const cat: RecipeCat = RECIPE_CATS.some((c) => c.id === q.cat) ? q.cat! : 'all';
   const list = useMemo(
     () => filterRecipes(recipes, { q: q.q, cat, fav: q.fav, filters: q.filters, moments: q.occ, tags: q.tags, fit: q.fit ? (r) => profileFit(r, rules).fit : undefined, sort: q.sort }),
     [recipes, q, cat, rules],
@@ -336,7 +356,7 @@ export function RecipeList() {
               )}
             </Pressable>
           </Row>
-          {/* Kategorien */}
+          {/* Kategorien: symmetrisches 3×3-Raster */}
           <View accessibilityRole="tablist" accessibilityLabel="Kategorien">
             <TileGrid
               testID="recipe-cats"
@@ -344,22 +364,16 @@ export function RecipeList() {
               cols={catCols}
               gap={8}
               keyOf={(c) => c.id}
-              render={(c) => (
-                <CatTile
-                  testID={`cat-${c.id}`}
-                  icon={c.icon}
-                  label={c.id === 'moments' ? 'Genuss\u00ADmomente' : c.label}
-                  selected={c.id !== 'moments' && cat === c.id}
-                  onPress={() => {
-                    if (c.id === 'moments') {
-                      setQuery({ view: 'moments' });
-                      top();
-                    } else setQuery({ cat: c.id as RecipeCat });
-                  }}
-                />
-              )}
+              render={(c) => <CatTile testID={`cat-${c.id}`} icon={c.icon} label={c.label} selected={cat === c.id} onPress={() => setQuery({ cat: c.id })} />}
             />
           </View>
+          {/* Genussmomente: eigener Bereich, ganze Kachel anklickbar */}
+          <MomentsEntry
+            onPress={() => {
+              setQuery({ view: 'moments' });
+              top();
+            }}
+          />
           {active.length > 0 && (
             <Row gap={6} testID="active-filters">
               {active.map((a) => (

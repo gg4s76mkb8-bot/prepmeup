@@ -6,13 +6,15 @@
 import { CatId, classifyRecipe, dietOfTag, kindsOf } from './classify';
 import { isCake } from './cake';
 import { isMeatRecipe } from './lowMeat';
-import { OCCASIONS, hasMoment, inMoments, momentLabel } from './moments';
+import { OCCASIONS, OCC_RE, momentLabel } from './moments';
+import { fitsMoment, isDessert, isMoment, momentsOf } from './momentFit';
 import { recipeMicros, recipeNutrition } from './nutrition';
 import { Recipe } from './types';
 
 // ───────────── Kategorien-Raster ─────────────
 
-export type RecipeCat = 'all' | 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'cake' | 'salad' | 'dip' | 'moments';
+/** Rezeptkategorien im 3×3-Raster. Genussmomente sind keine Kategorie, sondern ein eigener Bereich darunter. */
+export type RecipeCat = 'all' | 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'cake' | 'salad' | 'dip' | 'dessert';
 export const RECIPE_CATS: { id: RecipeCat; label: string; icon: string }[] = [
   { id: 'all', label: 'Alle', icon: 'grid-outline' },
   { id: 'breakfast', label: 'Frühstück', icon: 'cafe-outline' },
@@ -22,15 +24,19 @@ export const RECIPE_CATS: { id: RecipeCat; label: string; icon: string }[] = [
   { id: 'cake', label: 'Kuchen', icon: 'pie-chart-outline' },
   { id: 'salad', label: 'Salate', icon: 'leaf-outline' },
   { id: 'dip', label: 'Dips', icon: 'color-fill-outline' },
-  { id: 'moments', label: 'Genussmomente', icon: 'sparkles-outline' },
+  { id: 'dessert', label: 'Desserts', icon: 'ice-cream-outline' },
 ];
 
 export function inCat(r: Recipe, cat: RecipeCat): boolean {
   if (cat === 'all') return true;
-  if (cat === 'moments') return inMoments(r);
+  if (cat === 'dessert') return isDessert(r);
   const k = kindsOf(r);
-  if (cat === 'cake') return isCake(r) || k.includes('pastry');
-  if (cat === 'snack') return k.includes('snack') || k.includes('finger');
+  const t = r.moments?.types ?? [];
+  // Rezepte, die bisher nur als Genussmoment-Rezeptart geführt wurden, erscheinen auch in der passenden Kategorie
+  if (cat === 'cake') return isCake(r) || k.includes('pastry') || t.includes('baking');
+  if (cat === 'snack') return k.includes('snack') || k.includes('finger') || t.includes('finger') || t.includes('snacks');
+  if (cat === 'dip') return k.includes('dip') || t.includes('dips');
+  if (cat === 'salad') return k.includes('salad') || t.includes('salad');
   return k.includes(cat);
 }
 
@@ -119,6 +125,10 @@ export interface RecipeFilterState {
   filters?: FilterId[];
   /** Anlässe/Rezeptarten der Genussmomente (beliebig viele, alle müssen passen) */
   moments?: string[];
+  /** Genussmomente: Rezeptarten (mindestens eine muss passen) */
+  anyType?: string[];
+  /** nur Rezepte, die zu den Genussmomenten passen */
+  inMoments?: boolean;
   /** eigene Merkmale */
   tags?: string[];
   /** passt zu meinem Profil (Prüfung von außen übergeben) */
@@ -133,7 +143,9 @@ export function filterRecipes(recipes: Recipe[], s: RecipeFilterState): Recipe[]
     if (s.cat && !inCat(r, s.cat)) return false;
     if (s.fav && !r.favorite) return false;
     if (s.fit && !s.fit(r)) return false;
-    if (s.moments?.length && !s.moments.every((m) => hasMoment(r, m))) return false;
+    if (s.inMoments && !isMoment(r)) return false;
+    if (s.moments?.length && !s.moments.every((m) => fitsMoment(r, m))) return false;
+    if (s.anyType?.length && !s.anyType.some((m) => fitsMoment(r, m))) return false;
     if (s.tags?.length) {
       const cats = classifyRecipe(r);
       // Merkmale, die eine Ernährungskennzeichnung meinen, folgen den Badges
@@ -175,14 +187,25 @@ export function seasonOccasions(date = new Date()): { title: string; ids: string
 /** Gespeicherte Rezepte zur Jahreszeit – leer, wenn keine passen (dann wird nichts angezeigt) */
 export function seasonalRecipes(recipes: Recipe[], date = new Date()): { title: string; recipes: Recipe[] } {
   const s = seasonOccasions(date);
-  return { title: s.title, recipes: recipes.filter((r) => s.ids.some((id) => hasMoment(r, id))) };
+  return { title: s.title, recipes: recipes.filter((r) => isMoment(r) && s.ids.some((id) => r.moments?.occasions.includes(id) || (momentsOf(r).occasions.includes(id) && OCC_TEXT(r, id)))) };
 }
 
-/** Anlässe im Raster (der Rest unter „Weitere“) */
-export const MAIN_OCCASIONS = ['christmas', 'easter', 'girls', 'babyshower', 'birthday', 'brunch', 'summer', 'bbq', 'picnic', 'newyear'];
+/** Saison-Inspiration: automatische Anlässe nur bei eindeutigem Namen (kein Dessert wird zur Weihnachtsidee, nur weil es ein Dessert ist) */
+const OCC_TEXT = (r: Recipe, id: string) => {
+  const re = OCC_RE.find(([x]) => x === id)?.[1];
+  return !!re && re.test(`${r.title} ${r.tags.join(' ')}`.toLowerCase());
+};
+
+/** Anlässe im 3×3-Raster: Alle + 7 Anlässe + „Weitere“ (der Rest und eigene Anlässe) */
+export const MAIN_OCCASIONS = ['christmas', 'easter', 'girls', 'babyshower', 'birthday', 'brunch', 'summer'];
 export const MORE_OCCASIONS = OCCASIONS.map((o) => o.id).filter((id) => !MAIN_OCCASIONS.includes(id));
-/** Rezeptarten im Raster (weitere vorhandene folgen danach) */
-export const MAIN_TYPES = ['finger', 'dips', 'platter', 'salad', 'dessert', 'baking', 'drinks', 'buffet'];
+/** Rezeptarten im Filter der Genussmomente (weitere vorhandene folgen danach) */
+export const MAIN_TYPES = ['dessert', 'baking', 'dips', 'finger', 'snacks', 'salad', 'platter', 'drinks', 'breakfast'];
 
 /** Kurztext der Anlässe für eine Kachel („Weihnachten · Fingerfood“) */
-export const momentLine = (r: Recipe, max = 2) => (r.moments ? [...r.moments.occasions, ...r.moments.types].slice(0, max).map(momentLabel).join(' · ') : '');
+export const momentLine = (r: Recipe, max = 2) => {
+  const m = momentsOf(r);
+  // ausdrücklich gewählte Anlässe zuerst, dann Vorschläge; Rezeptarten nur, wenn kein Anlass passt
+  const occ = [...m.occasions.filter((x) => !m.auto.has(x)), ...m.occasions.filter((x) => m.auto.has(x))];
+  return (occ.length ? occ : m.types).slice(0, max).map(momentLabel).join(' · ');
+};

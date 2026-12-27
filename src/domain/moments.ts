@@ -20,10 +20,10 @@ export const OCCASIONS: MomentCat[] = [
   { id: 'easter', label: 'Ostern', icon: 'egg-outline' },
   { id: 'valentine', label: 'Valentinstag', icon: 'heart-outline' },
   { id: 'girls', label: 'Mädelsabend', icon: 'wine-outline' },
-  { id: 'babyshower', label: 'Babyparty', icon: 'balloon-outline' },
+  { id: 'babyshower', label: 'Babyparty', icon: 'happy-outline' },
   { id: 'birthday', label: 'Geburtstag', icon: 'gift-outline' },
   { id: 'wedding', label: 'Hochzeit', icon: 'diamond-outline' },
-  { id: 'summer', label: 'Sommerfest', icon: 'sunny-outline' },
+  { id: 'summer', label: 'Sommerparty', icon: 'sunny-outline' },
   { id: 'bbq', label: 'Grillabend', icon: 'flame-outline' },
   { id: 'picnic', label: 'Picknick', icon: 'basket-outline' },
   { id: 'brunch', label: 'Brunch', icon: 'cafe-outline' },
@@ -37,6 +37,7 @@ export const MOMENT_TYPES: MomentCat[] = [
   { id: 'antipasti', label: 'Antipasti', icon: 'leaf-outline' },
   { id: 'salad', label: 'Salate', icon: 'nutrition-outline' },
   { id: 'buffet', label: 'Buffet', icon: 'albums-outline' },
+  { id: 'snacks', label: 'Snacks', icon: 'nutrition-outline' },
   { id: 'sweets', label: 'Süße Kleinigkeiten', icon: 'heart-circle-outline' },
   { id: 'dessert', label: 'Desserts', icon: 'ice-cream-outline' },
   { id: 'baking', label: 'Kuchen & Gebäck', icon: 'pie-chart-outline' },
@@ -53,8 +54,12 @@ export const momentLabel = (id: string) => BUILTIN.get(id)?.label ?? (isCustom(i
 export const momentIcon = (id: string) => BUILTIN.get(id)?.icon ?? 'star-outline';
 
 export interface Moments {
+  /** ausdrücklich gewählte Anlässe */
   occasions: string[];
+  /** ausdrücklich gewählte Rezeptarten */
   types: string[];
+  /** abgewählte automatische Vorschläge (Anlass oder Rezeptart) */
+  hidden?: string[];
 }
 
 /** Rezept gehört zu den Genussmomenten (mindestens ein Anlass oder eine Rezeptart). */
@@ -67,7 +72,9 @@ export const cleanMoments = (m: Moments | undefined): Moments | undefined => {
   if (!m) return undefined;
   const occasions = [...new Set(m.occasions.filter(Boolean))];
   const types = [...new Set(m.types.filter(Boolean))];
-  return occasions.length || types.length ? { occasions, types } : undefined;
+  const hidden = [...new Set((m.hidden ?? []).filter((x) => x && !occasions.includes(x) && !types.includes(x)))];
+  if (!occasions.length && !types.length && !hidden.length) return undefined;
+  return hidden.length ? { occasions, types, hidden } : { occasions, types };
 };
 
 /** Eigene Anlässe/Rezeptarten aus allen Rezepten (für Filter und Auswahl). */
@@ -82,7 +89,7 @@ export function customMoments(recipes: Pick<Recipe, 'moments'>[]): Moments {
   return { occasions: [...occasions].sort(by), types: [...types].sort(by) };
 }
 
-const OCC_RE: [string, RegExp][] = [
+export const OCC_RE: [string, RegExp][] = [
   ['christmas', /weihnacht|advent|plätzchen|lebkuchen|spekulatius|zimtstern|vanillekipferl|glühwein|stollen|christmas|xmas|nikolaus|winterlich/],
   ['newyear', /silvester|neujahr|raclette|fondue|bleigießen|new year/],
   ['easter', /oster|osterhase|hasen|easter|eierlikör/],
@@ -91,7 +98,7 @@ const OCC_RE: [string, RegExp][] = [
   ['babyshower', /baby ?party|babyshower|baby ?shower|gender ?reveal/],
   ['birthday', /geburtstag|birthday|party ?torte|kindergeburtstag/],
   ['wedding', /hochzeit|wedding|candy ?bar/],
-  ['summer', /sommerfest|sommerlich|sommer/],
+  ['summer', /sommerfest|sommerparty|sommerlich|sommer/],
   ['bbq', /grill|bbq|barbecue/],
   ['picnic', /picknick|picnic/],
   ['brunch', /brunch/],

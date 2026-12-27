@@ -3,6 +3,7 @@ import { AddLink, DietChips, FoodMapList, Fold, IngLine, KindChips, ListCard, Op
 import { KIND_LABEL, RecipeKind, ingredientsKey, kindsFromSlots, kindsOf, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { AmountFixCard } from '../AmountFix';
 import { Moments, cleanMoments, inMoments, momentLabel, suggestMoments } from '../../domain/moments';
+import { autoOccasions, autoTypes } from '../../domain/momentFit';
 import { isBatch } from '../../domain/quantity';
 import { CAKE_LABEL, CAKE_PIECES } from '../../domain/cake';
 import { Ionicons } from '@expo/vector-icons';
@@ -223,6 +224,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   }, [ings, overrides, manualP, manualK, steps, existing, title, photoUri, photos, servings, cake, minutes, category, mealTypes, kinds, tags, sourceUrl, draft, modelChoice, moments, presText, presPhotos, inspiration, bakeTime, temperature, notes]);
   // Manuelle Kennzeichnungen bleiben bei Zutatenänderungen erhalten – Widersprüche zeigt der Bereich „Ernährungskennzeichnung“
   const recipe = recipeBase;
+  // automatisch passende Genussmomente (aus Rezeptart, Name und Zutaten) – im Auswahlfeld abwählbar
+  const autoMoments = useMemo(() => [...autoOccasions(recipe), ...autoTypes(recipe)], [recipe]);
   const suggested = useMemo(() => (kinds.length ? [] : suggestKinds(recipe)), [kinds.length, recipe]);
   const n = recipeNutrition(recipe);
   const rules = rulesOf(store.profile);
@@ -595,6 +598,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
           }}
           all={allRecipes}
           suggestedMoments={suggestedMoments}
+          autoMoments={autoMoments}
           momentsToggleID="editor-moments-toggle"
           pickerID="editor-moments-picker"
         />

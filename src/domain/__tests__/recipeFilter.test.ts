@@ -14,17 +14,17 @@ const all = [dip, kranz, stew];
 describe('Rezeptübersicht: Kategorien und Filter', () => {
   it('Kategorien-Raster ordnet über Rezeptart zu, Genussmomente über Anlässe', () => {
     expect(inCat(dip, 'dip')).toBe(true);
-    expect(inCat(dip, 'moments')).toBe(true);
-    expect(inCat(stew, 'moments')).toBe(false);
+    expect(filterRecipes([dip], { inMoments: true }).length).toBe(1);
+    expect(filterRecipes([stew], { inMoments: true })).toEqual([]);
     expect(inCat(kranz, 'snack')).toBe(true);
     expect(inCat(stew, 'dinner')).toBe(true);
   });
   it('Favoriten, Kategorie und Anlass kombinierbar; ein Rezept in mehreren Anlässen', () => {
     expect(filterRecipes(all, { fav: true }).map((r) => r.id)).toEqual(['dip']);
-    expect(filterRecipes(all, { moments: ['girls'] }).map((r) => r.id)).toEqual(['dip']);
+    expect(filterRecipes(all, { moments: ['girls'] }).map((r) => r.id)).toEqual(['dip', 'kranz']); // Fingerfood passt automatisch zum Mädelsabend
     expect(filterRecipes(all, { moments: ['babyshower', 'dips'] }).map((r) => r.id)).toEqual(['dip']);
     expect(filterRecipes(all, { moments: ['christmas', 'dips'] })).toEqual([]);
-    expect(filterRecipes(all, { cat: 'moments' }).map((r) => r.id)).toEqual(['dip', 'kranz']);
+    expect(filterRecipes(all, { inMoments: true }).map((r) => r.id)).toEqual(['dip', 'kranz']);
   });
   it('Zeit, Meal Prep, wenig Fleisch nur mit nachvollziehbaren Daten', () => {
     expect(matchesFilter(dip, 'under15')).toBe(true);

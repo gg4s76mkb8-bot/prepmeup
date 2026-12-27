@@ -6,14 +6,14 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { classifyRecipe, confirmedLabels } from '../domain/classify';
-import { MOMENT_TYPES, Moments, OCCASIONS, customId, customMoments, hasMoment, inMoments, momentIcon, momentLabel } from '../domain/moments';
+import { MOMENT_TYPES, Moments, OCCASIONS, customId, customMoments, momentIcon, momentLabel } from '../domain/moments';
+import { babyshowerWarning, fitsMoment, isMoment, momentsOf } from '../domain/momentFit';
 import { MAIN_OCCASIONS, MAIN_TYPES, MORE_OCCASIONS, momentLine, seasonalRecipes } from '../domain/recipeFilter';
 import { addRecipeToEvent, eventPortions, upcomingEvents } from '../domain/events';
 import { fmtDate, parseYmd, ymd } from '../domain/dates';
 import { checkRecipe } from '../domain/rules';
 import { useStore } from '../store/store';
 import { useRules } from './people';
-import { LineTabs } from './LineTabs';
 import { CatTile, RecipeTile, TileGrid } from './recipeOverview';
 import { NUTR_LABEL, Nutr } from '../domain/nutrition';
 import { allPhotos } from '../domain/photos';
@@ -110,24 +110,46 @@ export function PresentationCard({ recipe }: { recipe: Recipe }) {
   );
 }
 
-/** Dezente Kennzeichnung der Anlässe und Rezeptarten (Detailansicht). */
+/** Dezente Kennzeichnung der Anlässe und Rezeptarten (Detailansicht); automatische Vorschläge sind als solche erkennbar. */
 export function MomentTags({ recipe }: { recipe: Recipe }) {
-  if (!inMoments(recipe)) return null;
-  const ids = [...recipe.moments!.occasions, ...recipe.moments!.types];
+  const m = momentsOf(recipe);
+  const ids = [...m.occasions, ...m.types];
+  if (!ids.length) return null;
+  const own = ids.filter((id) => !m.auto.has(id));
+  const auto = ids.filter((id) => m.auto.has(id));
+  const warn = babyshowerWarning(recipe);
   return (
-    <Row gap={6} testID="detail-moments" style={{ alignItems: 'center' }}>
-      <Ionicons name="sparkles-outline" size={16} color={C.navy} />
-      <Text style={[F.small, { color: C.muted }]}>{ids.map(momentLabel).join(' · ')}</Text>
-    </Row>
+    <View style={{ gap: 4 }}>
+      <Row gap={6} testID="detail-moments" style={{ alignItems: 'center' }}>
+        <Ionicons name="sparkles-outline" size={16} color={C.navy} />
+        <Text style={[F.small, { color: C.muted, flexShrink: 1 }]}>
+          {own.map(momentLabel).join(' · ')}
+          {auto.length ? `${own.length ? ' · ' : ''}passt zu ${auto.map(momentLabel).join(', ')}` : ''}
+        </Text>
+      </Row>
+      {warn && (
+        <Text testID="detail-moments-warn" style={[F.small, { color: C.warnInk }]}>
+          {warn}
+        </Text>
+      )}
+    </View>
   );
 }
 
 /** Mehrfachauswahl der Anlässe und Rezeptarten inkl. eigener Kategorien (Editor und Import). */
-export function MomentPicker({ value, onChange, all, suggested, testID = 'moments-picker' }: { value: Moments; onChange: (m: Moments) => void; all: Recipe[]; suggested?: Moments; testID?: string }) {
+export function MomentPicker({ value, onChange, all, suggested, auto = [], testID = 'moments-picker' }: { value: Moments; onChange: (m: Moments) => void; all: Recipe[]; suggested?: Moments; auto?: string[]; testID?: string }) {
   const custom = useMemo(() => customMoments(all), [all]);
   const [adding, setAdding] = useState<'occasions' | 'types' | undefined>();
   const [text, setText] = useState('');
-  const toggle = (key: 'occasions' | 'types', id: string) => onChange({ ...value, [key]: value[key].includes(id) ? value[key].filter((x) => x !== id) : [...value[key], id] });
+  const hidden = value.hidden ?? [];
+  const isAuto = (key: 'occasions' | 'types', id: string) => auto.includes(id) && !value[key].includes(id);
+  const on = (key: 'occasions' | 'types', id: string) => value[key].includes(id) || (auto.includes(id) && !hidden.includes(id));
+  // automatische Vorschläge abwählen (hidden) oder wieder aufnehmen; eigene Auswahl wie gewohnt
+  const toggle = (key: 'occasions' | 'types', id: string) => {
+    if (value[key].includes(id)) return onChange({ ...value, [key]: value[key].filter((x) => x !== id), hidden: auto.includes(id) ? [...hidden, id] : hidden });
+    if (auto.includes(id)) return onChange({ ...value, hidden: hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id] });
+    onChange({ ...value, [key]: [...value[key], id] });
+  };
   const group = (key: 'occasions' | 'types', title: string, base: { id: string; label: string }[]) => {
     const extra = [...new Set([...custom[key], ...value[key].filter((x) => x.startsWith('c:'))])];
     return (
@@ -135,7 +157,7 @@ export function MomentPicker({ value, onChange, all, suggested, testID = 'moment
         <Text style={[F.small, { fontFamily: FONT[600], color: C.navy }]}>{title}</Text>
         <Row gap={6}>
           {[...base.map((b) => b.id), ...extra].map((id) => (
-            <Chip key={id} testID={`moment-${id}`} label={`${momentLabel(id)}${suggested && (suggested.occasions.includes(id) || suggested.types.includes(id)) ? ' ✦' : ''}`} selected={value[key].includes(id)} onPress={() => toggle(key, id)} />
+            <Chip key={id} testID={`moment-${id}`} label={`${momentLabel(id)}${isAuto(key, id) || (suggested && (suggested.occasions.includes(id) || suggested.types.includes(id))) ? ' ✦' : ''}`} selected={on(key, id)} onPress={() => toggle(key, id)} />
           ))}
           <Chip testID={`moment-add-${key}`} icon="add" label={key === 'occasions' ? 'Eigener Anlass' : 'Eigene Rezeptart'} onPress={() => { setAdding(key); setText(''); }} />
         </Row>
@@ -173,6 +195,7 @@ export function MomentPicker({ value, onChange, all, suggested, testID = 'moment
   };
   return (
     <View style={{ gap: S.md }} testID={testID}>
+      {auto.length > 0 && <Text style={[F.tiny, { color: C.muted }]}>✦ automatisch passend – zum Abwählen antippen</Text>}
       {group('occasions', 'Anlässe', OCCASIONS)}
       {group('types', 'Rezeptarten', MOMENT_TYPES)}
     </View>
@@ -236,7 +259,10 @@ export function AddToEvent({ recipe }: { recipe: Recipe }) {
   );
 }
 
-/** Unterseite „Genussmomente“: Anlässe und Rezeptarten als kompaktes Raster, kombinierbar, Saison-Inspiration, Bildkacheln. */
+/**
+ * Unterseite „Genussmomente“: Anlässe als 3×3-Raster (Alle … Weitere), Rezeptart über das Filter-Icon,
+ * beides kombinierbar. Gezeigt werden alle passenden Rezepte der Sammlung – nicht nur ausdrücklich zugeordnete.
+ */
 export function MomentsView({ recipes, width, onBack }: { recipes: Recipe[]; width: number; onBack: () => void }) {
   const ui = useUi();
   const { tablet } = useLayout();
@@ -244,58 +270,99 @@ export function MomentsView({ recipes, width, onBack }: { recipes: Recipe[]; wid
   const setQuery = useUi((s) => s.setRecipeQuery);
   const rules = useRules();
   const [more, setMore] = useState(false);
-  const tab = q.mTab ?? 'occasions';
-  const list = useMemo(() => recipes.filter(inMoments).sort((a, z) => Number(z.favorite) - Number(a.favorite) || z.updatedAt - a.updatedAt), [recipes]);
-  const custom = useMemo(() => customMoments(list), [list]);
-  const count = (id: string) => list.filter((r) => hasMoment(r, id)).length;
-  const occMain = MAIN_OCCASIONS;
+  const [typeOpen, setTypeOpen] = useState(false);
+  const list = useMemo(() => recipes.filter(isMoment).sort((a, z) => Number(z.favorite) - Number(a.favorite) || z.updatedAt - a.updatedAt), [recipes]);
+  const custom = useMemo(() => customMoments(recipes), [recipes]);
+  const count = (id: string) => list.filter((r) => fitsMoment(r, id)).length;
+  const mTypes = q.mTypes ?? [];
   const occMore = [...MORE_OCCASIONS, ...custom.occasions];
-  const types = [...MAIN_TYPES, ...MOMENT_TYPES.map((t) => t.id).filter((id) => !MAIN_TYPES.includes(id)), ...custom.types];
-  const shown = list.filter((r) => (!q.mOcc || hasMoment(r, q.mOcc)) && (!q.mType || hasMoment(r, q.mType)));
+  const typeIds = [...MAIN_TYPES, ...MOMENT_TYPES.map((t) => t.id).filter((id) => !MAIN_TYPES.includes(id)), ...custom.types];
+  const shown = list.filter((r) => (!q.mOcc || fitsMoment(r, q.mOcc)) && (!mTypes.length || mTypes.some((t) => fitsMoment(r, t))));
   const season = useMemo(() => seasonalRecipes(list), [list]);
-  const hero = (season.recipes.find((r) => allPhotos(r).length) ?? list.find((r) => allPhotos(r).length));
-  const filtered = !!(q.mOcc || q.mType);
+  const hero = season.recipes.find((r) => allPhotos(r).length) ?? list.find((r) => allPhotos(r).length);
+  const filtered = !!(q.mOcc || mTypes.length);
   const cols = !tablet ? 2 : width >= 900 ? 4 : 3;
   const gap = tablet ? S.md + 2 : 12;
   const blocked = useMemo(() => new Set(list.filter((r) => r.ingredients.length && checkRecipe(r, rules).status === 'blocked').map((r) => r.id)), [list, rules]);
-  const pick = (kind: 'mOcc' | 'mType', id?: string) => setQuery({ [kind]: id && q[kind] !== id ? id : undefined });
-  const tiles = (ids: string[], kind: 'mOcc' | 'mType', extra?: React.ReactNode) => {
-    const items: { id: string; label: string; icon: string; on?: boolean; press: () => void }[] = [
-      { id: 'all', label: 'Alle', icon: 'grid-outline', on: !q[kind], press: () => pick(kind, undefined) },
-      ...ids.map((id) => ({ id, label: shortLabel(id), icon: momentIcon(id), on: q[kind] === id, press: () => pick(kind, id) })),
-    ];
-    if (extra === undefined && kind === 'mOcc') items.push({ id: 'more', label: more ? 'Weniger' : 'Weitere', icon: more ? 'chevron-up' : 'ellipsis-horizontal', on: false, press: () => setMore(!more) });
-    const ccols = tablet && width >= 900 ? 6 : 3;
-    return (
-      <TileGrid
-        testID={kind === 'mOcc' ? 'moments-occasions' : 'moments-types'}
-        items={items}
-        cols={ccols}
-        gap={8}
-        keyOf={(x) => x.id}
-        render={(x) => <CatTile testID={x.id === 'all' ? (kind === 'mOcc' ? 'moments-all' : 'moments-types-all') : x.id === 'more' ? 'moments-more' : `moment-tile-${x.id}`} icon={x.icon} label={x.label} selected={x.on} dim={x.id !== 'all' && x.id !== 'more' && count(x.id) === 0} onPress={x.press} />}
-      />
-    );
-  };
+  const pickOcc = (id?: string) => setQuery({ mOcc: id && q.mOcc !== id ? id : undefined });
+  const moreOn = more || occMore.includes(q.mOcc ?? '');
+  const occTiles = [
+    { id: 'all', label: 'Alle', icon: 'grid-outline', on: !q.mOcc, press: () => pickOcc(undefined) },
+    ...MAIN_OCCASIONS.map((id) => ({ id, label: shortLabel(id), icon: momentIcon(id), on: q.mOcc === id, press: () => pickOcc(id) })),
+    { id: 'more', label: moreOn ? 'Weniger' : 'Weitere', icon: moreOn ? 'chevron-up' : 'ellipsis-horizontal', on: false, press: () => setMore(!moreOn) },
+  ];
+  const ccols = tablet && width >= 900 ? 9 : 3;
   const card = (r: Recipe, prefix: string) => (
-    <RecipeTile r={r} testID={`${prefix}-${r.id}`} favTestID={`fav-${prefix}-${r.id}`} sub={momentLine(r)} conflict={blocked.has(r.id)} onPress={() => ui.push({ name: 'recipe', id: r.id })} />
+    <RecipeTile r={r} testID={`${prefix}-${r.id}`} favTestID={`fav-${prefix}-${r.id}`} sub={babyshowerWarning(r) ?? momentLine(r)} conflict={blocked.has(r.id)} onPress={() => ui.push({ name: 'recipe', id: r.id })} />
   );
   return (
     <View style={{ gap: S.md }} testID="moments-view">
-      <Pressable testID="moments-back" accessibilityRole="button" accessibilityLabel="Zurück zu allen Rezepten" onPress={onBack} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 40 }}>
-        <Ionicons name="chevron-back" size={20} color={C.navy} />
-        <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Deine Rezepte</Text>
-      </Pressable>
-      <Row style={{ justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'nowrap' }}>
-        <View style={{ gap: 4, flexShrink: 1 }}>
-          <Text style={F.eyebrow}>Prepmeup · Inspiration</Text>
-          <Text style={[F.title, { fontSize: 34, lineHeight: 40 }]} accessibilityRole="header">
+      <Row style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'nowrap' }}>
+        <Pressable testID="moments-back" accessibilityRole="button" accessibilityLabel="Zurück zu allen Rezepten" onPress={onBack} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 40 }}>
+          <Ionicons name="chevron-back" size={20} color={C.navy} />
+          <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Deine Rezepte</Text>
+        </Pressable>
+        <Row gap={8} style={{ flexWrap: 'nowrap' }}>
+          <Pressable
+            testID="moments-filter"
+            accessibilityRole="button"
+            accessibilityLabel={`Nach Rezeptart filtern${mTypes.length ? ` (${mTypes.length} aktiv)` : ''}`}
+            onPress={() => setTypeOpen(true)}
+            style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Ionicons name="options-outline" size={22} color={C.navy} />
+            {mTypes.length > 0 && (
+              <View testID="moments-filter-count" style={{ position: 'absolute', right: 3, top: 3, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: C.pink, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 }}>
+                <Text style={{ fontFamily: FONT[700], fontSize: 11, color: C.ink }}>{mTypes.length}</Text>
+              </View>
+            )}
+          </Pressable>
+          <IconButton testID="moments-new" icon="add" label="Genussmoment anlegen" bg={C.navy} color={C.white} onPress={() => ui.open({ type: 'editor', moments: true })} />
+        </Row>
+      </Row>
+      <View style={{ gap: 4 }}>
+        <Text style={F.eyebrow}>Prepmeup · Inspiration</Text>
+        <Row gap={8} style={{ flexWrap: 'nowrap', alignItems: 'center' }}>
+          <Ionicons name="sparkles-outline" size={26} color={C.navy} />
+          <Text style={[F.title, { fontSize: 32, lineHeight: 38, flexShrink: 1 }]} accessibilityRole="header">
             Genussmomente
           </Text>
-        </View>
-        <IconButton testID="moments-new" icon="add" label="Genussmoment anlegen" bg={C.navy} color={C.white} onPress={() => ui.open({ type: 'editor', moments: true })} />
-      </Row>
-      <Text style={[F.body, { color: C.muted, marginTop: -4 }]}>Besondere Anlässe. Liebevolle Details. Gemeinsam genießen.</Text>
+        </Row>
+      </View>
+      <Text style={[F.body, { color: C.muted, marginTop: -4 }]}>Für die schönen Momente im Leben.</Text>
+      <View accessibilityRole="tablist" accessibilityLabel="Anlässe" style={{ gap: 8 }}>
+        <TileGrid
+          testID="moments-occasions"
+          items={occTiles}
+          cols={ccols}
+          gap={8}
+          keyOf={(x) => x.id}
+          render={(x) => <CatTile testID={x.id === 'all' ? 'moments-all' : x.id === 'more' ? 'moments-more' : `moment-tile-${x.id}`} icon={x.icon} label={x.label} selected={x.on} dim={x.id !== 'all' && x.id !== 'more' && count(x.id) === 0} onPress={x.press} />}
+        />
+        {moreOn && (
+          <TileGrid
+            testID="moments-occasions-more"
+            items={occMore}
+            cols={ccols}
+            gap={8}
+            keyOf={(id) => id}
+            render={(id) => <CatTile testID={`moment-tile-${id}`} icon={momentIcon(id)} label={shortLabel(id)} selected={q.mOcc === id} dim={count(id) === 0} onPress={() => pickOcc(id)} />}
+          />
+        )}
+      </View>
+      {filtered && (
+        <Row gap={6} testID="moments-active">
+          {[...(q.mOcc ? [q.mOcc] : []), ...mTypes].map((id) => (
+            <Pressable key={id} testID={`moments-active-${id}`} accessibilityRole="button" accessibilityLabel={`${momentLabel(id)} entfernen`} onPress={() => setQuery(id === q.mOcc ? { mOcc: undefined } : { mTypes: mTypes.filter((x) => x !== id) })} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 34, paddingLeft: 12, paddingRight: 8, borderRadius: R.pill, backgroundColor: C.coast }}>
+              <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>{momentLabel(id)}</Text>
+              <Ionicons name="close" size={15} color={C.navy} />
+            </Pressable>
+          ))}
+          <Pressable testID="moments-reset" accessibilityRole="button" onPress={() => setQuery({ mOcc: undefined, mTypes: [] })} style={{ minHeight: 34, justifyContent: 'center', paddingHorizontal: 6 }}>
+            <Text style={[F.small, { color: C.muted, textDecorationLine: 'underline' }]}>Zurücksetzen</Text>
+          </Pressable>
+        </Row>
+      )}
       {hero && !filtered && (
         <Pressable testID="moments-hero" accessibilityRole="button" accessibilityLabel={hero.title} onPress={() => ui.push({ name: 'recipe', id: hero.id })} style={{ borderRadius: 24, overflow: 'hidden', aspectRatio: tablet ? 2.6 : 1.7, backgroundColor: C.sandDeep }}>
           <PhotoChain uris={allPhotos(hero)} style={{ width: '100%', height: '100%' }} label={hero.title} fallback={null} />
@@ -308,50 +375,11 @@ export function MomentsView({ recipes, width, onBack }: { recipes: Recipe[]; wid
           </View>
         </Pressable>
       )}
-      <LineTabs
-        label="Genussmomente filtern"
-        value={tab}
-        onChange={(v) => setQuery({ mTab: v })}
-        options={[
-          { value: 'occasions', label: 'Anlässe', testID: 'moments-tab-occasions' },
-          { value: 'types', label: 'Rezeptarten', testID: 'moments-tab-types' },
-        ]}
-      />
-      {tab === 'occasions' ? (
-        <View style={{ gap: 8 }}>
-          {tiles(occMain, 'mOcc')}
-          {more && (
-            <TileGrid
-              testID="moments-occasions-more"
-              items={occMore}
-              cols={tablet && width >= 900 ? 6 : 3}
-              gap={8}
-              keyOf={(id) => id}
-              render={(id) => <CatTile testID={`moment-tile-${id}`} icon={momentIcon(id)} label={shortLabel(id)} selected={q.mOcc === id} dim={count(id) === 0} onPress={() => pick('mOcc', id)} />}
-            />
-          )}
-        </View>
-      ) : (
-        tiles(types, 'mType', null)
-      )}
-      {filtered && (
-        <Row gap={6} testID="moments-active">
-          {[q.mOcc, q.mType].filter(Boolean).map((id) => (
-            <Pressable key={id} testID={`moments-active-${id}`} accessibilityRole="button" accessibilityLabel={`${momentLabel(id!)} entfernen`} onPress={() => setQuery(id === q.mOcc ? { mOcc: undefined } : { mType: undefined })} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 34, paddingLeft: 12, paddingRight: 8, borderRadius: R.pill, backgroundColor: C.coast }}>
-              <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>{momentLabel(id!)}</Text>
-              <Ionicons name="close" size={15} color={C.navy} />
-            </Pressable>
-          ))}
-          <Pressable testID="moments-reset" accessibilityRole="button" onPress={() => setQuery({ mOcc: undefined, mType: undefined })} style={{ minHeight: 34, justifyContent: 'center', paddingHorizontal: 6 }}>
-            <Text style={[F.small, { color: C.muted, textDecorationLine: 'underline' }]}>Zurücksetzen</Text>
-          </Pressable>
-        </Row>
-      )}
       {list.length === 0 ? (
         <Empty
           icon="sparkles-outline"
           title="Deine Inspirationssammlung"
-          text="Ordne Rezepte beim Anlegen, Bearbeiten oder Importieren Anlässen wie Mädelsabend, Weihnachten oder Grillabend zu – sie erscheinen dann hier und bleiben in deinem Rezeptbuch."
+          text="Desserts, Kuchen, Dips, Fingerfood und Salate aus deiner Sammlung erscheinen hier automatisch."
           action={<Chip testID="moments-new-empty" icon="add" label="Genussmoment anlegen" onPress={() => ui.open({ type: 'editor', moments: true })} />}
         />
       ) : (
@@ -367,22 +395,62 @@ export function MomentsView({ recipes, width, onBack }: { recipes: Recipe[]; wid
               <TileGrid testID="moments-season-grid" items={season.recipes.slice(0, cols)} cols={cols} gap={gap} keyOf={(r) => r.id} render={(r) => card(r, 'season-recipe')} />
             </View>
           )}
-          <Text style={[F.h3, { marginTop: 4 }]} testID="moments-title" accessibilityRole="header">
-            {filtered ? [q.mOcc, q.mType].filter(Boolean).map((id) => momentLabel(id!)).join(' · ') : 'Schöne Ideen für dich'}
-          </Text>
+          <Row style={{ justifyContent: 'space-between', marginTop: 4 }}>
+            <Text style={F.h3} testID="moments-title" accessibilityRole="header">
+              {filtered ? [...(q.mOcc ? [q.mOcc] : []), ...mTypes].map((id) => momentLabel(id)).join(' · ') : 'Inspiration für dich'}
+            </Text>
+            <Text style={[F.small, { color: C.muted }]} testID="moments-count">
+              {shown.length} {shown.length === 1 ? 'Rezept' : 'Rezepte'}
+            </Text>
+          </Row>
           {shown.length ? (
             <TileGrid testID="moments-grid" items={shown} cols={cols} gap={gap} keyOf={(r) => r.id} render={(r) => card(r, 'moment-recipe')} />
           ) : (
             <Text style={[F.small, { color: C.muted }]} testID="moments-none">
-              Noch keine Rezepte für diese Auswahl. Ordne Rezepte beim Bearbeiten unter „Genussmomente“ zu.
+              Noch keine passenden Rezepte.
             </Text>
           )}
         </>
       )}
+      <MomentTypeSheet visible={typeOpen} onClose={() => setTypeOpen(false)} ids={typeIds} value={mTypes} count={(ids) => list.filter((r) => (!q.mOcc || fitsMoment(r, q.mOcc)) && (!ids.length || ids.some((t) => fitsMoment(r, t)))).length} onApply={(v) => setQuery({ mTypes: v })} />
     </View>
   );
 }
 
+/** Filter-Blatt der Genussmomente: Rezeptart (Mehrfachauswahl), kombinierbar mit dem gewählten Anlass */
+function MomentTypeSheet({ visible, onClose, ids, value, count, onApply }: { visible: boolean; onClose: () => void; ids: string[]; value: string[]; count: (ids: string[]) => number; onApply: (v: string[]) => void }) {
+  const [d, setD] = useState<string[]>(value);
+  const [ready, setReady] = useState(false);
+  if (visible && !ready) {
+    setD(value);
+    setReady(true);
+  }
+  if (!visible && ready) setReady(false);
+  const n = count(d);
+  return (
+    <Sheet
+      visible={visible}
+      title="Rezeptart"
+      onClose={onClose}
+      testID="moments-filter-sheet"
+      footer={
+        <Row style={{ flexWrap: 'nowrap' }}>
+          <Button testID="moments-filter-reset" kind="ghost" label="Zurücksetzen" onPress={() => setD([])} />
+          <View style={{ flex: 1 }}>
+            <Button testID="moments-filter-apply" icon="checkmark" label={`${n} ${n === 1 ? 'Rezept' : 'Rezepte'} anzeigen`} onPress={() => { onApply(d); onClose(); }} />
+          </View>
+        </Row>
+      }
+    >
+      <Row gap={6}>
+        {ids.map((id) => (
+          <Chip key={id} testID={`moments-type-${id}`} label={momentLabel(id)} selected={d.includes(id)} onPress={() => setD(d.includes(id) ? d.filter((x) => x !== id) : [...d, id])} />
+        ))}
+      </Row>
+    </Sheet>
+  );
+}
+
 /** kurze Beschriftungen für die kleinen Kacheln */
-const SHORT: Record<string, string> = { dips: 'Dips', baking: 'Kuchen', drinks: 'Getränke', platter: 'Snackplatten', sweets: 'Süßes', breakfast: 'Frühstück', dinnerparty: 'Dinner' };
+const SHORT: Record<string, string> = { dips: 'Dips', baking: 'Kuchen', drinks: 'Getränke', platter: 'Snackplatten', sweets: 'Süßes', breakfast: 'Frühstück', dinnerparty: 'Dinner', girls: 'Mädelsabend' };
 const shortLabel = (id: string) => SHORT[id] ?? momentLabel(id);

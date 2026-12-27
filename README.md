@@ -635,22 +635,26 @@ Bring!-, Link-, Screenshot- und Textimport sowie „Rezept selbst erstellen“ u
 
 ### Rezeptübersicht und Filter
 
-| Übersicht | Filter | Genussmomente | Anlass + Rezeptart |
+| Übersicht | Desserts | Genussmomente | Mädelsabend + Desserts |
 | --- | --- | --- | --- |
-| ![Übersicht](docs/screenshots/34a-rezepte-uebersicht.png) | ![Filter](docs/screenshots/34c-rezepte-filter.png) | ![Genussmomente](docs/screenshots/33a-genussmomente.png) | ![Kombiniert](docs/screenshots/33b-genussmomente-kombiniert.png) |
+| ![Übersicht](docs/screenshots/34a-rezepte-uebersicht.png) | ![Desserts](docs/screenshots/34g-rezepte-desserts.png) | ![Genussmomente](docs/screenshots/33a-genussmomente.png) | ![Kombiniert](docs/screenshots/33b-genussmomente-maedelsabend.png) |
 
 - Kopf „Prepmeup · Rezeptsammlung / Deine Rezepte“ mit kompaktem **+**-Menü: Rezept selbst erstellen, über Link, Instagram, Bring! oder Screenshots importieren, Rezepte erzeugen.
 - Suche mit **Herz** (Favoriten, mit allem kombinierbar) und **Filter-Icon** mit Anzahl aktiver Filter.
-- Kategorien im festen **3er-Raster** statt seitlichem Scrollen: Alle, Frühstück, Mittagessen, Abendessen, Snacks, Kuchen, Salate, Dips, Genussmomente (kleine Outline-Icons, gewählt Navy/Weiß).
+- Kategorien im symmetrischen **3×3-Raster** ohne seitliches Scrollen: Alle, Frühstück, Mittagessen · Abendessen, Snacks, Kuchen · Salate, Dips, **Desserts** (Eisbecher-Icon; kleine Outline-Icons, gewählt Navy/Weiß).
+- Darunter die breite Kachel **Genussmomente** („Besondere Anlässe & schöne Food-Ideen“) in der dezenten Akzentfarbe des Designs (Candy Pink bzw. Harbor Blue), ganz anklickbar.
 - Filtermenü (Bottom Sheet, Mehrfachauswahl): Ernährung & Verträglichkeiten, Ernährungsziele (Protein, Eisen, Magnesium, Vitamin C, Omega-3, Ballaststoffe), Alltag & Zubereitung (Meal-Prep-geeignet, unter 15/30 Minuten, wenig Fleisch), Besondere Anlässe inkl. eigener, Sortierung (Neueste, Alphabetisch, Kürzeste Zeit, Proteinreichste). Footer „Zurücksetzen“ und „N Rezepte anzeigen“. Aktive Filter erscheinen als Labels mit ×.
 - Es zählen nur überprüfbare Angaben: Ein Merkmal oder Nährstoffziel greift nur, wenn es anhand der Zutaten bestätigt ist; unbekannt gilt nie als erfüllt (`src/domain/recipeFilter.ts`).
 - Bildkacheln (Smartphone 2 Spalten, iPad 3–4): Foto, Zeit, Herz, Name, kleine Ernährungs-Icons aus den Prepmeup-Badges, Hinweis bei Konflikt mit eigenen Unverträglichkeiten.
 
 ### Genussmomente
 
-- Eigene Unterseite aus der Kategorie „Genussmomente“ (Zurück zu „Deine Rezepte“, kein neuer Hauptreiter): „Besondere Anlässe. Liebevolle Details. Gemeinsam genießen.“
-- Tabs **Anlässe** (Standard) und **Rezeptarten** mit Akzentlinie, jeweils als 3er-Icon-Raster. „Weitere“ öffnet Valentinstag, Hochzeit, Dinnerparty und eigene Anlässe.
-- Anlass und Rezeptart lassen sich kombinieren (z. B. „Mädelsabend · Dips & Aufstriche“); aktive Filter sind sichtbar und zurücksetzbar.
+- Eigene Unterseite über die Kachel „Genussmomente“ (Zurück zu „Deine Rezepte“, kein neuer Hauptreiter): „Für die schönen Momente im Leben.“
+- Anlässe als 3×3-Raster: Alle, Weihnachten, Ostern, Mädelsabend, Babyparty, Geburtstag, Brunch, Sommerparty, Weitere. „Weitere“ öffnet Silvester, Valentinstag, Hochzeit, Grillabend, Picknick, Dinnerparty und eigene Anlässe.
+- Rezeptart über das **Filter-Icon** (Desserts, Kuchen & Gebäck, Dips, Fingerfood, Snacks, Salate, Snackplatten, Getränke …, Mehrfachauswahl), kombinierbar mit dem Anlass, z. B. „Mädelsabend · Desserts“. Aktive Filter sind sichtbar und zurücksetzbar.
+- **Automatisch kategorienübergreifend** (`src/domain/momentFit.ts`): Desserts, Kuchen, Gebäck, Dips, Fingerfood, Snacks, Salate, Snackplatten und schön angerichtete Gerichte erscheinen ohne Markierung. Passende Anlässe werden aus Rezeptart, Name und Merkmalen vorgeschlagen (z. B. Dessert → Mädelsabend, Geburtstag; Salat → Sommerparty). Im Editor sind sie mit ✦ markiert und lassen sich abwählen; ausdrücklich gewählte Anlässe gelten als bestätigt.
+- **Babyparty** nur, wenn die Zutaten bekannt sind und keine für Schwangere kritische enthalten ist (Rohmilchkäse, roher Fisch, Rohwurst, rohe Eier, Alkohol). Unklar zählt nie als geeignet. Ist ein Rezept ausdrücklich der Babyparty zugeordnet und enthält eine solche Zutat, erscheint „Für Schwangere prüfen“.
+- **Datenmodell:** Rezeptkategorien (`kinds`), Anlässe (`moments.occasions`, abgewählte Vorschläge in `moments.hidden`) und Ernährungskennzeichnungen (`classify.ts`) sind getrennt. Ein Rezept ist nur einmal gespeichert; Kategorien und Genussmomente werden bei jeder Anzeige abgeleitet, also folgen alle Ansichten jeder Änderung. Rezepte, die bisher nur als Genussmoment „Desserts“ (bzw. Dips, Salate, Kuchen) geführt waren, erscheinen automatisch auch in der Kategorie; ältere Rezepte ohne Rezeptart mit eindeutigem Namen (Mousse, Tiramisu, Panna cotta …) ebenso.
 - Saisonale Inspiration (z. B. Weihnachten & Silvester im Dezember) erscheint nur, wenn passende Rezepte vorhanden sind.
 - Rezeptraster im Magazin-Stil mit dezenter Anlasszeile. Es werden ausschließlich eigene, hinterlegte Rezeptfotos verwendet, sonst der Prepmeup-Platzhalter – keine fremden oder generierten Bilder.
 - „Zu einem Event hinzufügen“ im Rezept: übernimmt das Rezept in ein geplantes Event (Rezeptmengen-Rezepte in Originalmenge, sonst nach Gästezahl); die Event-Einkaufsliste füllt sich automatisch.

@@ -21,10 +21,9 @@ export interface RecipeQuery {
   sort?: import('../domain/recipeFilter').SortId;
   /** Ansicht: alle Rezepte oder Unterseite „Genussmomente“ */
   view?: 'all' | 'moments';
-  /** Genussmomente: gewählter Anlass und gewählte Rezeptart (kombinierbar) */
+  /** Genussmomente: gewählter Anlass und Rezeptarten aus dem Filter (kombinierbar) */
   mOcc?: string;
-  mType?: string;
-  mTab?: 'occasions' | 'types';
+  mTypes?: string[];
 }
 
 export type Route =

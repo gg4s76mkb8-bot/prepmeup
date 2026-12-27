@@ -2322,6 +2322,11 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
         moments: { occasions: ['bbq', 'summer'], types: ['salad', 'buffet'] },
         ingredients: [i('s1', 'Glutenfreie Nudeln', 250, 'g', 'nudeln_gf'), i('s2', 'Gurke', 1, 'Stück', 'gurke'), i('s3', 'Paprika', 2, 'Stück', 'paprika'), i('s4', 'Olivenöl', 3, 'EL', 'olivenoel')],
       };
+      // gespeichertes Dessert ohne Genussmoment-Zuordnung – muss unter „Desserts“ und in den Genussmomenten erscheinen
+      raw.state.recipes.gm_dessert = {
+        id: 'gm_dessert', title: 'Himbeer-Joghurt-Dessert', servings: 4, steps: ['Schichten.'], category: 'Dessert', mealTypes: ['snack'], kinds: ['dessert'], tags: [], favorite: false, createdAt: now - 3, updatedAt: now - 3,
+        ingredients: [i('h1', 'Himbeeren', 300, 'g', 'himbeeren'), i('h2', 'Joghurt', 400, 'g', 'joghurt')],
+      };
       raw.state.recipes.gm_dip = {
         id: 'gm_dip', title: 'Cremiger Kräuterdip', servings: 1, steps: ['Verrühren.'], category: 'Dips & Aufstriche', mealTypes: ['snack'], kinds: ['dip'], tags: [], favorite: false, createdAt: now - 1, updatedAt: now - 1,
         moments: { occasions: ['girls', 'christmas'], types: ['dips', 'finger'] },
@@ -2352,12 +2357,25 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
       const top = await id('recipe-list').innerText();
       check(/Prepmeup · Rezeptsammlung/i.test(top) && /Deine Rezepte/.test(top), 'Rezepte: „Prepmeup · Rezeptsammlung“ und „Deine Rezepte“');
       const cats = await page.locator('[data-testid="recipe-cats"] [data-testid^="cat-"]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-testid'), e.getBoundingClientRect()]));
-      check(cats.map((c) => c[0]).join() === 'cat-all,cat-breakfast,cat-lunch,cat-dinner,cat-snack,cat-cake,cat-salad,cat-dip,cat-moments', `Kategorien: ${cats.map((c) => c[0].slice(4)).join(', ')}`);
+      check(cats.map((c) => c[0]).join() === 'cat-all,cat-breakfast,cat-lunch,cat-dinner,cat-snack,cat-cake,cat-salad,cat-dip,cat-dessert', `Kategorien: ${cats.map((c) => c[0].slice(4)).join(', ')}`);
       const rowsY = new Set(cats.map((c) => Math.round(c[1].y))).size;
       check(rowsY === 3 && cats.every((c) => c[1].x >= 0 && c[1].x + c[1].width <= 390) && cats.every((c) => Math.abs(c[1].width - cats[0][1].width) < 1 && c[1].height < 90), 'Drei Reihen à drei gleich großen, kompakten Kacheln – alles sichtbar');
       check((await page.locator('[data-testid="recipe-cats"] [data-testid^="cat-"]', { hasText: 'Favoriten' }).count()) === 0 && (await id('filter-fav').count()) === 1 && (await id('filter-open').count()) === 1, 'Favoriten als Herz neben der Suche, nicht als Kategorie');
       check(await page.evaluate(() => [...document.querySelectorAll('[data-testid="recipe-list"] *')].every((el) => getComputedStyle(el).overflowX !== 'auto' && getComputedStyle(el).overflowX !== 'scroll' || el.scrollWidth <= el.clientWidth + 1)), 'Kein horizontales Scrollen in der Rezeptübersicht');
       check((await id('cat-all').getAttribute('aria-selected')) === 'true', 'Standard: „Alle“ gewählt');
+      {
+        const g = await id('recipe-cats').boundingBox();
+        const m = await id('cat-moments').boundingBox();
+        const txt = (await id('cat-moments').innerText()).replace(/\s+/g, ' ');
+        check(m && g && m.y > g.y + g.height && Math.abs(m.width - g.width) < 1 && /Genussmomente/.test(txt) && /Besondere Anlässe & schöne Food.Ideen/.test(txt), 'Genussmomente als breite Kachel direkt unter dem Raster, mit Untertitel');
+      }
+      await id('cat-dessert').click();
+      await page.waitForTimeout(200);
+      check((await id('recipe-gm_dessert').count()) === 1 && (await id('recipe-gm_dip').count()) === 0, 'Kategorie „Desserts“ zeigt das gespeicherte Himbeer-Dessert');
+      await shot('34g-rezepte-desserts');
+      await id('cat-all').click();
+      await page.waitForTimeout(200);
+      await id('recipe-list').evaluate((el) => el.scrollTo(0, 0));
       await shot('34a-rezepte-uebersicht');
       // Plus-Menü
       await id('new-recipe').click();
@@ -2407,16 +2425,19 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('cat-moments').click();
     await id('moments-view').waitFor();
     const head = await id('moments-view').innerText();
-    check(/Genussmomente/.test(head) && /Besondere Anlässe\. Liebevolle Details\. Gemeinsam genießen\./.test(head), 'Genussmomente: Rubrik im Reiter „Rezepte“ mit Untertitel (kein neuer Hauptreiter)');
+    check(/Genussmomente/.test(head) && /Für die schönen Momente im Leben\./.test(head), 'Genussmomente: eigene Unterseite im Reiter „Rezepte“ mit Untertitel');
     check((await page.locator('[data-testid^="tab-"]', { hasText: 'Genussmomente' }).count()) === 0, 'Keine zusätzliche Navigation unten');
-    check((await id('moments-tab-occasions').getAttribute('aria-selected')) === 'true' && (await id('moments-occasions').getAttribute('data-cols')) === '3', 'Tabs „Anlässe · Rezeptarten“, Anlässe im 3er-Raster');
+    check((await id('moments-occasions').getAttribute('data-cols')) === '3', 'Anlässe im 3er-Raster');
     const occ = (await page.locator('[data-testid="moments-occasions"] [role="tab"]').allInnerTexts()).map((t) => t.replace(/[^\p{L}\p{N} &!-]/gu, ''));
-    check(occ.map((t) => t.trim()).join(',') === 'Alle,Weihnachten,Ostern,Mädelsabend,Babyparty,Geburtstag,Brunch,Sommerfest,Grillabend,Picknick,Silvester,Weitere', `Anlässe: ${occ.map((t) => t.trim()).join(', ')}`);
+    check(occ.map((t) => t.trim()).join(',') === 'Alle,Weihnachten,Ostern,Mädelsabend,Babyparty,Geburtstag,Brunch,Sommerparty,Weitere', `Anlässe 3×3: ${occ.map((t) => t.trim()).join(', ')}`);
+    check(await page.evaluate(() => [...document.querySelectorAll('[data-testid="moments-view"] *')].every((el) => getComputedStyle(el).overflowX !== 'auto' && getComputedStyle(el).overflowX !== 'scroll' || el.scrollWidth <= el.clientWidth + 1)), 'Genussmomente ohne horizontales Scrollen');
     const t1 = await id('moment-tile-girls').boundingBox();
     const t2 = await id('moment-tile-christmas').boundingBox();
     check(t1 && t2 && Math.abs(t1.width - t2.width) < 1 && t1.x + t1.width <= 390, `Einheitliche Kategoriekacheln (${t1 && Math.round(t1.width)} px)`);
-    check((await page.locator('[data-testid="moments-grid"] [data-testid^="moment-recipe-"]').count()) === 3 && (await id('moments-grid').getAttribute('data-cols')) === '2', 'Schöne Ideen: drei Rezepte, zweispaltig');
-    check(/Grillabend/.test(await id('card-moments-gm_salat').innerText()), 'Dezente Anlasskennzeichnung auf der Kachel');
+    const ideas = await page.locator('[data-testid="moments-grid"] [data-testid^="moment-recipe-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid').slice(14)));
+    check(['gm_salat', 'gm_dip', 'gm_idee', 'gm_dessert'].every((x) => ideas.includes(x)) && (await id('moments-grid').getAttribute('data-cols')) === '2', `Inspiration: zugeordnete und automatisch passende Rezepte, zweispaltig (${ideas.join(', ')})`);
+    check(ideas.includes('gm_dessert'), 'Gespeichertes Dessert ohne Markierung erscheint automatisch in den Genussmomenten');
+    check(/Grillabend|Sommerparty/.test(await id('card-moments-gm_salat').innerText()), 'Dezente Anlasskennzeichnung auf der Kachel');
     const month = new Date().getMonth();
     if (month >= 10) check(/Weihnachten/.test(await id('moments-season').innerText()) && (await id('season-recipe-gm_dip').count()) === 1, 'Saisonale Inspiration (Weihnachten & Silvester) mit passendem gespeichertem Rezept');
     check(/Inspiration/.test(await id('moment-recipe-gm_idee').innerText()), 'Reine Food-Inspiration gekennzeichnet');
@@ -2424,21 +2445,26 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await shot('33a-genussmomente');
     await id('moment-tile-girls').click();
     await page.waitForTimeout(250);
-    check((await id('moments-title').innerText()) === 'Mädelsabend' && (await page.locator('[data-testid="moments-grid"] [data-testid^="moment-recipe-"]').count()) === 2, 'Anlass antippen → nur passende Rezepte (ein Rezept in mehreren Anlässen)');
-    await id('moments-tab-types').click();
-    await page.waitForTimeout(200);
-    const types = (await page.locator('[data-testid="moments-types"] [role="tab"]').allInnerTexts()).map((t) => t.replace(/[^\p{L}\p{N} &!-]/gu, '').trim());
-    check(['Alle', 'Fingerfood', 'Dips', 'Snackplatten', 'Salate', 'Desserts', 'Kuchen', 'Getränke', 'Buffet'].every((t) => types.includes(t)), `Rezeptarten: ${types.join(', ')}`);
-    await id('moment-tile-dips').click();
-    await page.waitForTimeout(200);
-    check((await id('moments-title').innerText()) === 'Mädelsabend · Dips & Aufstriche' && (await page.locator('[data-testid="moments-grid"] [data-testid^="moment-recipe-"]').count()) === 1 && (await id('moments-active-girls').count()) === 1 && (await id('moments-active-dips').count()) === 1, 'Anlass und Rezeptart kombiniert, aktive Filter sichtbar');
+    const girls = await page.locator('[data-testid="moments-grid"] [data-testid^="moment-recipe-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid').slice(14)));
+    check((await id('moments-title').innerText()) === 'Mädelsabend' && ['gm_dip', 'gm_idee', 'gm_dessert'].every((x) => girls.includes(x)), `Anlass antippen → passende Rezepte, auch automatisch vorgeschlagene (${girls.join(', ')})`);
+    // Rezeptart über das Filter-Icon, kombinierbar mit dem Anlass
+    await id('moments-filter').click();
+    await id('moments-filter-sheet').waitFor();
+    const types = await id('moments-filter-sheet').innerText();
+    check(['Desserts', 'Kuchen & Gebäck', 'Dips & Aufstriche', 'Fingerfood', 'Snacks', 'Salate'].every((t) => types.includes(t)), 'Filter: Rezeptarten Desserts, Kuchen, Dips, Fingerfood, Snacks, Salate');
+    await id('moments-type-dessert').click();
+    await page.waitForTimeout(150);
+    await shot('33c-genussmomente-rezeptart');
+    await id('moments-filter-apply').click();
+    await page.waitForTimeout(250);
+    const combo = await page.locator('[data-testid="moments-grid"] [data-testid^="moment-recipe-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid').slice(14)));
+    check((await id('moments-title').innerText()) === 'Mädelsabend · Desserts' && combo.includes('gm_dessert') && !combo.includes('gm_dip') && (await id('moments-active-girls').count()) === 1 && (await id('moments-active-dessert').count()) === 1 && (await id('moments-filter-count').innerText()).trim() === '1', `Mädelsabend + Desserts kombiniert, aktive Filter sichtbar (${combo.join(', ')})`);
     await shot('33b-genussmomente-maedelsabend');
     await id('moments-reset').click();
     await page.waitForTimeout(200);
     check((await id('moments-active').count()) === 0, 'Filter zurückgesetzt');
-    await id('moments-tab-occasions').click();
     await id('moments-more').click();
-    check(['moment-tile-valentine', 'moment-tile-wedding', 'moment-tile-dinnerparty'].every(async () => true) && (await id('moment-tile-valentine').count()) === 1 && (await id('moment-tile-wedding').count()) === 1 && (await id('moment-tile-dinnerparty').count()) === 1, '„Weitere“: Valentinstag, Hochzeit, Dinnerparty');
+    check((await id('moment-tile-valentine').count()) === 1 && (await id('moment-tile-wedding').count()) === 1 && (await id('moment-tile-dinnerparty').count()) === 1 && (await id('moment-tile-bbq').count()) === 1, '„Weitere“: Valentinstag, Hochzeit, Dinnerparty, Grillabend');
     await id('moments-more').click();
     // Zum Event hinzufügen → Event-Einkaufsliste
     await id('moment-recipe-gm_dip').click();
@@ -2508,7 +2534,13 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(200);
     await id('editor-moments-suggest').click();
     check((await id('moment-finger').getAttribute('aria-checked')) === 'true' && (await id('moment-antipasti').getAttribute('aria-checked')) === 'true', 'Vorschlag aus dem Titel: Fingerfood, Antipasti');
-    await id('moment-girls').click();
+    await page.waitForTimeout(200);
+    check((await id('moment-girls').getAttribute('aria-checked')) === 'true' && /✦/.test(await id('moment-girls').innerText()), 'Fingerfood passt automatisch zum Mädelsabend (✦ Vorschlag)');
+    // automatischen Vorschlag abwählen
+    check((await id('moment-birthday').getAttribute('aria-checked')) === 'true', 'Automatisch auch Geburtstag');
+    await id('moment-birthday').click();
+    await page.waitForTimeout(150);
+    check((await id('moment-birthday').getAttribute('aria-checked')) === 'false', 'Automatischer Vorschlag lässt sich abwählen');
     await id('moment-add-occasions').click();
     await id('moment-new-occasions').fill('Jubiläum');
     await id('moment-new-occasions-ok').click();
@@ -2520,7 +2552,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('editor-save').click();
     await id('recipe-detail').waitFor();
     const saved = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('prepmeup-v1')).state.recipes).find((r) => r.title === 'Mini-Caprese-Spieße'));
-    check(!!saved && saved.isIdea === true && saved.moments.occasions.join() === 'girls,c:Jubiläum' && saved.moments.types.join() === 'finger,antipasti' && /Holzbrett/.test(saved.presentation.text), 'Gespeichert: Inspiration mit Anlässen, eigener Kategorie und Präsentation');
+    check(!!saved && saved.isIdea === true && saved.moments.occasions.join() === 'c:Jubiläum' && saved.moments.types.join() === 'finger,antipasti' && saved.moments.hidden.join() === 'birthday' && /Holzbrett/.test(saved.presentation.text), 'Gespeichert: Inspiration mit eigenem Anlass, abgewähltem Vorschlag und Präsentation');
     check((await id('detail-inspiration').count()) === 1, 'Inspiration: Hinweis zum Ergänzen statt Nährwerten');
     await id('back').click();
     await page.waitForTimeout(300);
