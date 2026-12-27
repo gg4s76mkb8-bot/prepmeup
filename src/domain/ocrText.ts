@@ -313,6 +313,9 @@ export function fixOcr(l: string): string {
     .replace(/(\d)\s*[A-Za-z]?\s*(Portionen|Personen|Portion)\b/g, '$1 $2')
     .replace(/(^|\s)(\d{2,3})9$/g, (m, sp, n) => (Number(n) >= 1 ? `${sp}${n} g` : m))
     .replace(/(^|\s)(\d+(?:[.,]\d+)?)(g|kg|ml|TL|EL)(?=\s|$)/g, '$1$2 $3')
+    // „g“ als „9“ und „ml“ als „mi“/„mI“ gelesen – nur zwischen Menge und Zutat („200 9 Mehl“, „400 mi Milch“)
+    .replace(/^(\d{2,4})\s+9\s+(?=\p{Lu}\p{Ll})/u, '$1 g ')
+    .replace(/^(\d+(?:[.,]\d+)?)\s*m[iIl1|]\s+(?=\p{Lu}\p{Ll})/u, '$1 ml ')
     // „1 l“ als „11“ gelesen – nur vor Flüssigkeiten („11 Gemüsebrühe“ ⇒ „1 l Gemüsebrühe“)
     .replace(/^([1-5])[1lI|]\s+(?=\S*(?:brühe|fond|milch|wasser|sahne|saft|wein|drink)\b)/i, '$1 l ');
 }

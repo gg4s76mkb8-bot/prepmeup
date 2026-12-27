@@ -398,8 +398,9 @@ Die Web-App ist zusätzlich mit `noindex` markiert und erscheint nicht in Suchma
 | `npx expo export --platform web && node e2e/flow.e2e.js` | End-to-End im Browser (Playwright): Willkommen mit Claim und Farbkreisen, Auswahlrädchen, Wenig Fleisch, Geburtsdatum → Alter, Ziele mit Hauptziel, neue Einheiten, Onboarding, Generator, Woche, Import (Instagram gesperrt → Text, Website-Link mit Fotos, Kategorien, Status, Alternativen-Rädchen, Variante), Nährwertfokus, Einkauf, Design-Wechsel, Neustart, Familie, iPad-Layout |
 
 | `npm run test:e2e-review` | Entwurf prüfen und Bearbeiten: Zutaten vs. Schritte, Verschieben in beide Richtungen mit Rückgängig, dynamische offene Angaben, „Nach Gefühl“, Rezeptarten und Genussmomente, Ernährungs-Chips, eingeklappte Nährwerte, Scrollposition, Speichern, iPad und Harbor Blue |
-| `npm run test:e2e-photoscan` | Rezept aus Foto oder Screenshot: Auswahl „Manuell eingeben“ / „Text aus Foto oder Screenshot auslesen“, Ladehinweis, zweispaltige Kochbuchseite (leicht schief), Handschrift, zwei überlappende Social-Media-Screenshots, Foto mit Text, Fließtext, Bild ohne Text; kein Zeichensalat, keine Dubletten, Lesebild nur auf Wunsch als Rezeptfoto, manuelle Eingaben bleiben erhalten, iPad und Harbor Blue |
-| `npm run test:e2e-auth` | End-to-End gegen die Emulatoren: Farbschema auf dem Login-Bildschirm, Registrierung übernimmt es, zweites Gerät lädt das Profilschema, Neuauswahl beim Login gewinnt, Sync zwischen Geräten, Einwilligung beim ersten Login angelegter Konten |
+| `npm run test:e2e-photoscan` | Rezept aus Foto oder Screenshot: fotografierter Zettel als Screenshot der Fotomediathek (Rezeptbereich erkannt, Uhrzeit/Datum/Vorschaubilder ignoriert, Bildausschnitt anpassen, neu auslesen ohne Dubletten), Auswahl „Manuell eingeben“ / „Text aus Foto oder Screenshot auslesen“, Ladehinweis, zweispaltige Kochbuchseite (leicht schief), Handschrift, zwei überlappende Social-Media-Screenshots, Foto mit Text, Fließtext, Bild ohne Text; kein Zeichensalat, keine Dubletten, Lesebild nur auf Wunsch als Rezeptfoto, manuelle Eingaben bleiben erhalten, iPad und Harbor Blue |
+| `npm run test:vision-worker` | Bilderkennungs-Server (ohne echten Schlüssel): Anmelde-Token, Herkunft, Bildgrenzen, Anfrage an das Modell (Bild, Anweisung, Schema), abgelehnte/unvollständige Antworten |
+| `npm run test:e2e-auth` | End-to-End gegen die Emulatoren: KI-Bilderkennung angemeldet (nur der ausgeschnittene Zettel wird gesendet, Ergebnis wird zum Entwurf, Ausfall ⇒ Texterkennung auf dem Gerät), Farbschema auf dem Login-Bildschirm, Registrierung übernimmt es, zweites Gerät lädt das Profilschema, Neuauswahl beim Login gewinnt, Sync zwischen Geräten, Einwilligung beim ersten Login angelegter Konten |
 
 Hinweis: Die Referenzwerte für Kinder (Energie, Protein, Portionsgrößen nach Altersgruppen) sind Orientierungswerte und sollten fachlich (Kinderärztin/-arzt bzw. Ernährungsfachkraft) validiert werden. Für Kinder gibt es bewusst keine Erwachsenenformeln, kein Kaloriendefizit und keine Diäten.
 
@@ -509,7 +510,42 @@ Danach steht ein Entwurf im gewohnten Editor: Titel, Zutaten mit Menge und Einhe
 | Bedienelemente und App-Reste (Statusleiste, „Folgen“, „Gefällt … Mal“, Hashtags, „‹ Notizen“) | werden entfernt; überlappende Screenshots werden ohne Dubletten zusammengeführt |
 | Zusammengeschriebene Mengen („1Ei“, „250gMehl“, „2Knoblauchzehen“) | werden zu „1 Stück Ei“, „250 g Mehl“, „2 Zehen Knoblauch“; „Salz nach Gefühl“ ⇒ Einheit „Nach Gefühl“ |
 
-**Einschätzung der Technik.** Prepmeup nutzt Tesseract (LSTM, deutsches Sprachmodell) vollständig auf dem Gerät, ohne Upload. Für gedruckte Seiten und Screenshots ist das nach den Änderungen zuverlässig. Bei Handschrift stößt Tesseract an Grenzen: gut lesbare Druckschrift klappt, flüssige Schreibschrift oft nicht. Dafür bräuchte es eine KI-gestützte Dokumentanalyse (Cloud, mit Einwilligung, da Bilder das Gerät verlassen) oder auf dem iPhone Apple Live Text. In der iOS-/Android-App gibt es derzeit keine eingebaute Texterkennung: Dort Text per Live Text bzw. Google Lens kopieren und einfügen, die Aufbereitung ist dieselbe.
+**Fotografierte und handschriftliche Rezepte.**
+
+| Rezeptbereich erkannt | Bildausschnitt anpassen | Handschrift mit KI gelesen |
+| --- | --- | --- |
+| ![Rezeptbereich](docs/screenshots/89-rezeptbereich-erkannt.png) | ![Ausschnitt](docs/screenshots/90-bildausschnitt-anpassen.png) | ![KI](docs/screenshots/91-ki-handschrift-entwurf.png) |
+
+*Ursache der schlechten Erkennung bei Fotos* (geprüft mit einem echten Foto eines handschriftlichen Crêpes-Zettels auf Karton, als Screenshot aus der iPhone-Fotomediathek):
+
+1. Das ganze Bild wurde gelesen – Statusleiste, Datum, Knöpfe, Vorschaubilder, Karton, Schatten und ein zweites Blatt. Aus diesen Strukturen entstanden Buchstabenfolgen.
+2. Tesseract ist für Druckschrift trainiert. Selbst auf dem sauber ausgeschnittenen, entzerrten Zettel liest es diese Handschrift nicht („250 | S lek/ …“). Das lässt sich nicht durch Nachkorrektur des Textes beheben.
+
+*Was jetzt passiert:*
+
+1. **Rezeptbereich erkennen** (`src/domain/docDetect.ts`, auf dem Gerät): Papierflächen vom Hintergrund trennen, die Fläche mit Schrift wählen (ein leeres Blatt hat keine), vier Ecken bestimmen, perspektivisch entzerren. Screenshots von Apps und Websites (pixelgenau gleichmäßige Flächen) werden nicht zugeschnitten.
+2. **„Rezeptbereich erkannt“** mit kleiner Vorschau. Bei Bedarf **„Bildausschnitt anpassen“**: vier Ecken ziehen wie beim Dokumentenscan, dann **„Rezept auslesen“**. Das neue Ergebnis ersetzt das alte; eigene Eingaben bleiben.
+3. **Lesen:** Angemeldet und eingerichtet liest eine **multimodale KI (Claude)** den ausgeschnittenen Bereich direkt aus dem Bild – auch Handschrift – und gliedert ihn (Titel, Zutaten mit Menge und Einheit, Schritte, Zeiten, Hinweise). Unsicher gelesene Angaben werden an der jeweiligen Zutat markiert, nichts wird erfunden. Sonst liest Tesseract auf dem Gerät (gut für Druck und Screenshots).
+4. **Entwurf prüfen** im gewohnten Editor.
+
+Dieselbe Erkennung nutzen „Neues Rezept aus Foto“, das Ergänzen von Entwürfen und Rezepten, der Screenshot- und der Bring!-Import (`src/ui/recognize.ts`). Auch die iPhone-/Android-App liest Fotos damit direkt (angemeldet), statt nur Live-Text einzufügen.
+
+*Technikwahl:* Geprüft wurden Google Cloud Vision, Azure AI Vision Read und multimodale KI-Modelle. Cloud Vision und Azure Read liefern nur Text; die Gliederung (welche Zeile Zutat, welche Schritt, „geschmolzen u. unterrühren“ unter „50 g Butter“) müsste danach aus dem Text erraten werden. Ein multimodales Modell sieht das Bild selbst, versteht den Rezeptzusammenhang und liefert direkt die Struktur (festes JSON-Schema). Prepmeup nutzt deshalb Claude, angebunden über einen kleinen Server (Cloudflare Worker, `tools/vision-worker`) – passend zum bestehenden Import-Proxy, ohne Firebase-Bezahltarif.
+
+*Datenschutz:* Der API-Schlüssel liegt nur als Secret im Worker. Der Worker antwortet nur angemeldeten Prepmeup-Nutzern (Firebase-Anmeldung wird geprüft) und nur der eigenen App-Adresse. Es wird nur der ausgeschnittene Rezeptbereich gesendet – im Beispiel also nicht die Vorschaubilder anderer Fotos. Bilder werden nicht gespeichert. Anthropic verwendet API-Daten nicht zum Training; für das voreingestellte Modell gilt eine Aufbewahrung von bis zu 30 Tagen.
+
+*Kosten:* Cloudflare Worker: kostenloser Tarif reicht. Modell (nach Verbrauch, Anthropic-API): mit `claude-opus-5-6` (Standard, beste Handschrifterkennung) etwa 3–6 Cent pro Foto, mit `claude-haiku-5-5` (Variable `VISION_MODEL`) unter 0,2 Cent. Ohne Einrichtung entstehen keine Kosten; dann liest Tesseract auf dem Gerät.
+
+#### Rezept-Bilderkennung (KI) einrichten
+
+1. API-Schlüssel in der Claude Console anlegen (platform.claude.com → API Keys).
+2. Im Repository unter Settings → Secrets and variables → Actions die Secrets `ANTHROPIC_API_KEY`, `CLOUDFLARE_API_TOKEN` (Vorlage „Edit Cloudflare Workers“) und `CLOUDFLARE_ACCOUNT_ID` anlegen. Die Variable `EXPO_PUBLIC_FIREBASE_PROJECT_ID` ist für die Anmeldung schon vorhanden.
+3. Unter Actions „Bilderkennung (Cloudflare Worker) veröffentlichen“ starten. Die Zusammenfassung zeigt die Worker-Adresse.
+4. Diese Adresse als Repository-Variable `EXPO_PUBLIC_VISION_URL` eintragen und „Web-App auf GitHub Pages veröffentlichen“ neu starten.
+
+Abnahme mit eigenem Foto: angemeldet „Neues Rezept anlegen“ → „Text aus Foto oder Screenshot auslesen“ → Foto wählen. Beim Crêpes-Zettel muss der Entwurf lauten: Crêpes-Teig · 250 g Mehl · 4 Stück Eier · 500 ml Milch · 1 Päckchen Vanillezucker · 50 g Butter · „Butter schmelzen und unterrühren.“ – ohne Portionszahl.
+
+Tests ohne Schlüssel: `npm run test:vision-worker` (Anmeldeprüfung, Grenzen, Anfrage an das Modell, Fehlerfälle) und `npm run test:e2e-auth` (App angemeldet gegen einen Ersatz-Server: gesendet wird nur der entzerrte Zettel, Ergebnis wird zum Entwurf, Ausfall ⇒ Texterkennung auf dem Gerät).
 
 Die Testbilder für `npm run test:e2e-photoscan` werden im Test erzeugt (keine fremden Fotos). Für die Handschrift dient die Schrift Caveat (`e2e/fixtures/caveat-latin.woff2`, SIL Open Font License 1.1).
 

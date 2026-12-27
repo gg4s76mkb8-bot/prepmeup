@@ -264,3 +264,8 @@ it('Temperatur über einen Zeilenumbruch hinweg („(Umluft“ / „160 °C)“)
   const r = scanToDraft([page('Muffins\nZubereitung\n1. Den Backofen auf 180 °C (Umluft\n160 °C) vorheizen.\n2. Backen.', good)]);
   expect(r.extras.temperature).toBe('180 °C, Umluft 160 °C');
 });
+
+it('typische Verwechslungen zwischen Menge und Zutat: „200 9 Mehl“, „400 mi Milch“', () => {
+  const r = scanToDraft([page('Pfannkuchen\n200 9 Mehl\n3 Eier\n400 mi Milch\n1 Prise Salz\nAlles verrühren und ausbacken.', good)]);
+  expect(r.draft.ingredients.map((i) => `${i.amount} ${i.unit} ${i.name}`)).toEqual(['200 g Mehl', '3 Stück Eier', '400 ml Milch', '1 Prise Salz']);
+});

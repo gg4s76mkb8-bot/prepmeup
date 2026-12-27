@@ -170,7 +170,7 @@ export function extractExtras(text: string): { extras: ScanExtras; rest: string 
     // reine Angabezeile („Backzeit: 25 Min. | 180 °C“) – sonst bleibt die Zeile (z. B. ein Schritt) erhalten
     const leftover = rest.replace(TEMP, ' ').replace(/ober-?\s*(?:\/|und)?\s*unterhitze|umluft|heißluft|ca\.?|[|·•,;:()/–-]/gi, ' ').replace(/(?<![\p{L}])\p{L}{1,2}(?![\p{L}])/gu, ' ');
     // reine Angabezeile: Temperatur von hier, sonst aus dem ganzen Satz (Zeilenumbruch mitten in „(Umluft 160 °C)“)
-    if ((labelled || (t && /^(?:temperatur|backofen|ofen|backtemperatur)\b/i.test(line))) && !/\p{L}{4,}/u.test(leftover.replace(/temperatur|backofen|ofen/gi, ''))) {
+    if ((labelled || (t && /^(?:temperatur|backofen|ofen|backtemperatur|\d{2,3}\s*°)/i.test(line.trim()))) && !/\p{L}{4,}/u.test(leftover.replace(/temperatur|backofen|ofen/gi, ''))) {
       if (t) extras.temperature ??= t;
       continue;
     }

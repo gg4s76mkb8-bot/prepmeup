@@ -161,6 +161,27 @@ const check = (cond, msg) => {
       <div style="position:absolute;inset:0;background:repeating-conic-gradient(from 10deg,rgba(255,255,255,.14) 0 8deg,transparent 8deg 22deg)"></div>
     </div>`);
 
+
+  // 7. Foto eines Rezeptzettels als Screenshot aus der Fotomediathek: Statusleiste, Datum, Karton, schräger Zettel,
+  //    leeres weißes Blatt, Vorschaubilder – nur der Zettel darf gelesen werden (Rauschen wie bei einer Kamera)
+  await render(img('zettel-foto'), 390, 844, `
+    <svg width="0" height="0" style="position:absolute"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="2" seed="4"/><feColorMatrix values="0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .55 0"/></filter></svg>
+    <div style="width:390px;height:844px;background:#000;position:relative;overflow:hidden;font-family:'DejaVu Sans',Arial,sans-serif">
+      <div style="position:absolute;top:12px;left:28px;color:#fff;font-size:16px;font-weight:600">16:08</div>
+      <div style="position:absolute;top:44px;left:0;right:0;text-align:center;color:#fff;font-size:15px;font-weight:600">Fotos<br><span style="font-weight:400;font-size:12px">1. November 14:47</span></div>
+      <div style="position:absolute;top:118px;left:22px;color:#fff;font-size:12px;border:1px solid #666;border-radius:10px;padding:2px 8px">LIVE</div>
+      <div style="position:absolute;top:150px;left:0;width:390px;height:560px;background:#9a7650;overflow:hidden">
+        <div style="position:absolute;left:52px;top:70px;width:250px;height:280px;background:#efe9b8;transform:rotate(7deg);padding:22px 20px;box-sizing:border-box;color:#1f2a6b;box-shadow:2px 3px 6px rgba(0,0,0,.35)">
+          <div style="font-size:23px;font-weight:700;border-bottom:2px solid #1f2a6b;padding-bottom:4px;margin-bottom:12px">Pfannkuchen</div>
+          <div style="font-size:18px;line-height:1.6">200 g Mehl<br>3 Eier<br>400 ml Milch<br>1 Prise Salz</div>
+          <div style="font-size:15px;margin-top:8px">Alles verrühren und ausbacken.</div>
+        </div>
+        <div style="position:absolute;left:150px;top:400px;width:300px;height:200px;background:#e8e8ec;transform:rotate(-8deg)"></div>
+      </div>
+      <div style="position:absolute;top:730px;left:6px;display:flex;gap:4px">${['#3a6','#a63','#36a','#aa3','#6a3','#a36','#3aa'].map((c) => `<div style="width:48px;height:48px;background:${c}"></div>`).join('')}</div>
+      <div style="position:absolute;inset:0;filter:url(#n);opacity:.5"></div>
+    </div>`);
+
   // ── Helfer: neues Rezept, Bilder auslesen, Editor-Inhalt lesen ──
   const newRecipe = async () => {
     await id('tab-rezepte').click();
@@ -348,6 +369,45 @@ const check = (cond, msg) => {
   check(/Kein Rezepttext erkannt/.test(e.hint) && e.ings.length === 0 && !e.title, `Bild ohne Text: gezielter Hinweis, kein Zeichensalat (${e.hint})`);
   await shot('88-kein-text-hinweis');
 
+
+  // ── 7. Rezeptzettel im Foto: Bereich erkennen, Ausschnitt anpassen ──
+  await id('sheet-close').click();
+  await page.waitForTimeout(300);
+  if (await id('discard-confirm').count()) await id('discard-confirm').click();
+  await newRecipe();
+  await id('editor-entry-scan').click();
+  await scan([img('zettel-foto')], false);
+  e = await editor();
+  await dump('zettel-foto', e);
+  check(await id('editor-scan-detected').isVisible(), '„Rezeptbereich erkannt“ beim fotografierten Zettel');
+  await id('editor-scan-raw-toggle').click();
+  const zettelRaw = await id('editor-scan-raw').innerText();
+  await id('editor-scan-raw-toggle').click();
+  check(!/16:08|November|LIVE|Fotos/.test(zettelRaw), `Uhrzeit, Datum und Bedienelemente der Fotomediathek werden nicht gelesen (${zettelRaw.replace(/\n/g, ' / ')})`);
+  check(e.title === 'Pfannkuchen', `Zettel: Titel (${e.title})`);
+  check(names(e).join(',') === 'Mehl,Eier,Milch,Salz', `Zettel: Zutaten ohne Hintergrund (${names(e).join(', ')})`);
+  check(!gibberish(e), 'Zettel: kein Zeichensalat aus Karton, Blatt und Vorschaubildern');
+  await shot('89-rezeptbereich-erkannt');
+  // Ausschnitt anpassen: Ecke ziehen, neu auslesen – das frühere Ergebnis wird ersetzt, nicht verdoppelt
+  await id('editor-scan-crop-open').click();
+  await id('editor-scan-crop').waitFor();
+  for (const i of [0, 1, 2, 3]) check(!!(await id(`editor-scan-crop-corner-${i}`).boundingBox())?.width, `Ecke ${i + 1} zum Ziehen (${JSON.stringify(await id(`editor-scan-crop-corner-${i}`).boundingBox())})`);
+  const c0 = await id('editor-scan-crop-corner-0').boundingBox();
+  await page.mouse.move(c0.x + c0.width / 2, c0.y + c0.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(c0.x + c0.width / 2 - 12, c0.y + c0.height / 2 - 12, { steps: 6 });
+  await page.mouse.up();
+  const c0b = await id('editor-scan-crop-corner-0').boundingBox();
+  check(Math.abs(c0b.x - c0.x) > 5, 'Ecke lässt sich verschieben');
+  await shot('90-bildausschnitt-anpassen');
+  await id('editor-scan-crop-apply').click();
+  await id('editor-scan-busy').waitFor({ timeout: 10000 }).catch(() => undefined);
+  await id('editor-scan-library').waitFor({ timeout: 240000 });
+  await page.waitForTimeout(400);
+  e = await editor();
+  check(names(e).join(',') === 'Mehl,Eier,Milch,Salz' && e.steps.length === 1, `Nach „Rezept auslesen“: Ergebnis ersetzt, keine Dubletten (${names(e).join(', ')} / ${e.steps.length} Schritt)`);
+  check(await id('editor-scan-review').isVisible(), '„Entwurf prüfen“ nach dem Auslesen');
+
   // ── iPad + Harbor Blue ──
   await id('sheet-close').click();
   await page.waitForTimeout(300);
@@ -365,7 +425,7 @@ const check = (cond, msg) => {
   await shot('87-foto-rezept-ipad-harbor');
 
   check(errors.length === 0, `Keine Laufzeitfehler (${errors.join(' | ')})`);
-  if (!DEBUG) for (const n of ['kochbuch', 'handschrift', 'social-1', 'social-2', 'overlay', 'fliesstext', 'ohne-text']) fs.rmSync(img(n), { force: true });
+  if (!DEBUG) for (const n of ['kochbuch', 'handschrift', 'social-1', 'social-2', 'overlay', 'fliesstext', 'ohne-text', 'zettel-foto']) fs.rmSync(img(n), { force: true });
   await browser.close();
   server.close();
   if (failures) {

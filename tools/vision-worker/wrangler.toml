@@ -1,0 +1,8 @@
+name = "prepmeup-vision"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+ALLOWED_ORIGIN = "https://gg4s76mkb8-bot.github.io"
+# FIREBASE_PROJECT_ID und das Secret ANTHROPIC_API_KEY setzt der Workflow „Bilderkennung (Cloudflare Worker) veröffentlichen“.
+# Optional: VISION_MODEL (Standard claude-opus-5-6; günstiger: claude-haiku-5-5)

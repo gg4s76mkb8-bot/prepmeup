@@ -290,35 +290,64 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   };
 
   /** Ergebnis der Bildverarbeitung übernehmen – bereits eingegebene Angaben werden nie überschrieben, nur ergänzt */
-  const applyScan = (r: ScanResult) => {
+  /**
+   * Gelesenes Rezept übernehmen. `prev` = früheres Ergebnis derselben Bilder (z. B. vor „Bildausschnitt anpassen“):
+   * dessen Angaben werden ersetzt, sofern sie unverändert sind – eigene Eingaben und Korrekturen bleiben immer erhalten.
+   */
+  const applyScan = (r: ScanResult, prev?: ScanResult) => {
     const d = r.draft;
-    if (!title.trim() && d.title) {
+    const p = prev?.draft;
+    const fromPrev = <T,>(cur: T, old: T | undefined) => p !== undefined && old !== undefined && cur === old;
+    // unveränderte Angaben des früheren Ergebnisses gelten als leer
+    const titleNow = fromPrev(title.trim(), p?.title?.trim()) ? '' : title.trim();
+    const minutesNow = fromPrev(minutes.trim(), p?.minutes ? numStr(p.minutes) : undefined) ? '' : minutes.trim();
+    const bakeNow = fromPrev(bakeTime.trim(), prev?.extras.bakeTime) ? '' : bakeTime.trim();
+    const tempNow = fromPrev(temperature.trim(), prev?.extras.temperature) ? '' : temperature.trim();
+    const presNow = fromPrev(presText.trim(), prev?.extras.presentation) ? '' : presText.trim();
+    const prevIng = new Map((p?.ingredients ?? []).map((i) => [i.id, i.name.trim()]));
+    const prevSteps = new Set(p?.steps ?? []);
+    const ingsNow = ings.filter((i) => !(prevIng.has(i.id) && prevIng.get(i.id) === i.name.trim()));
+    const stepsNow = stepItems.filter((x) => !prevSteps.has(x.text));
+    const notesNow = notes.filter((n) => !(p?.notes ?? []).includes(n));
+    const unclearNow = unclear.filter((u) => !(p?.unclear ?? []).some((x) => x.text === u.text));
+    if (p) {
+      if (!titleNow) setTitle('');
+      if (!minutesNow) setMinutes('');
+      if (!bakeNow) setBakeTime('');
+      if (!tempNow) setTemperature('');
+      if (!presNow) setPresText('');
+      setIngs(ingsNow.length ? ingsNow : [newIng()]);
+      setStepItems(stepsNow);
+      setNotes(notesNow);
+      setUnclear(unclearNow);
+    }
+    if (!titleNow && d.title) {
       setTitle(d.title);
       setTitleUnsure(!!r.titleUnsure);
     }
     if (d.servings && !servingsTouched.current) setServings(d.servings);
-    if (!minutes.trim() && d.minutes) setMinutes(numStr(d.minutes));
-    if (!bakeTime.trim() && r.extras.bakeTime) setBakeTime(r.extras.bakeTime);
-    if (!temperature.trim() && r.extras.temperature) setTemperature(r.extras.temperature);
+    if (!minutesNow && d.minutes) setMinutes(numStr(d.minutes));
+    if (!bakeNow && r.extras.bakeTime) setBakeTime(r.extras.bakeTime);
+    if (!tempNow && r.extras.temperature) setTemperature(r.extras.temperature);
     if (r.extras.bakeTime || r.extras.temperature) setBakeOpen(true);
-    if (!presText.trim() && r.extras.presentation) {
+    if (!presNow && r.extras.presentation) {
       setPresText(r.extras.presentation);
       setPresOpen(true);
     }
     // Zutaten: nur neue (gleiche Zutat bereits vorhanden ⇒ bleibt wie eingegeben)
     const same = (a: { name: string; foodId?: string }, b: { name: string; foodId?: string }) =>
       a.name.trim().toLowerCase() === b.name.trim().toLowerCase() || (!!a.foodId && a.foodId === b.foodId && !FOOD_BY_ID[a.foodId]?.generic) || similar(a.name, b.name) >= 0.85;
-    const fresh = d.ingredients.filter((x) => x.name.trim() && !ings.some((i) => i.name.trim() && same(i, x)));
+    const fresh = d.ingredients.filter((x) => x.name.trim() && !ingsNow.some((i) => i.name.trim() && same(i, x)));
     const asEdit = (i: DraftIngredient) => newIng({ id: i.id, name: i.name, amount: noFixedAmount(i.unit) ? '' : amountStr(i.amount, i.unit, i.rangeMin), unit: normUnit(i.unit), foodId: i.foodId, issues: i.issues });
     fresh.forEach((i) => (rawOf[i.id] = i.raw));
-    if (fresh.length) setIngs((cur) => [...cur.filter((i) => i.name.trim()), ...fresh.map(asEdit)]);
+    if (fresh.length) setIngs([...ingsNow.filter((i) => i.name.trim()), ...fresh.map(asEdit)]);
     // Schritte: nur neue Sätze
-    const newSteps = d.steps.filter((t) => !stepItems.some((x) => similar(x.text, t) >= 0.8));
-    if (newSteps.length) setStepItems((cur) => [...cur.filter((x) => x.text.trim()), ...newSteps.map((text) => ({ id: uid('s'), text }))]);
-    const newNotes = (d.notes ?? []).filter((n) => !notes.includes(n));
-    if (newNotes.length) setNotes((cur) => [...cur, ...newNotes]);
-    const newUnclear = (d.unclear ?? []).filter((u) => !unclear.some((x) => x.text === u.text) && !ings.some((i) => similar(i.name, u.text) >= 0.85) && !stepItems.some((x) => similar(x.text, u.text) >= 0.85));
-    if (newUnclear.length) setUnclear((cur) => [...cur, ...newUnclear]);
+    const newSteps = d.steps.filter((t) => !stepsNow.some((x) => similar(x.text, t) >= 0.8));
+    if (newSteps.length) setStepItems([...stepsNow.filter((x) => x.text.trim()), ...newSteps.map((text) => ({ id: uid('s'), text }))]);
+    const newNotes = (d.notes ?? []).filter((n) => !notesNow.includes(n));
+    if (newNotes.length) setNotes([...notesNow, ...newNotes]);
+    const newUnclear = (d.unclear ?? []).filter((u) => !unclearNow.some((x) => x.text === u.text) && !ingsNow.some((i) => similar(i.name, u.text) >= 0.85) && !stepsNow.some((x) => similar(x.text, u.text) >= 0.85));
+    if (newUnclear.length) setUnclear([...unclearNow, ...newUnclear]);
     if (!d.ingredients.length && !d.steps.length && !d.title) ui.showToast('Kein Rezepttext erkannt');
   };
   const resolveUnclear = (u: UnclearLine, to: 'ing' | 'step' | 'info' | 'drop') => {

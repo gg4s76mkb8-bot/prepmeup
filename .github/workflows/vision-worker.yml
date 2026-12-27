@@ -1,0 +1,34 @@
+name: Bilderkennung (Cloudflare Worker) veröffentlichen
+
+# Einmalig (README → „Rezept-Bilderkennung (KI) einrichten“):
+# Repository-Secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID und ANTHROPIC_API_KEY anlegen,
+# dann diesen Workflow unter „Actions“ von Hand starten. Der API-Schlüssel wird nur als Worker-Secret hinterlegt.
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Abhängigkeiten und Tests
+        working-directory: tools/vision-worker
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+      - name: Worker veröffentlichen
+        working-directory: tools/vision-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FIREBASE_PROJECT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+        run: |
+          npx --yes wrangler@4 deploy --var FIREBASE_PROJECT_ID:"$FIREBASE_PROJECT_ID" | tee deploy.log
+          printf '%s' "$ANTHROPIC_API_KEY" | npx --yes wrangler@4 secret put ANTHROPIC_API_KEY
+          echo "### Worker-Adresse" >> "$GITHUB_STEP_SUMMARY"
+          grep -o 'https://[^ ]*workers\.dev' deploy.log | head -1 >> "$GITHUB_STEP_SUMMARY"
+          echo "Diese Adresse als Repository-Variable EXPO_PUBLIC_VISION_URL eintragen und die Pages-Veröffentlichung neu starten." >> "$GITHUB_STEP_SUMMARY"

@@ -7,7 +7,7 @@ import { RecipePhoto } from '../RecipePhoto';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { OCR_AVAILABLE, recognizeImages } from '../ocr';
+import { canRead, readImages, visionReady } from '../recognize';
 import { ScanExtras, markUnsure, scanLevel, scanText, textToDraft } from '../../domain/recipeScan';
 import { applyAlternatives, profileVerdict } from '../../domain/alternatives';
 import { CatId, DIET_CATS, KIND_LABEL, RecipeKind, classifyRecipe, confirmedCategories, dietConflicts, slotsOfKinds, suggestKinds } from '../../domain/classify';
@@ -177,6 +177,8 @@ function PillChoice({ label, on, onPress, testID }: { label: string; on: boolean
 }
 
 export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> }) {
+  // Bilderkennung: KI (angemeldet, Server eingerichtet) oder Texterkennung auf dem Gerät (Web)
+  const OCR_AVAILABLE = canRead();
   const ui = useUi();
   const store = useStore();
   const fam = useFamilyCtx();
@@ -376,11 +378,16 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     }
     try {
       setOcrStep(0);
-      const res = await recognizeImages(todo, setOcrStep);
+      // Screenshots: ganzes Bild lesen (kein Zuschnitt) – gemeinsame Bilderkennung wie beim Foto-Rezept
+      const { pages: res, notice } = await readImages(
+        todo.map((uri) => ({ uri, width: 0, height: 0 })),
+        setOcrStep,
+      );
+      if (notice) ui.showToast(notice);
       const fresh = res.map((r) => r.text).filter(Boolean);
       ocrParts.current.push(...fresh);
       rawParts.current.push(...res.map((r) => r.raw).filter(Boolean));
-      unsureWords.current.push(...res.flatMap((r) => r.unsure));
+      unsureWords.current.push(...res.flatMap((r) => r.unsure ?? []));
       setRawText(rawParts.current.join('\n\n— — —\n\n'));
       setScanHint(scanLevel(res).hint);
       // alle Screenshots gemeinsam auswerten (gemeinsame Kette): Beschreibung + Zutatenübersicht abgleichen, Dubletten entfernen
@@ -677,7 +684,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
             )}
           </Row>
           <Text style={[F.tiny, { color: C.muted }]}>
-            {OCR_AVAILABLE ? 'Mehrere Bilder möglich · Erkennung auf deinem Gerät · fehlende Mengen werden markiert, nie erfunden.' : 'Mehrere Bilder möglich · im nächsten Schritt den Text aus den Screenshots einfügen (Live Text).'}
+            {OCR_AVAILABLE ? `Mehrere Bilder möglich · ${visionReady() ? 'KI-Bilderkennung' : 'Erkennung auf deinem Gerät'} · fehlende Mengen werden markiert, nie erfunden.` : 'Mehrere Bilder möglich · im nächsten Schritt den Text aus den Screenshots einfügen (Live Text).'}
           </Text>
           <Pressable testID="bring-skip-shots" accessibilityRole="button" onPress={() => setWizStep('text')} hitSlop={6} style={{ alignSelf: 'flex-start' }}>
             <Text style={[F.small, { color: C.navy, textDecorationLine: 'underline' }]}>Text direkt einfügen</Text>
