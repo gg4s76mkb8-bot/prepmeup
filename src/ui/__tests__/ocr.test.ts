@@ -1,7 +1,7 @@
 import { cleanOcr, fixOcr } from '../ocr';
 
 it('entfernt Statusleiste und Zeichenreste, behält Zutaten und einzelne Mengen', () => {
-  expect(cleanOcr('9:41 ull 5G\n< Zurück\n• •\n200 g  Mehl\n\n\n\nÄpfel\n1\n2 Eier\n|')).toBe('Zurück\n200 g Mehl\nÄpfel\n1\n2 Eier');
+  expect(cleanOcr('9:41 ull 5G\n< Zurück\n• •\n200 g  Mehl\n\n\n\nÄpfel\n1\n2 Eier\n|')).toBe('200 g Mehl\nÄpfel\n1\n2 Eier');
 });
 
 it('korrigiert typische Lesefehler bei Mengen', () => {

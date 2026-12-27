@@ -168,11 +168,17 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
           {r.title}
         </Text>
         {!r.isIdea && <ConfirmedCats cats={confirmedCategories(cats)} testID="detail-cats" />}
-        <Row gap={18} style={{ alignItems: 'center' }}>
+        <Row gap={18} style={{ alignItems: 'center', flexWrap: 'wrap' }}>
           {r.minutes ? (
             <Row gap={6} style={{ alignItems: 'center' }}>
               <Ionicons name="time-outline" size={19} color={C.navy} />
               <Text style={[F.body, F.num]}>{r.minutes} Min.</Text>
+            </Row>
+          ) : null}
+          {r.bakeTime || r.temperature ? (
+            <Row gap={6} style={{ alignItems: 'center' }} testID="detail-bake">
+              <Ionicons name="flame-outline" size={19} color={C.navy} />
+              <Text style={[F.body, F.num]}>{[r.bakeTime && `Backen ${r.bakeTime}`, r.temperature].filter(Boolean).join(' · ')}</Text>
             </Row>
           ) : null}
           {!r.isIdea && (

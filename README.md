@@ -398,6 +398,7 @@ Die Web-App ist zusätzlich mit `noindex` markiert und erscheint nicht in Suchma
 | `npx expo export --platform web && node e2e/flow.e2e.js` | End-to-End im Browser (Playwright): Willkommen mit Claim und Farbkreisen, Auswahlrädchen, Wenig Fleisch, Geburtsdatum → Alter, Ziele mit Hauptziel, neue Einheiten, Onboarding, Generator, Woche, Import (Instagram gesperrt → Text, Website-Link mit Fotos, Kategorien, Status, Alternativen-Rädchen, Variante), Nährwertfokus, Einkauf, Design-Wechsel, Neustart, Familie, iPad-Layout |
 
 | `npm run test:e2e-review` | Entwurf prüfen und Bearbeiten: Zutaten vs. Schritte, Verschieben in beide Richtungen mit Rückgängig, dynamische offene Angaben, „Nach Gefühl“, Rezeptarten und Genussmomente, Ernährungs-Chips, eingeklappte Nährwerte, Scrollposition, Speichern, iPad und Harbor Blue |
+| `npm run test:e2e-photoscan` | Rezept aus Foto oder Screenshot: Auswahl „Manuell eingeben“ / „Text aus Foto oder Screenshot auslesen“, Ladehinweis, zweispaltige Kochbuchseite (leicht schief), Handschrift, zwei überlappende Social-Media-Screenshots, Foto mit Text, Fließtext, Bild ohne Text; kein Zeichensalat, keine Dubletten, Lesebild nur auf Wunsch als Rezeptfoto, manuelle Eingaben bleiben erhalten, iPad und Harbor Blue |
 | `npm run test:e2e-auth` | End-to-End gegen die Emulatoren: Farbschema auf dem Login-Bildschirm, Registrierung übernimmt es, zweites Gerät lädt das Profilschema, Neuauswahl beim Login gewinnt, Sync zwischen Geräten, Einwilligung beim ersten Login angelegter Konten |
 
 Hinweis: Die Referenzwerte für Kinder (Energie, Protein, Portionsgrößen nach Altersgruppen) sind Orientierungswerte und sollten fachlich (Kinderärztin/-arzt bzw. Ernährungsfachkraft) validiert werden. Für Kinder gibt es bewusst keine Erwachsenenformeln, kein Kaloriendefizit und keine Diäten.
@@ -480,6 +481,37 @@ Allgemeine Hinweise zu Gluten/Zöliakie stehen im Profil; konkrete Hinweise je Z
 - **Wochenübergreifend:** Fällt der Einkauf in die Vorwoche (Einkauf Sa., Meal Prep So. vor Wochenbeginn), stehen die Zutaten in der Liste der Vorwoche; die laufende Woche zeigt einen kurzen Hinweis mit „Zur Vorwoche“. So fehlt nichts und nichts steht doppelt.
 - **Frische und Lagerung:** Frischer Fisch und Hackfleisch fürs Meal Prep werden am Kochtag selbst empfohlen (oder tiefgekühlt am Vortag); Portionen, die länger als 2 Tage (histaminarm: 1 Tag) nach dem Kochtag gegessen werden, bekommen den Hinweis „nach dem Abkühlen einfrieren“. Bei Histaminintoleranz: Fisch- und Fleischgerichte möglichst nicht auf Vorrat kochen.
 - Gilt auch für Teilen, Druckansicht und PDF (gegliedert nach Einkaufstag).
+
+### Rezept aus Foto oder Screenshot
+
+| Auswahl | Kochbuchseite erkannt | Handschrift | iPad, Harbor Blue |
+| --- | --- | --- | --- |
+| ![Auswahl](docs/screenshots/80-neues-rezept-optionen.png) | ![Kochbuch](docs/screenshots/82-kochbuch-erkannt.png) | ![Handschrift](docs/screenshots/84-handschrift-erkannt.png) | ![iPad](docs/screenshots/87-foto-rezept-ipad-harbor.png) |
+
+„+“ → „Neues Rezept anlegen“ bietet zwei Wege: **Manuell eingeben** (wie bisher) und **Text aus Foto oder Screenshot auslesen**. Bilder kommen aus der Mediathek (mehrere auf einmal) oder von der Kamera. Geeignet sind Kochbücher, Zeitschriften, Rezeptkarten, handschriftliche Notizen, Screenshots aus Instagram, Pinterest, Notiz- und Rezept-Apps. Mehrere Bilder eines Rezepts werden gemeinsam ausgewertet. Während der Erkennung erscheint dezent „Wir bereiten dein Rezept für dich auf …“.
+
+Danach steht ein Entwurf im gewohnten Editor: Titel, Zutaten mit Menge und Einheit, Schritte, Portionen bzw. Stückzahl, Zubereitungszeit, Backzeit, Temperatur und Hinweise zum Anrichten. Unsicher gelesene Angaben sind markiert, Zeilen ohne klare Zuordnung erscheinen unter „Zuordnung prüfen“ (als Zutat, Schritt oder Hinweis übernehmen oder verwerfen). Es wird nichts erfunden. „Originaltext anzeigen“ zeigt den erkannten Rohtext.
+
+- Bereits eingegebene Angaben werden nie überschrieben, nur leere Felder gefüllt und neue Zutaten/Schritte ergänzt. Weitere Bilder lassen sich jederzeit nachreichen („Text aus Foto oder Screenshot ergänzen“), auch bei Entwürfen und bestehenden Rezepten.
+- Das gelesene Bild wird **nicht** automatisch Rezeptfoto, nur über „Bild als Rezeptfoto verwenden“.
+- Liefert ein Bild keinen brauchbaren Text, erscheint ein gezielter Hinweis (z. B. „Kein Rezepttext erkannt. Tipp: Seite gerade, hell und formatfüllend fotografieren …“) statt Zeichensalat.
+
+**Eine gemeinsame Pipeline.** Bring!-Screenshots, Screenshot-Import, „Neues Rezept aus Foto“ und das Ergänzen von Entwürfen nutzen dieselbe Erkennung (`src/ui/ocr.ts`) und dieselbe Aufbereitung (`src/domain/ocrText.ts`, `src/domain/umlauts.ts`, `src/domain/recipeScan.ts`). Verbesserungen wirken überall.
+
+**Ursache des früheren Zeichensalats und was sich geändert hat:**
+
+| Ursache | Maßnahme |
+| --- | --- |
+| Zweispaltige Seiten (Zutaten links, Zubereitung rechts) wurden zeilenweise quer über beide Spalten gelesen („2 Äpfel 1. Den Backofen …“), Wörter wurden zerrissen („U Zuck“) | Layoutanalyse aus den Wortpositionen: Spaltensatz erkennen, jede Spalte einzeln nachlesen, Überschrift und Fußzeile bleiben ganz |
+| Schiefe oder gedrehte Aufnahmen, schwacher Kontrast, kleine Schrift | automatisches Geradeziehen, Hochskalieren auf Lesegröße, lokale Binarisierung; bei schwachem Ergebnis weitere Versuche (sanftere Schwelle, Graustufen, 90°/270°), das beste Ergebnis gewinnt |
+| Fotos, Muster und Ornamente wurden als Buchstaben gelesen | Konfidenz je Wort und Zeile, Bildreste werden verworfen; bekannte Zutaten bleiben auch bei unsicherer Lesung erhalten |
+| Umlaute und ähnliche Buchstaben („Gemusebrühe“, „bemüse“, „(insen“, „11 Gemüsebrühe“) | Korrektur nur zu bekannten Küchenwörtern; „1 l“ vor Flüssigkeiten |
+| Bedienelemente und App-Reste (Statusleiste, „Folgen“, „Gefällt … Mal“, Hashtags, „‹ Notizen“) | werden entfernt; überlappende Screenshots werden ohne Dubletten zusammengeführt |
+| Zusammengeschriebene Mengen („1Ei“, „250gMehl“, „2Knoblauchzehen“) | werden zu „1 Stück Ei“, „250 g Mehl“, „2 Zehen Knoblauch“; „Salz nach Gefühl“ ⇒ Einheit „Nach Gefühl“ |
+
+**Einschätzung der Technik.** Prepmeup nutzt Tesseract (LSTM, deutsches Sprachmodell) vollständig auf dem Gerät, ohne Upload. Für gedruckte Seiten und Screenshots ist das nach den Änderungen zuverlässig. Bei Handschrift stößt Tesseract an Grenzen: gut lesbare Druckschrift klappt, flüssige Schreibschrift oft nicht. Dafür bräuchte es eine KI-gestützte Dokumentanalyse (Cloud, mit Einwilligung, da Bilder das Gerät verlassen) oder auf dem iPhone Apple Live Text. In der iOS-/Android-App gibt es derzeit keine eingebaute Texterkennung: Dort Text per Live Text bzw. Google Lens kopieren und einfügen, die Aufbereitung ist dieselbe.
+
+Die Testbilder für `npm run test:e2e-photoscan` werden im Test erzeugt (keine fremden Fotos). Für die Handschrift dient die Schrift Caveat (`e2e/fixtures/caveat-latin.woff2`, SIL Open Font License 1.1).
 
 ### Aus Bring! importieren
 

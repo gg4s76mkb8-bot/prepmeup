@@ -192,6 +192,15 @@ export function parseIngredientLine(line: string): DraftIngredient {
     }
   }
   name = name.replace(/^(von|of)\s+/i, '').replace(/[,;]\s*$/, '').trim();
+  // Einheit im zusammengesetzten Wort: „2 Knoblauchzehen“ ⇒ 2 Zehen Knoblauch, „3 Toastscheiben“ ⇒ 3 Scheiben Toast
+  const compound = unit === 'Stück' && amount !== undefined ? name.match(/^(\p{Lu}\p{Ll}{2,}?)(zehen?|scheiben?)\b(.*)$/u) : null;
+  if (compound) {
+    const stem = [compound[1], compound[1].replace(/(?:en|n|s)$/, ''), compound[1].replace(/s$/, '')].find((x) => x.length >= 3 && matchFood(x));
+    if (stem) {
+      unit = /^zehe/.test(compound[2]) ? 'Zehe' : 'Scheibe';
+      name = `${stem}${compound[3]}`;
+    }
+  }
   const food = matchFood(name);
   if (!food) issues.push('Keine Nährwerte gefunden – bitte zuordnen oder korrigieren');
   if (other) issues.push(`Unterschiedliche Mengen erkannt: ${fmtAmount(amount, unit, rangeMin)} oder ${other[1].trim()} – bitte prüfen`);
@@ -239,7 +248,7 @@ export function parseCaption(text: string, sourceUrl?: string): RecipeDraft {
       line.match(/^rezept (?:für|ergibt)\s+(\d+)\s+\p{L}+/iu);
     if (sv && servings === undefined) servings = Number(sv[1]);
     // reine Portionszeile („4 Portionen“, „Zutaten für 4 Personen“) ist keine Zutat
-    if (sv && /^[-−–]?\s*(?:zutaten\s+)?(?:für\s+)?\d+\s*(portionen|portion|personen|person|servings)\s*[+:]?$/i.test(line)) {
+    if (sv && (/^[-−–]?\s*(?:zutaten\s+)?(?:für\s+)?\d+\s*(portionen|portion|personen|person|servings)\s*[+:]?$/i.test(line) || /^(?:zutaten\s+)?(?:für|ergibt)\s+\d+\s*stücke?\s*:?$/i.test(line))) {
       if (/^zutaten/i.test(line)) mode = 'ing';
       continue;
     }

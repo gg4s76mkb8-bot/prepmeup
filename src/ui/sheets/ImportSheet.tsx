@@ -7,8 +7,8 @@ import { RecipePhoto } from '../RecipePhoto';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { OCR_AVAILABLE, mergeShots, recognizeImages } from '../ocr';
-import { structureScreenshotText } from '../../domain/recipeText';
+import { OCR_AVAILABLE, recognizeImages } from '../ocr';
+import { ScanExtras, markUnsure, scanLevel, scanText, textToDraft } from '../../domain/recipeScan';
 import { applyAlternatives, profileVerdict } from '../../domain/alternatives';
 import { CatId, DIET_CATS, KIND_LABEL, RecipeKind, classifyRecipe, confirmedCategories, dietConflicts, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { uid } from '../../domain/dates';
@@ -69,7 +69,7 @@ const FAIL_TEXT: Record<ImportError | 'instagram', string> = {
 
 const toRecipe = (
   d: WebDraft,
-  o: { title: string; servings: number; photo?: string; kinds: RecipeKind[]; catOverrides?: Recipe['catOverrides']; moments?: Moments; presentation?: Recipe['presentation']; notes?: string[] },
+  o: { title: string; servings: number; photo?: string; kinds: RecipeKind[]; catOverrides?: Recipe['catOverrides']; moments?: Moments; presentation?: Recipe['presentation']; notes?: string[]; extras?: ScanExtras },
   now = Date.now(),
 ): Recipe => ({
   id: uid('r'),
@@ -80,6 +80,8 @@ const toRecipe = (
   ingredients: d.ingredients.filter((i) => i.name.trim()).map(({ issues: _i, raw: _r, ...rest }) => rest),
   steps: d.steps,
   minutes: d.minutes,
+  bakeTime: o.extras?.bakeTime,
+  temperature: o.extras?.temperature,
   category: o.kinds[0] ? KIND_LABEL[o.kinds[0]] : 'Sonstiges',
   mealTypes: slotsOfKinds(o.kinds),
   kinds: o.kinds,
@@ -241,6 +243,10 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const rawParts = useRef<string[]>([]);
   const lastAuto = useRef('');
   const [rawText, setRawText] = useState('');
+  // gemeinsame Bildverarbeitung: Zeiten/Temperatur aus dem Text, unsicher gelesene Wörter, Lesbarkeitshinweis
+  const [extras, setExtras] = useState<ScanExtras>({});
+  const unsureWords = useRef<string[]>([]);
+  const [scanHint, setScanHint] = useState<string | undefined>();
   const [rawOpen, setRawOpen] = useState(false);
   const allRecipes = useAllRecipes();
   const url = extractUrl(link);
@@ -270,6 +276,15 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     setOverrides(undefined);
     setFail(undefined);
     setPhase('review');
+  };
+
+  /** Rezepttext → Entwurf über die gemeinsame Aufbereitung (wie beim Anlegen aus Fotos) */
+  const acceptText = (t: string, src?: string, photo0?: string) => {
+    const { draft: d, extras: x } = textToDraft(t, src, photo0);
+    markUnsure(d, unsureWords.current);
+    setExtras(x);
+    if (x.presentation && !presText.trim()) setPresText(x.presentation);
+    accept(d);
   };
 
   const analyze = async (link0 = url) => {
@@ -316,7 +331,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
 
   useEffect(() => {
     if (shared && !text) void analyze(shared);
-    else if (text) accept(draftFromText(text, shared));
+    else if (text) acceptText(text, shared);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -365,9 +380,11 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
       const fresh = res.map((r) => r.text).filter(Boolean);
       ocrParts.current.push(...fresh);
       rawParts.current.push(...res.map((r) => r.raw).filter(Boolean));
+      unsureWords.current.push(...res.flatMap((r) => r.unsure));
       setRawText(rawParts.current.join('\n\n— — —\n\n'));
-      // alle Screenshots gemeinsam auswerten: Beschreibung + Zutatenübersicht abgleichen, Dubletten entfernen
-      const all = structureScreenshotText(mergeShots(ocrParts.current)).text;
+      setScanHint(scanLevel(res).hint);
+      // alle Screenshots gemeinsam auswerten (gemeinsame Kette): Beschreibung + Zutatenübersicht abgleichen, Dubletten entfernen
+      const all = scanText(ocrParts.current);
       if (!fresh.length) ui.showToast('In den Screenshots wurde kein Text erkannt – bitte Text einfügen');
       else
         setText((t) => {
@@ -376,7 +393,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
             lastAuto.current = all;
             return all;
           }
-          return [t.trim(), structureScreenshotText(mergeShots(fresh)).text].join('\n\n');
+          return [t.trim(), scanText(fresh)].join('\n\n');
         });
       for (const u of todo) readUris.current.add(u);
       if (wiz) setWizStep('text');
@@ -418,8 +435,8 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const steps = useMemo(() => stepItems.map((x) => x.text.trim()).filter(Boolean), [stepItems]);
   const presentation = presText.trim() || presPhotos.length ? { text: presText.trim() || undefined, photos: presPhotos.length ? presPhotos : undefined } : undefined;
   const base = useMemo(
-    () => (draft ? toRecipe({ ...draft, steps }, { title, servings: sv, photo, kinds, catOverrides: overrides, moments: momentsOn ? moments : undefined, presentation, notes: [...notes, ...unclear.map((u) => u.text)] }) : undefined),
-    [draft, steps, title, sv, photo, kinds, overrides, moments, momentsOn, presText, presPhotos, notes, unclear], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (draft ? toRecipe({ ...draft, steps }, { title, servings: sv, photo, kinds, catOverrides: overrides, moments: momentsOn ? moments : undefined, presentation, notes: [...notes, ...unclear.map((u) => u.text)], extras }) : undefined),
+    [draft, steps, title, sv, photo, kinds, overrides, moments, momentsOn, presText, presPhotos, notes, unclear, extras], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const setOverride = (id: CatId, v: boolean | undefined) => {
     const next = { ...(overrides ?? {}) };
@@ -603,7 +620,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
             <Button testID="import-read-shots" big style={{ flexGrow: 1 }} kind="accent" icon="arrow-forward" label="Weiter zum Text" onPress={() => setWizStep('text')} />
           )
         ) : wiz && wizStep === 'text' ? (
-          <Button testID="import-draft" big style={{ flexGrow: 1 }} kind="accent" icon="sparkles-outline" label="Text optimieren" disabled={text.trim().length < 10} onPress={() => accept(draftFromText(text, undefined, partial?.photoCandidates[0]))} />
+          <Button testID="import-draft" big style={{ flexGrow: 1 }} kind="accent" icon="sparkles-outline" label="Text optimieren" disabled={text.trim().length < 10} onPress={() => acceptText(text, undefined, partial?.photoCandidates[0])} />
         ) : undefined
       }
     >
@@ -675,6 +692,12 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
             <Text style={F.h3}>Erkannten Text prüfen</Text>
             <Text style={F.small}>{OCR_AVAILABLE ? 'Bei Bedarf korrigieren – Mengen, Zutaten, Schritte.' : 'Text in den Screenshots markieren, kopieren und hier einfügen.'}</Text>
           </View>
+          {scanHint ? (
+            <Row gap={6} style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
+              <Ionicons name="eye-outline" size={15} color={C.navy} style={{ marginTop: 2 }} />
+              <Text testID="import-scan-hint" style={[F.tiny, { flex: 1, color: C.navy }]}>{scanHint}</Text>
+            </Row>
+          ) : null}
           <Field testID="import-caption" label="Erkannter Text" value={text} onChangeText={setText} multiline placeholder={'Titel, Zutaten mit Mengen und Zubereitung'} />
           {rawText ? (
             <View style={{ gap: 6 }}>
@@ -771,7 +794,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
             </View>
           ) : null}
               <Row>
-                <Button testID="import-draft" icon="sparkles-outline" label="Text aufbereiten" kind="accent" disabled={text.trim().length < 10} onPress={() => accept(draftFromText(text, url, partial?.photoCandidates[0]))} />
+                <Button testID="import-draft" icon="sparkles-outline" label="Text aufbereiten" kind="accent" disabled={text.trim().length < 10} onPress={() => acceptText(text, url, partial?.photoCandidates[0])} />
                 <Button testID="import-shot" icon="images-outline" label={shots.length ? 'Weitere Screenshots' : 'Screenshots / Fotos'} kind="soft" disabled={shots.length >= MAX_SHOTS || ocrStep !== undefined} onPress={pickShots} />
               </Row>
               {shots.length > 0 && (

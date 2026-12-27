@@ -13,7 +13,10 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { uid } from '../../domain/dates';
 import { FOOD_BY_ID, matchFood } from '../../domain/foods';
-import { RecipeDraft, parseIngredientLine } from '../../domain/instagram';
+import { DraftIngredient, RecipeDraft, UnclearLine, parseIngredientLine } from '../../domain/instagram';
+import { FROM_TEXT_ISSUE, ScanResult, UNSURE_ISSUE } from '../../domain/recipeScan';
+import { similar } from '../../domain/ocrText';
+import { EntryChoice, ScanPanel } from '../ScanPanel';
 import { allPhotos, mainPhoto, photoList } from '../../domain/photos';
 import { recipeNutrition } from '../../domain/nutrition';
 import { checkIngredient, glutenOf, rulesOf } from '../../domain/rules';
@@ -69,6 +72,17 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   };
   const [servings, setServings] = useState<number | undefined>(existing && !existing.isIdea ? existing.servings : draft?.servings ?? (draft || existing?.isIdea ? undefined : 2));
   const [minutes, setMinutes] = useState(numStr(existing?.minutes ?? draft?.minutes));
+  // Backzeit und Temperatur wie angegeben (aus Fotos/Screenshots erkannt oder selbst eingetragen)
+  const [bakeTime, setBakeTime] = useState(existing?.bakeTime ?? '');
+  const [temperature, setTemperature] = useState(existing?.temperature ?? '');
+  const [bakeOpen, setBakeOpen] = useState(!!(existing?.bakeTime || existing?.temperature));
+  // Neues Rezept: „Manuell eingeben“ oder „Text aus Foto oder Screenshot auslesen“; bei Entwürfen/Rezepten: Bilder ergänzen
+  const [entry, setEntry] = useState<'manual' | 'scan'>('manual');
+  // sonstige Rezeptinformationen (Tipps) und nicht eindeutig zuordenbare Zeilen aus Fotos
+  const [notes, setNotes] = useState<string[]>(existing?.notes ?? draft?.notes ?? []);
+  const [unclear, setUnclear] = useState<UnclearLine[]>([]);
+  const [titleUnsure, setTitleUnsure] = useState(false);
+  const servingsTouched = useRef(!!existing || !!draft?.servings);
   const [kinds, setKinds] = useState<RecipeKind[]>(existing ? kindsOf(existing) : (draft?.kinds ?? kindsFromSlots(draft?.mealTypes ?? (s.planFor ? [s.planFor.slot] : []))));
   const mealTypes = useMemo(() => slotsOfKinds(kinds), [kinds]);
   // Kuchen: fest 1 Kuchen = 12 Stücke – keine Portionsänderung, Zutatenmengen = ganzer Kuchen
@@ -179,6 +193,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       ingredients,
       steps: cleanSteps,
       minutes: toNum(minutes),
+      bakeTime: bakeTime.trim() || undefined,
+      temperature: temperature.trim() || undefined,
       category,
       mealTypes,
       kinds,
@@ -199,12 +215,12 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
           ? existing.swap
           : undefined,
       storage: existing?.storage,
-      notes: existing?.notes,
+      notes: notes.length ? notes : undefined,
       importInfo: existing?.importInfo ?? (draft ? { from: draft.from ?? 'instagram', taken: draft.taken, missing: draft.missing, site: draft.site } : undefined),
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
-  }, [ings, overrides, manualP, manualK, steps, existing, title, photoUri, photos, servings, cake, minutes, category, mealTypes, kinds, tags, sourceUrl, draft, modelChoice, moments, presText, presPhotos, inspiration]);
+  }, [ings, overrides, manualP, manualK, steps, existing, title, photoUri, photos, servings, cake, minutes, category, mealTypes, kinds, tags, sourceUrl, draft, modelChoice, moments, presText, presPhotos, inspiration, bakeTime, temperature, notes]);
   // Manuelle Kennzeichnungen bleiben bei Zutatenänderungen erhalten – Widersprüche zeigt der Bereich „Ernährungskennzeichnung“
   const recipe = recipeBase;
   const suggested = useMemo(() => (kinds.length ? [] : suggestKinds(recipe)), [kinds.length, recipe]);
@@ -225,6 +241,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   };
   const openItems: OpenItem[] = [
     ...(!title.trim() ? [{ key: 'title', label: 'Rezeptname ergänzen', onPress: () => openAt('title') }] : []),
+    ...(title.trim() && titleUnsure ? [{ key: 'title-check', label: 'Rezeptname prüfen (unsicher gelesen)', onPress: () => openAt('title') }] : []),
+    ...unclear.map((u) => ({ key: `u-${u.id}`, label: `Zuordnung prüfen: „${u.text.length > 40 ? `${u.text.slice(0, 40)}…` : u.text}“`, onPress: () => openAt('unclear') })),
     ...(servings === undefined && !cake && !batch && !recipe.isIdea ? [{ key: 'servings', label: 'Portionen festlegen', onPress: () => openAt('meta') }] : []),
     ...(!recipe.isIdea && kinds.length === 0 ? [{ key: 'kinds', label: 'Rezeptart wählen', onPress: () => openAt('kinds') }] : []),
     ...(inspiration
@@ -269,6 +287,62 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
     setIngs((cur) => cur.filter((x) => x.id !== i.id));
     setOpenIng(undefined);
     undo.offer('Zutat gelöscht', () => setIngs(before));
+  };
+
+  /** Ergebnis der Bildverarbeitung übernehmen – bereits eingegebene Angaben werden nie überschrieben, nur ergänzt */
+  const applyScan = (r: ScanResult) => {
+    const d = r.draft;
+    if (!title.trim() && d.title) {
+      setTitle(d.title);
+      setTitleUnsure(!!r.titleUnsure);
+    }
+    if (d.servings && !servingsTouched.current) setServings(d.servings);
+    if (!minutes.trim() && d.minutes) setMinutes(numStr(d.minutes));
+    if (!bakeTime.trim() && r.extras.bakeTime) setBakeTime(r.extras.bakeTime);
+    if (!temperature.trim() && r.extras.temperature) setTemperature(r.extras.temperature);
+    if (r.extras.bakeTime || r.extras.temperature) setBakeOpen(true);
+    if (!presText.trim() && r.extras.presentation) {
+      setPresText(r.extras.presentation);
+      setPresOpen(true);
+    }
+    // Zutaten: nur neue (gleiche Zutat bereits vorhanden ⇒ bleibt wie eingegeben)
+    const same = (a: { name: string; foodId?: string }, b: { name: string; foodId?: string }) =>
+      a.name.trim().toLowerCase() === b.name.trim().toLowerCase() || (!!a.foodId && a.foodId === b.foodId && !FOOD_BY_ID[a.foodId]?.generic) || similar(a.name, b.name) >= 0.85;
+    const fresh = d.ingredients.filter((x) => x.name.trim() && !ings.some((i) => i.name.trim() && same(i, x)));
+    const asEdit = (i: DraftIngredient) => newIng({ id: i.id, name: i.name, amount: noFixedAmount(i.unit) ? '' : amountStr(i.amount, i.unit, i.rangeMin), unit: normUnit(i.unit), foodId: i.foodId, issues: i.issues });
+    fresh.forEach((i) => (rawOf[i.id] = i.raw));
+    if (fresh.length) setIngs((cur) => [...cur.filter((i) => i.name.trim()), ...fresh.map(asEdit)]);
+    // Schritte: nur neue Sätze
+    const newSteps = d.steps.filter((t) => !stepItems.some((x) => similar(x.text, t) >= 0.8));
+    if (newSteps.length) setStepItems((cur) => [...cur.filter((x) => x.text.trim()), ...newSteps.map((text) => ({ id: uid('s'), text }))]);
+    const newNotes = (d.notes ?? []).filter((n) => !notes.includes(n));
+    if (newNotes.length) setNotes((cur) => [...cur, ...newNotes]);
+    const newUnclear = (d.unclear ?? []).filter((u) => !unclear.some((x) => x.text === u.text) && !ings.some((i) => similar(i.name, u.text) >= 0.85) && !stepItems.some((x) => similar(x.text, u.text) >= 0.85));
+    if (newUnclear.length) setUnclear((cur) => [...cur, ...newUnclear]);
+    if (!d.ingredients.length && !d.steps.length && !d.title) ui.showToast('Kein Rezepttext erkannt');
+  };
+  const resolveUnclear = (u: UnclearLine, to: 'ing' | 'step' | 'info' | 'drop') => {
+    setUnclear((cur) => cur.filter((x) => x.id !== u.id));
+    if (to === 'ing') {
+      const p = parseIngredientLine(u.text);
+      const ni = newIng({ id: p.id, name: p.name, amount: noFixedAmount(p.unit) ? '' : amountStr(p.amount, p.unit, p.rangeMin), unit: normUnit(p.unit), foodId: p.foodId, issues: p.issues.filter((x) => !/Menge fehlt/.test(x)) });
+      rawOf[ni.id] = u.text;
+      setIngs((cur) => [...cur, ni]);
+    } else if (to === 'step') setStepItems((cur) => [...cur, { id: uid('s'), text: u.text }]);
+    else if (to === 'info') setNotes((cur) => [...cur, u.text]);
+  };
+  /** gelesenes Bild ausdrücklich als Rezeptfoto übernehmen */
+  const useScanPhoto = async (uri: string) => {
+    setPhotoBusy(true);
+    try {
+      const ref = await savePhoto(uri);
+      setPhotos((list) => (list.includes(ref) ? list : [...list, ref]));
+      setMainSel(ref);
+    } catch (e) {
+      setPhotoError(e instanceof Error ? e.message : 'Das Foto konnte nicht gespeichert werden.');
+    } finally {
+      setPhotoBusy(false);
+    }
   };
 
   const save = async () => {
@@ -343,7 +417,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   return (
     <Sheet
       visible
-      title={existing ? 'Rezept bearbeiten' : draft ? 'Entwurf prüfen' : 'Neues Rezept'}
+      title={existing ? 'Rezept bearbeiten' : draft ? 'Entwurf prüfen' : 'Neues Rezept anlegen'}
       onClose={ui.close}
       testID="editor-sheet"
       footer={
@@ -354,6 +428,19 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
         </>
       }
     >
+      {/* 0. Einstieg: manuell oder Text aus Foto/Screenshot – bei Entwürfen und Rezepten: Bilder ergänzen */}
+      {!existing && !draft ? (
+        <EntryChoice value={entry} onChange={setEntry} />
+      ) : (
+        <Pressable testID="editor-scan-more" accessibilityRole="button" aria-expanded={entry === 'scan'} onPress={() => setEntry(entry === 'scan' ? 'manual' : 'scan')} hitSlop={6} style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36 }}>
+          <Ionicons name="scan-outline" size={17} color={C.navy} />
+          <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>Text aus Foto oder Screenshot ergänzen</Text>
+        </Pressable>
+      )}
+      {/* bleibt beim Umschalten erhalten (gelesene Bilder, Originaltext) */}
+      <View style={{ display: entry === 'scan' ? 'flex' : 'none' }}>
+        <ScanPanel testID="editor-scan" onResult={applyScan} onUsePhoto={useScanPhoto} />
+      </View>
       {/* 1. kompakter Status – nur wenn etwas offen ist (oder ein Import geprüft wird) */}
       {(draft || openItems.length > 0) && <ReviewStatus testID="editor-check" headline={draft ? 'Rezept importiert' : undefined} items={openItems} />}
       {tried && problems.length > 0 && <Notice tone="pink" icon="alert-circle-outline" text={problems.join(' · ')} />}
@@ -412,15 +499,15 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       </Pressable>
       {photoError && <Notice tone="pink" icon="alert-circle-outline" text={photoError} testID="photo-error" />}
       <View ref={jumpRef('title')}>
-        <Field label="Titel" value={title} onChangeText={setTitle} placeholder="z. B. Linsen-Dal" testID="editor-title" />
+        <Field label="Titel" value={title} onChangeText={(t) => { setTitle(t); setTitleUnsure(false); }} placeholder="z. B. Linsen-Dal" testID="editor-title" />
       </View>
       {/* 3. Menge bzw. Portionen und Zubereitungszeit */}
       <View ref={jumpRef('meta')}>
         <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }} gap={S.lg}>
-          <View style={{ gap: 6 }}>
+          <View style={{ gap: 6, flexShrink: 1, maxWidth: '100%' }}>
             <Text style={[F.small, { color: C.navy, fontFamily: FONT[600] }]}>{cake || batch ? 'Rezeptmenge' : 'Portionen (Rezeptmenge)'}</Text>
             {!cake && (
-              <Row gap={6} testID="editor-model">
+              <Row gap={6} testID="editor-model" style={{ flexWrap: 'wrap' }}>
                 <Chip testID="editor-model-servings" label="Portionen" selected={!batch && !inspiration} onPress={() => { setInspiration(false); setModelChoice(isBatch({ kinds }) ? 'servings' : undefined); }} />
                 <Chip testID="editor-model-batch" label="Original/doppelt" selected={batch && !inspiration} onPress={() => { setInspiration(false); setModelChoice(isBatch({ kinds }) ? undefined : 'batch'); }} />
                 <Chip testID="editor-model-inspiration" label="Nur Inspiration" selected={inspiration} onPress={() => setInspiration(!inspiration)} />
@@ -442,13 +529,26 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
             ) : servings === undefined ? (
               <Row>
                 <Tag label="Nicht angegeben" tone="warn" />
-                <Button testID="editor-servings-set" label="Angeben" kind="soft" small onPress={() => setServings(1)} />
+                <Button testID="editor-servings-set" label="Angeben" kind="soft" small onPress={() => { servingsTouched.current = true; setServings(1); }} />
               </Row>
             ) : (
-              <Stepper testID="editor-servings" label="Portionen" value={servings} onChange={setServings} step={1} min={1} />
+              <Stepper testID="editor-servings" label="Portionen" value={servings} onChange={(v) => { servingsTouched.current = true; setServings(v); }} step={1} min={1} />
             )}
           </View>
-          <Field label="Zeitaufwand (Min.)" value={minutes} onChangeText={setMinutes} keyboardType="number-pad" style={{ width: 160 }} testID="editor-minutes" />
+          <View style={{ gap: 6 }}>
+            <Field label="Zeitaufwand (Min.)" value={minutes} onChangeText={setMinutes} keyboardType="number-pad" style={{ width: 160 }} testID="editor-minutes" />
+            {!bakeOpen && (
+              <Pressable testID="editor-bake-add" accessibilityRole="button" onPress={() => setBakeOpen(true)} hitSlop={6}>
+                <Text style={[F.tiny, { color: C.navy, textDecorationLine: 'underline' }]}>+ Backzeit & Temperatur</Text>
+              </Pressable>
+            )}
+          </View>
+          {bakeOpen && (
+            <Row gap={S.sm} style={{ alignItems: 'flex-start' }}>
+              <Field label="Backzeit" value={bakeTime} onChangeText={setBakeTime} placeholder="z. B. 25 Min." style={{ width: 140 }} testID="editor-bake-time" />
+              <Field label="Temperatur" value={temperature} onChangeText={setTemperature} placeholder="z. B. 180 °C Umluft" style={{ width: 200 }} testID="editor-temperature" />
+            </Row>
+          )}
         </Row>
       </View>
       {/* 4. Rezeptarten (inkl. Genussmomente mit Unterkategorien) */}
@@ -595,7 +695,11 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
                     remove: `ing-remove-${idx}`,
                     toSteps: `ing-to-steps-${idx}`,
                   }}
-                  onSave={() => setOpenIng(undefined)}
+                  onSave={() => {
+                    // „Fertig“ bestätigt unsicher gelesene bzw. aus dem Fließtext übernommene Angaben
+                    if (i.issues.some((x) => x === UNSURE_ISSUE || x === FROM_TEXT_ISSUE)) update(i.id, { issues: i.issues.filter((x) => x !== UNSURE_ISSUE && x !== FROM_TEXT_ISSUE) });
+                    setOpenIng(undefined);
+                  }}
                   onCancel={() => setOpenIng(undefined)}
                   onRemove={() => removeIng(i)}
                   onMoveToSteps={i.name.trim() ? () => ingToStep(i) : undefined}
@@ -646,7 +750,34 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
             }}
           />
         </ListCard>
+        {notes.map((n, i) => (
+          <Row key={`${i}-${n}`} gap={6} style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }} testID={`editor-note-${i}`}>
+            <Ionicons name="information-circle-outline" size={15} color={C.muted} style={{ marginTop: 2 }} />
+            <Text style={[F.tiny, { flex: 1, color: C.muted }]}>{n}</Text>
+            <Pressable testID={`editor-note-remove-${i}`} accessibilityRole="button" accessibilityLabel="Hinweis entfernen" hitSlop={8} onPress={() => setNotes(notes.filter((_, k) => k !== i))}>
+              <Ionicons name="close" size={15} color={C.muted} />
+            </Pressable>
+          </Row>
+        ))}
       </View>
+      {unclear.length > 0 && (
+        <View ref={jumpRef('unclear')} testID="editor-unclear" style={{ gap: S.sm }}>
+          <SectionHead title="Zuordnung prüfen" right={`${unclear.length} ${unclear.length === 1 ? 'Zeile' : 'Zeilen'}`} />
+          <ListCard>
+            {unclear.map((u, i) => (
+              <View key={u.id} testID={`editor-unclear-${i}`} style={{ gap: 6, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: C.line }}>
+                <Text style={F.small}>{u.text}</Text>
+                <Row gap={6}>
+                  <Chip testID={`editor-unclear-${i}-ing`} label={`Zutat${u.guess === 'ingredient' ? ' ✦' : ''}`} onPress={() => resolveUnclear(u, 'ing')} />
+                  <Chip testID={`editor-unclear-${i}-step`} label={`Zubereitungsschritt${u.guess === 'step' ? ' ✦' : ''}`} onPress={() => resolveUnclear(u, 'step')} />
+                  <Chip testID={`editor-unclear-${i}-info`} label="Hinweis" onPress={() => resolveUnclear(u, 'info')} />
+                  <Chip testID={`editor-unclear-${i}-drop`} label="Entfernen" onPress={() => resolveUnclear(u, 'drop')} />
+                </Row>
+              </View>
+            ))}
+          </ListCard>
+        </View>
+      )}
 
       {/* 8. Anrichten & Präsentieren */}
       <Fold testID="editor-presentation" title="Anrichten & Präsentieren" right={presText.trim() || presPhotos.length ? 'ergänzt' : 'optional'} open={presOpen} onToggle={() => setPresOpen(!presOpen)}>

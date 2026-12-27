@@ -101,6 +101,9 @@ export interface Recipe {
   ingredients: Ingredient[];
   steps: string[];
   minutes?: number;
+  /** Backzeit und Temperatur, wie in der Quelle angegeben („25 Min.“, „180 °C, Umluft 160 °C“) */
+  bakeTime?: string;
+  temperature?: string;
   category: string;
   mealTypes: Slot[];
   tags: string[];
