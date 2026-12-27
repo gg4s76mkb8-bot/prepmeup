@@ -477,7 +477,7 @@ export function exportData(): string {
       events: Object.values(s.events),
       sport: Object.values(s.sport),
       extras: s.extras,
-      diary: Object.values(s.diary ?? {}),
+      diary: Object.values(s.diary ?? {}).filter((e) => !e.deletedAt),
       products: Object.values(s.products ?? {}),
       ownFoods: Object.values(s.ownFoods ?? {}),
       ownAlts: Object.values(s.ownAlts ?? {}),

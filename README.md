@@ -273,6 +273,18 @@ Im Tab „Heute“ (`src/ui/diary/`, `src/domain/diary.ts`):
 - **„Essen eintragen“** (Suche in eigenen Rezepten, gespeicherten Produkten und optional in Open Food Facts; auch Getränke in ml; neues Produkt anlegen) und **„Barcode scannen“**.
 - **Tagebuch** mit Frühstück, Mittagessen, Abendessen und Snack. Ein pinker Haken markiert Erfasstes; geplante Mahlzeiten zeigen „Als gegessen eintragen“ und zählen erst nach Bestätigung zur Bilanz. Die geplante Menge ist vorausgefüllt und lässt sich anpassen; Kuchen auch in halben Stücken (1 Stück = 1/12). Ein Planeintrag ergibt höchstens einen Tagebucheintrag (feste ID), ein Doppeltipp erzeugt nichts doppelt.
 
+**Einträge bearbeiten und löschen**
+
+| Bearbeiten | Wischen | Gelöscht · Rückgängig |
+| --- | --- | --- |
+| ![Bearbeiten](docs/screenshots/29a-tagebuch-bearbeiten.png) | ![Wischen](docs/screenshots/29b-tagebuch-wischen.png) | ![Rückgängig](docs/screenshots/29c-tagebuch-geloescht.png) |
+
+- Jede Mahlzeit listet ihre Einträge einzeln (Name · Menge, Protein · kcal). **Antippen** öffnet eine kompakte Bearbeitung: Menge, Einheit (g/ml ↔ Portionen mit änderbarer Portionsgröße; Rezepte in Portionen bzw. Stücken), Mahlzeit wechseln und „Eintrag löschen“. Das gilt für eigene Rezepte, als gegessen bestätigte Planmahlzeiten, Barcode-Produkte und manuell angelegte Lebensmittel.
+- **Nach links wischen** zeigt ein rotes „Löschen“ mit Papierkorb (`src/ui/diary/SwipeRow.tsx`, PanResponder, funktioniert auch mit Maus), weites Wischen löscht direkt. Kein dauerhaft sichtbarer Papierkorb, kein Bestätigungsdialog: Danach erscheint „Eintrag gelöscht · Rückgängig“ (6 s), Rückgängig stellt den Eintrag mit allen Nährwerten wieder her. Bildschirmleser bieten „Löschen“ als Aktion an.
+- Energie, Protein, Kohlenhydrate, Fett, Ballaststoffe und die Tagesziele werden sofort neu berechnet.
+- **Tagebuch und Planung bleiben getrennt:** Löschen entfernt nur den Tagebucheintrag. Rezept, Wochenplan, Einkaufsliste und Produktkatalog bleiben unverändert; eine geplante Mahlzeit zeigt wieder „Als gegessen eintragen“, auch wenn in derselben Mahlzeit schon anderes erfasst ist.
+- **Löschvermerk statt Entfernen:** Früher wurde der Eintrag lokal entfernt; schloss man die App vor dem Abgleich, war offline oder kam der Serverstand später an, brachte die Synchronisierung den alten Eintrag zurück. Jetzt erhält der Eintrag `deletedAt` mit neuem Zeitstempel, wird wie jede Änderung synchronisiert (neuester Stand gewinnt) und nirgends mehr angezeigt oder gezählt. Rückgängig setzt einen noch neueren Stand. Löschvermerke werden nach 60 Tagen entfernt und nicht exportiert.
+
 **Barcode und Produktkatalog**
 
 1. Scan (Kamera über `expo-camera`, EAN/UPC) oder manuelle Barcode-Eingabe. Ist der Barcode gespeichert, erscheinen Name und Werte sofort – ohne Anfrage an die Datenbank.
@@ -283,7 +295,7 @@ Im Tab „Heute“ (`src/ui/diary/`, `src/domain/diary.ts`):
 
 **Mengen und Bilanz:** Werte pro 100 g/ml werden auf die konsumierte Menge umgerechnet (Joghurt 10 g Protein/100 g × 150 g = 15 g); Packung und Portion stehen als Mengenauswahl bereit. Jeder Eintrag speichert Datum, Mahlzeit, Menge und die für ihn berechneten Nährwerte. Spätere Änderungen an Produkt oder Rezept gelten nur für neue Einträge. Fehlende Werte gelten als unbekannt, die Summe wird dann als unvollständig („mind.“) gekennzeichnet.
 
-Tests: `src/domain/__tests__/diary.test.ts` (Umrechnung, Kuchenstücke, Katalog, Open-Food-Facts-Parser), Emulatortest „Ernährungstagebuch“ (zweites Gerät, Korrektur lässt frühere Einträge unverändert, Zugriffsschutz) und `npm run test:e2e-diary` (alle Abläufe mit simulierter Datenbank, Smartphone, iPad, Harbor).
+Tests: `src/domain/__tests__/diary.test.ts` (Umrechnung, Kuchenstücke, Katalog, Open-Food-Facts-Parser), `diaryEdit.test.ts` (Menge/Einheit/Portionsgröße, Löschen, Rückgängig mit allen Werten, Plan und Katalog bleiben), Emulatortests „Ernährungstagebuch“ (zweites Gerät, Korrektur lässt frühere Einträge unverändert, Zugriffsschutz; gelöschte Einträge kommen nach Neustart bzw. auf dem zweiten Gerät nicht zurück) und `npm run test:e2e-diary` (alle Abläufe mit simulierter Datenbank, Smartphone, iPad, Harbor).
 
 ## Startseite „Heute“
 

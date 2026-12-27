@@ -520,8 +520,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await page.waitForTimeout(500);
     check(/gegessen/.test(await id('today-goals-kind').innerText()) && num(await id('diary-protein-value').innerText()) > 0, 'Tagesbilanz zählt eingetragene Mahlzeit; Tagesziele: gegessen getrennt von geplant');
     check((await id('today-none').count()) === 1 || (await id('today-next').innerText()) !== beforeCard, 'Eingetragene Mahlzeit wird bei „Als Nächstes“ übersprungen');
-    await id(`diary-slot-${slotOfNext}`).click();
-    await page.locator('[data-testid="diary-slot-entries"] [data-testid^="diary-entry-"]').first().click();
+    await page.locator(`[data-testid="diary-slot-${slotOfNext}-text"] [data-testid^="diary-row-"][data-testid$="-open"]`).first().click();
     await id('diary-delete').click();
     await page.waitForTimeout(500);
     check((await page.locator('[data-testid^="today-ring-"]').count()) === 3 && /Geplant/.test(await id('today-goals-kind').innerText()), 'Tagesziele: drei Ringe (Protein, Gemüse, Obst), als geplant gekennzeichnet');

@@ -212,16 +212,31 @@ function Content() {
 
 function Toast() {
   const toast = useUi((s) => s.toast);
+  const action = useUi((s) => s.toastAction);
   const insets = useSafeAreaInsets();
   const { tablet } = useLayout();
   if (!toast) return null;
   return (
-    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: (tablet ? 24 : 84) + insets.bottom, alignItems: 'center' }}>
-      <View accessibilityLiveRegion="polite" accessibilityRole="alert" style={{ backgroundColor: C.navy, paddingHorizontal: 18, paddingVertical: 12, borderRadius: R.pill, maxWidth: 520, flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-        <Ionicons name="checkmark-circle" size={18} color={C.pink} />
+    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: (tablet ? 24 : 84) + insets.bottom, alignItems: 'center' }}>
+      <View accessibilityLiveRegion="polite" accessibilityRole="alert" pointerEvents={action ? 'auto' : 'none'} style={{ backgroundColor: C.navy, paddingLeft: 18, paddingRight: action ? 8 : 18, paddingVertical: action ? 6 : 12, borderRadius: R.pill, maxWidth: 520, flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+        <Ionicons name={action ? 'trash-outline' : 'checkmark-circle'} size={18} color={C.pink} />
         <Text style={[F.small, { color: C.white, fontFamily: FONT[700] }]} testID="toast">
           {toast}
         </Text>
+        {action && <Text style={[F.small, { color: C.white }]}>·</Text>}
+        {action && (
+          <Pressable
+            testID="toast-action"
+            accessibilityRole="button"
+            onPress={() => {
+              useUi.setState({ toast: undefined, toastAction: undefined });
+              action.run();
+            }}
+            style={({ pressed }) => [{ minHeight: 36, paddingHorizontal: 12, borderRadius: R.pill, justifyContent: 'center' }, pressed && { opacity: 0.7 }]}
+          >
+            <Text style={[F.small, { color: C.pink, fontFamily: FONT[800], textDecorationLine: 'underline' }]}>{action.label}</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );

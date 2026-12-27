@@ -355,6 +355,40 @@ describe('Persistenz & Sync zwischen Geräten', () => {
     e2.stop();
   });
 
+  test('Ernährungstagebuch: gelöschte Einträge kommen nach Neustart oder auf einem anderen Gerät nicht zurück', async () => {
+    const phone = await account('Mareike', 'mareike-tb@example.com');
+    const s1 = personalStore();
+    const e1 = syncPersonal(phone, s1);
+    await e1.whenReady();
+    const entry = { id: 'd2', date: '2026-12-27', slot: 'snack' as const, kind: 'recipe' as const, label: 'Himbeerkuchen', amount: 1, unit: 'piece' as const, recipeId: 'r_kuchen', plan: { week: '2026-12-21', entryId: 'e7' }, nutr: { kcal: 280, protein: 5 }, basis: { kcal: 280, protein: 5 }, createdAt: 1, updatedAt: 1 };
+    s1.setState({ diary: { d2: entry } });
+    await e1.flush();
+    const ipad = client();
+    await A.login(ipad.auth, 'mareike-tb@example.com', 'Sicher123');
+    const s2 = personalStore();
+    const e2 = syncPersonal(ipad, s2);
+    await e2.whenReady();
+    expect(s2.getState().diary.d2?.deletedAt).toBeUndefined();
+    // Löschen, App wird geschlossen, bevor der Abgleich lief
+    e1.stop();
+    s1.setState({ diary: { d2: { ...entry, deletedAt: 50, updatedAt: 50 } } });
+    // Neustart mit dem gespeicherten Gerätestand: der ältere Serverstand bringt den Eintrag nicht zurück
+    const s3 = personalStore();
+    s3.setState({ diary: s1.getState().diary });
+    const e3 = syncPersonal(phone, s3);
+    await e3.whenReady();
+    await e3.flush();
+    expect(s3.getState().diary.d2.deletedAt).toBe(50);
+    await until(() => s2.getState().diary.d2?.deletedAt === 50);
+    // Rückgängig auf dem iPad: Eintrag mit allen Werten wieder da, auch auf dem Smartphone
+    const { deletedAt: _x, ...restored } = s2.getState().diary.d2;
+    s2.setState({ diary: { d2: { ...restored, updatedAt: 60 } } });
+    await e2.flush();
+    await until(() => s3.getState().diary.d2?.deletedAt === undefined && s3.getState().diary.d2?.nutr.kcal === 280);
+    e2.stop();
+    e3.stop();
+  });
+
   test('Eigene Zutatenalternativen werden dauerhaft gespeichert und auf dem zweiten Gerät angeboten', async () => {
     const phone = await account('Jule', 'jule@example.com');
     const s1 = personalStore();

@@ -140,7 +140,7 @@ const recipe = (id, title, over = {}) => ({
   check(/noch [\d.]+ kcal/.test(await id('diary-energy-value').innerText()) || true, 'Energie: verbleibende Menge bei hinterlegtem Ziel');
   const order = await page.evaluate(() => ['diary-protein', 'diary-energy', 'diary-add', 'diary-scan', 'diary-list'].map((t) => Math.round(document.querySelector(`[data-testid="${t}"]`).getBoundingClientRect().top)));
   check(order[0] < order[1] && order[1] < order[2] && order[2] === order[3] && order[3] < order[4], 'Reihenfolge: Protein → Energie → „Essen eintragen“ + „Barcode scannen“ → Tagebuch');
-  const slots = await page.locator('[data-testid^="diary-slot-"]:not([data-testid$="-text"])').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+  const slots = await page.locator('[data-testid^="diary-slot-"]:not([data-testid$="-text"]):not([data-testid^="diary-slot-card-"])').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
   check(JSON.stringify(slots) === JSON.stringify(['diary-slot-breakfast', 'diary-slot-lunch', 'diary-slot-dinner', 'diary-slot-snack']), 'Liste: Frühstück, Mittagessen, Abendessen, Snack');
   check((await id('diary-eat-lunch').innerText()).includes('Als gegessen eintragen'), 'Geplantes Mittagessen: „Als gegessen eintragen“');
   check((await id('diary-slot-dinner').innerText()).includes('Hinzufügen'), 'Ohne Plan: „+ Hinzufügen“');
@@ -271,24 +271,100 @@ const recipe = (id, title, over = {}) => ({
   await id('diary-confirm').click();
   await page.waitForTimeout(500);
 
-  // ── 7. Bearbeiten und Löschen aktualisieren sofort ──
+  // ── 7. Einzelne Einträge bearbeiten und löschen ──
+  const appState = () => page.evaluate(() => JSON.parse(localStorage.getItem('prepmeup-v1')).state);
+  const rowIds = (slot) => page.locator(`[data-testid="diary-slot-${slot}-text"] [data-testid^="diary-row-"][data-testid$="-open"]`).evaluateAll((els) => els.map((e) => e.getAttribute('data-testid').slice(10, -5)));
+  const snackRows = await rowIds('snack');
+  check(snackRows.length >= 2, `Snack: jeder Eintrag als eigene Zeile (${snackRows.length})`);
+  // kein dauerhaft sichtbarer Papierkorb: die Löschfläche liegt verdeckt unter der Zeile
+  await id(`diary-row-${snackRows[0]}-open`).scrollIntoViewIfNeeded();
+  const covered = await page.evaluate((rid) => {
+    const del = document.querySelector(`[data-testid="diary-row-${rid}-delete"]`).getBoundingClientRect();
+    const hit = document.elementFromPoint(del.x + del.width / 2, del.y + del.height / 2);
+    return !!hit && !!hit.closest(`[data-testid="diary-row-${rid}-open"]`) ? true : `${JSON.stringify(del)} ${hit && (hit.closest('[data-testid]')?.getAttribute('data-testid'))}`;
+  }, snackRows[0]);
+  if (covered !== true) console.log('  verdeckt?', covered);
+  check(covered === true, 'Kein dauerhaft sichtbares Papierkorb-Icon');
+  // a) Antippen → Bearbeiten: Menge, Einheit, Portionsgröße, Mahlzeit
   const p0 = await protein();
-  await id('diary-slot-breakfast').click();
-  await id('diary-slot-entries').waitFor();
-  await page.locator('[data-testid="diary-slot-entries"] [data-testid^="diary-entry-"]').first().click();
+  const [bf] = await rowIds('breakfast');
+  await id(`diary-row-${bf}-open`).click();
+  await id('diary-amount').waitFor();
+  const editTxt = await id('diary-sheet').innerText();
+  check(['Frühstück', 'Mittagessen', 'Snack', 'Abendessen', 'Einheit', 'Portionen', 'Eintrag löschen'].every((t) => editTxt.includes(t)), 'Bearbeiten: Mahlzeit, Einheit, Menge und Löschen in einer kompakten Ansicht');
   await id('diary-amount').fill('300');
-  check((await id('diary-result-protein').innerText()) === '30 g', 'Bearbeiten rechnet mit den beim Eintragen gültigen Werten (10 g/100 g)');
+  check((await id('diary-result-protein').innerText()) === '30 g', 'Menge ändern: 300 g → 30 g Protein (Werte vom Eintragen, 10 g/100 g)');
+  await id('diary-unit-portion').click();
+  await page.waitForTimeout(150);
+  check((await id('diary-sheet').innerText()).includes('2 Portionen') && (await id('diary-portion-size').inputValue()) === '150', 'Einheit ändern: 300 g = 2 Portionen à 150 g (Packungsangabe)');
+  await id('diary-portion-size').fill('100');
+  check((await id('diary-result-protein').innerText()) === '20 g', 'Portionsgröße ändern: 2 × 100 g → 20 g Protein');
+  await id('diary-pick-dinner').click();
+  await shot('29a-tagebuch-bearbeiten');
   await id('diary-confirm').click();
   await page.waitForTimeout(500);
-  check(Math.abs((await protein()) - (p0 + 15)) < 0.05, 'Bearbeiten aktualisiert die Bilanz sofort');
-  await id('diary-slot-lunch').click();
-  await page.locator('[data-testid="diary-slot-entries"] [data-testid^="diary-entry-plan_"]').click();
+  check(Math.abs((await protein()) - (p0 - 15 + 20)) < 0.05, `Bilanz sofort neu berechnet (${await protein()} g)`);
+  check((await id('diary-slot-dinner-text').innerText()).includes('Skyr Natur · 2 Portionen à 100 g') && (await id('diary-slot-breakfast-text').count()) === 0, 'Mahlzeit gewechselt: jetzt Abendessen, Frühstück wieder leer');
+  // b) Wischen nach links → rotes „Löschen“
+  const p1 = await protein();
+  const victim = snackRows[0];
+  const vProt = (await appState()).diary[victim].nutr.protein;
+  const vKcal = (await appState()).diary[victim].nutr.kcal;
+  const k1 = await kcal();
+  await id(`diary-row-${victim}-open`).scrollIntoViewIfNeeded();
+  const box = await id(`diary-row-${victim}-open`).boundingBox();
+  await page.mouse.move(box.x + box.width - 30, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 150, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const delBox = await id(`diary-row-${victim}-delete`).boundingBox();
+  const shown = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('[data-testid$="-delete"]'), { x: delBox.x + delBox.width / 2, y: delBox.y + delBox.height / 2 });
+  if (!shown) console.log('  Wischen:', await page.evaluate((rid) => document.querySelector(`[data-testid="diary-row-${rid}-open"]`).parentElement.style.transform, victim), JSON.stringify(delBox), JSON.stringify(box));
+  check(shown && (await id(`diary-row-${victim}-delete`).innerText()).includes('Löschen'), 'Nach links wischen: rotes Papierkorb-Icon mit „Löschen“');
+  check(await id(`diary-row-${victim}-delete`).evaluate((el) => getComputedStyle(el.parentElement).backgroundColor === 'rgb(200, 55, 58)'), 'Löschfläche in Rot');
+  await shot('29b-tagebuch-wischen');
+  await id(`diary-row-${victim}-delete`).click();
+  await page.waitForTimeout(500);
+  check((await id('toast').innerText()).includes('Eintrag gelöscht') && (await id('toast-action').innerText()) === 'Rückgängig', 'Hinweis „Eintrag gelöscht · Rückgängig“, ohne Bestätigungsdialog');
+  await shot('29c-tagebuch-geloescht');
+  check(Math.abs((await protein()) - (p1 - vProt)) < 0.05 && Math.abs((await kcal()) - (k1 - Math.round(vKcal))) <= 1, `Löschen: Protein und Energie sofort aktualisiert (${await protein()} g)`);
+  check(!!(await appState()).diary[victim].deletedAt && (await rowIds('snack')).indexOf(victim) < 0, 'Eintrag mit Löschvermerk gespeichert, nicht mehr angezeigt');
+  // c) Rückgängig stellt Eintrag und alle Werte wieder her
+  await id('toast-action').click();
+  await page.waitForTimeout(500);
+  const back = (await appState()).diary[victim];
+  check(!back.deletedAt && back.nutr.protein === vProt && back.nutr.kcal === vKcal && (await rowIds('snack')).includes(victim) && Math.abs((await protein()) - p1) < 0.05, 'Rückgängig: ursprünglicher Eintrag mit allen Nährwerten zurück');
+  // d) Löschen über die Bearbeitungsansicht (Maus, iPad)
+  await id(`diary-row-${victim}-open`).click();
   await id('diary-delete').click();
   await page.waitForTimeout(500);
-  check((await id('diary-eat-lunch').count()) === 1 && Math.abs((await protein()) - (p0 + 15 - 39.8)) < 0.2, 'Löschen: Bilanz sofort aktualisiert, Mahlzeit wieder „Als gegessen eintragen“');
+  check((await rowIds('snack')).indexOf(victim) < 0 && (await id('toast-action').count()) === 1, 'Löschen über „Eintrag löschen“ in der Bearbeitung, ebenfalls mit Rückgängig');
+  // e) geplante Mahlzeit: Tagebucheintrag löschen, Wochenplan bleibt
+  const p2 = await protein();
+  const [lunchRow] = await rowIds('lunch');
+  check(lunchRow?.startsWith('plan_'), 'Mittagessen stammt aus dem Wochenplan');
+  await id(`diary-row-${lunchRow}-open`).scrollIntoViewIfNeeded();
+  const lb = await id(`diary-row-${lunchRow}-open`).boundingBox();
+  await page.mouse.move(lb.x + lb.width - 20, lb.y + lb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(lb.x + 10, lb.y + lb.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(600);
+  const st = await appState();
+  const week = Object.values(st.weeks)[0];
+  check((await id('diary-eat-lunch').count()) === 1 && Math.abs((await protein()) - (p2 - 39.8)) < 0.2, 'Weit wischen löscht direkt; Mahlzeit wieder „Als gegessen eintragen“');
+  check(week.accepted.entries.some((e) => e.id === 'e_lunch' && e.recipeId === 'r_bowl') && !!st.recipes.r_bowl && !!st.products['4011800000017'], 'Wochenplan, Rezept und gespeichertes Barcode-Produkt bleiben erhalten');
+  // f) nach Neuladen bleiben gelöschte Einträge gelöscht
+  const pBefore = await protein();
+  await page.reload();
+  await id('diary').waitFor();
+  await page.waitForTimeout(400);
+  check(Math.abs((await protein()) - pBefore) < 0.05 && (await id('diary-eat-lunch').count()) === 1 && (await rowIds('snack')).indexOf(victim) < 0, 'Nach dem Neuladen erscheinen gelöschte Einträge nicht wieder');
   await id('diary-slot-lunch').click();
   await id('diary-confirm').click();
   await page.waitForTimeout(500);
+  check((await id('diary-slot-lunch-text').innerText()).includes('Hähnchen-Reis-Bowl'), 'Erneut als gegessen eingetragen');
 
   check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Kein horizontales Scrollen');
   await page.evaluate(() => window.scrollTo(0, 0));

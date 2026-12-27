@@ -66,8 +66,34 @@ export interface DiaryEntry {
   nutr: DiaryNutr;
   /** Werte pro Einheit (100 g/ml bzw. 1 Portion/Stück) zum Zeitpunkt der Erfassung – Grundlage beim Bearbeiten */
   basis: DiaryNutr;
+  /** Produkte in Portionen: Größe einer Portion in g/ml (basis bleibt pro 100 g/ml) */
+  size?: number;
+  /** gelöscht (Löschvermerk): wird nicht mehr angezeigt oder gezählt und kann auf keinem Gerät wieder auftauchen */
+  deletedAt?: number;
   createdAt: number;
   updatedAt: number;
+}
+
+/** Löschvermerke werden nach dieser Zeit endgültig entfernt (alle Geräte hatten Gelegenheit zum Abgleich) */
+export const TOMBSTONE_MS = 60 * 864e5;
+export const isLive = (e: DiaryEntry | undefined): e is DiaryEntry => !!e && !e.deletedAt;
+
+/** Eintrag löschen: Löschvermerk statt Entfernen, damit ein anderes Gerät oder ein später ankommender Serverstand ihn nicht zurückbringt */
+export const deletedEntry = (e: DiaryEntry, now = Date.now()): DiaryEntry => ({ ...e, deletedAt: now, updatedAt: now });
+/** „Rückgängig“: ursprünglicher Eintrag mit allen Werten, neuer Zeitstempel (gewinnt gegen den Löschvermerk) */
+export const restoredEntry = (e: DiaryEntry, now = Date.now()): DiaryEntry => {
+  const { deletedAt: _d, ...rest } = e;
+  return { ...rest, updatedAt: Math.max(now, e.updatedAt + 1) };
+};
+/** abgelaufene Löschvermerke entfernen */
+export function pruneDiary(diary: Record<string, DiaryEntry>, now = Date.now()): Record<string, DiaryEntry> {
+  let changed = false;
+  const out: Record<string, DiaryEntry> = {};
+  for (const [k, e] of Object.entries(diary)) {
+    if (e.deletedAt && now - e.deletedAt > TOMBSTONE_MS) changed = true;
+    else out[k] = e;
+  }
+  return changed ? out : diary;
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -114,10 +140,43 @@ export function fmtAmount(amount: number, unit: AmountUnit): string {
   return `${n} ${unit}`;
 }
 
-/** Eintrag neu berechnen, wenn die Menge gezielt geändert wird (Grundlage = erfasste Werte) */
-export function withAmount(e: DiaryEntry, amount: number, now = Date.now()): DiaryEntry {
-  const factor = e.unit === 'g' || e.unit === 'ml' ? amount / 100 : amount;
-  return { ...e, amount, nutr: scaleNutr(e.basis, factor), updatedAt: now };
+/** Menge eines Eintrags, bei Produktportionen mit Größe („2 Portionen à 30 g“) */
+export function fmtEntryAmount(e: Pick<DiaryEntry, 'kind' | 'amount' | 'unit' | 'size' | 'basis'>, baseUnit: BaseUnit = 'g'): string {
+  const a = fmtAmount(e.amount, e.unit);
+  return e.kind === 'product' && e.unit === 'portion' && e.size ? `${a} à ${String(e.size).replace('.', ',')} ${baseUnit}` : a;
+}
+
+/** Faktor auf die Grundlage: g/ml → Menge/100; Produkt in Portionen → Portionen × Portionsgröße/100; Rezept → Portionen/Stücke */
+export function entryFactor(e: Pick<DiaryEntry, 'kind' | 'unit' | 'amount' | 'size'>, amount = e.amount, unit = e.unit, size = e.size): number {
+  if (unit === 'g' || unit === 'ml') return amount / 100;
+  if (e.kind === 'product') return (amount * (size ?? 0)) / 100;
+  return amount;
+}
+
+/**
+ * Eintrag neu berechnen, wenn Menge, Einheit oder Portionsgröße gezielt geändert werden
+ * (Grundlage = die beim Eintragen erfassten Werte).
+ */
+export function withAmount(e: DiaryEntry, amount: number, now = Date.now(), unit: AmountUnit = e.unit, size: number | undefined = e.size): DiaryEntry {
+  const next: DiaryEntry = { ...e, amount, unit, nutr: scaleNutr(e.basis, entryFactor(e, amount, unit, size)), updatedAt: now };
+  if (e.kind === 'product' && unit === 'portion' && size) next.size = size;
+  else delete next.size;
+  return next;
+}
+
+/** Einheiten, zwischen denen ein Eintrag wechseln kann (Rezepte: Portionen bzw. Stücke; Produkte: g/ml oder Portionen) */
+export function unitChoices(e: Pick<DiaryEntry, 'kind' | 'unit'>, baseUnit?: BaseUnit): AmountUnit[] {
+  if (e.kind === 'recipe') return [e.unit];
+  const base = baseUnit ?? (e.unit === 'ml' ? 'ml' : 'g');
+  return [base, 'portion'];
+}
+
+/** Menge beim Einheitenwechsel umrechnen, sodass die gegessene Menge gleich bleibt */
+export function convertAmount(amount: number, from: AmountUnit, to: AmountUnit, size?: number): number {
+  if (from === to || !size) return amount;
+  if ((from === 'g' || from === 'ml') && to === 'portion') return Math.round((amount / size) * 100) / 100;
+  if (from === 'portion' && (to === 'g' || to === 'ml')) return Math.round(amount * size * 10) / 10;
+  return amount;
 }
 
 export function productEntry(p: Product, amount: number, slot: Slot, date: string, id: string, now = Date.now()): DiaryEntry {
@@ -154,7 +213,7 @@ export function daySum(entries: DiaryEntry[]): DaySum {
 
 export const entriesOn = (diary: Record<string, DiaryEntry>, date: string) =>
   Object.values(diary)
-    .filter((e) => e.date === date)
+    .filter((e) => e.date === date && !e.deletedAt)
     .sort((a, b) => a.createdAt - b.createdAt);
 
 // ───────────────────────── Produktkatalog ─────────────────────────

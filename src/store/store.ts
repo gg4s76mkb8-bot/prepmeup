@@ -16,7 +16,7 @@ import { DietRules, PackSize, PantryItem, PlanEntry, PrepBatch, Profile, Recipe,
 import type { PlanEvent } from '../domain/events';
 import type { SportSession } from '../domain/sport';
 import type { ExtraIntake } from '../domain/balance';
-import { mergeProduct, type DiaryEntry, type Product } from '../domain/diary';
+import { deletedEntry, isLive, mergeProduct, pruneDiary, restoredEntry, type DiaryEntry, type Product } from '../domain/diary';
 import { registerOwn, type OwnAlt, type OwnFood } from '../domain/ownAlts';
 
 /** DSGVO-Einwilligungen (Zeitpunkt der Zustimmung, Version des Textes) */
@@ -125,7 +125,10 @@ export interface AppState {
   /** Tagebucheintrag anlegen oder ersetzen; gibt false zurück, wenn ein Eintrag mit fester ID schon existiert */
   addDiary: (e: DiaryEntry, opts?: { onlyNew?: boolean }) => boolean;
   updateDiary: (e: DiaryEntry) => void;
-  removeDiary: (id: string) => void;
+  /** Löschvermerk setzen; liefert den Eintrag vor dem Löschen (für „Rückgängig“) */
+  removeDiary: (id: string) => DiaryEntry | undefined;
+  /** gelöschten Eintrag unverändert wiederherstellen */
+  restoreDiary: (e: DiaryEntry) => void;
   /** Produkt bestätigt übernehmen (ein Eintrag pro Barcode, manuelle Korrekturen haben Vorrang) */
   saveProduct: (p: Product) => Product;
   touchProduct: (id: string) => void;
@@ -496,16 +499,21 @@ export const useStore = create<AppState>()(
         setExtras: (w, extras) => set((s) => ({ extras: { ...s.extras, [w]: extras } })),
         setConsents: (c) => set((s) => ({ consents: { ...s.consents, ...c } })),
         addDiary: (e, opts) => {
-          if (opts?.onlyNew && get().diary[e.id]) return false;
-          set((s) => ({ diary: { ...s.diary, [e.id]: e } }));
+          // ein gelöschter Planeintrag darf erneut als gegessen eingetragen werden
+          if (opts?.onlyNew && isLive(get().diary[e.id])) return false;
+          const cur = get().diary[e.id];
+          const entry = cur ? { ...e, updatedAt: Math.max(e.updatedAt, cur.updatedAt + 1) } : e;
+          set((s) => ({ diary: { ...pruneDiary(s.diary), [e.id]: entry } }));
           return true;
         },
         updateDiary: (e) => set((s) => ({ diary: { ...s.diary, [e.id]: e } })),
-        removeDiary: (id) =>
-          set((s) => {
-            const { [id]: _gone, ...rest } = s.diary;
-            return { diary: rest };
-          }),
+        removeDiary: (id) => {
+          const e = get().diary[id];
+          if (!isLive(e)) return undefined;
+          set((s) => ({ diary: { ...pruneDiary(s.diary), [id]: deletedEntry(e) } }));
+          return e;
+        },
+        restoreDiary: (e) => set((s) => ({ diary: { ...s.diary, [e.id]: restoredEntry(e) } })),
         saveProduct: (p) => {
           const merged = mergeProduct(get().products[p.id], p);
           set((s) => ({ products: { ...s.products, [p.id]: merged } }));

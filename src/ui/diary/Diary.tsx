@@ -21,7 +21,11 @@ import {
   DiaryNutr,
   daySum,
   entriesOn,
+  convertAmount,
   fmtAmount,
+  fmtEntryAmount,
+  isLive,
+  unitChoices,
   isCompleteProduct,
   manualFields,
   missingKeys,
@@ -50,6 +54,7 @@ import { C, F, FONT, R, S } from '../theme';
 import { useUi } from '../uiStore';
 import { lookupBarcode, searchOnline } from './off';
 import { Scanner } from './Scanner';
+import { SwipeRow } from './SwipeRow';
 
 export type DiaryMeal = { e: PlanEntry; family: boolean; r?: Recipe; eaten: boolean };
 
@@ -177,58 +182,124 @@ export function DiarySection({ meals, week, proteinGoal, kcalGoal }: { meals: Di
   );
 }
 
+/** Löschen mit „Rückgängig“: nur der Tagebucheintrag – Rezept, Wochenplan, Einkaufsliste und Produktkatalog bleiben */
+export function useDeleteDiary() {
+  const ui = useUi();
+  const famPatch = useFamily((s) => s.patchEntry);
+  const patchEntry = useStore((s) => s.patchEntry);
+  const markPlan = (plan: DiaryEntry['plan'], eaten: boolean) => markPlanEaten(plan, eaten, famPatch, patchEntry);
+  return (id: string) => {
+    const before = useStore.getState().removeDiary(id);
+    if (!before) return;
+    markPlan(before.plan, false);
+    ui.showToast('Eintrag gelöscht', {
+      label: 'Rückgängig',
+      run: () => {
+        useStore.getState().restoreDiary(before);
+        markPlan(before.plan, true);
+      },
+    });
+  };
+}
+
+/** „Gegessen“-Markierung am Planeintrag mitführen (nur Verzehr, der Planeintrag selbst bleibt) */
+function markPlanEaten(plan: DiaryEntry['plan'], eaten: boolean, famPatch: ReturnType<typeof useFamily.getState>['patchEntry'], patchEntry: ReturnType<typeof useStore.getState>['patchEntry']) {
+  if (!plan) return;
+  if (plan.family) {
+    const fam = useFamily.getState();
+    const e = fam.weeks[plan.week]?.entries.find((x) => x.id === plan.entryId);
+    const me = fam.myMemberId;
+    if (e && me) famPatch(plan.week, plan.entryId, { eaten: { ...(e.eaten ?? {}), [me]: eaten } });
+    return;
+  }
+  const ws = useStore.getState().weeks[plan.week];
+  const kind = ws?.accepted?.entries.some((x) => x.id === plan.entryId) ? 'accepted' : 'draft';
+  const e = ws?.[kind]?.entries.find((x) => x.id === plan.entryId);
+  if (e) patchEntry(plan.week, kind, plan.entryId, { eaten: { ...(e.eaten ?? {}), me: eaten } });
+}
+
+/**
+ * Mahlzeit im Tagebuch: Kopf (antippen = hinzufügen) und jeder Eintrag als eigene Zeile –
+ * antippen bearbeitet, nach links wischen löscht. Eine geplante, noch nicht eingetragene Mahlzeit
+ * bleibt als „Als gegessen eintragen“ sichtbar, auch wenn schon anderes erfasst ist.
+ */
 function SlotRow({ slot, entries, meals, week }: { slot: Slot; entries: DiaryEntry[]; meals: DiaryMeal[]; week: string }) {
   const open = useDiaryUi((s) => s.open);
   const recipes = useAllRecipes();
   const diary = useStore((s) => s.diary);
-  // geplante Mahlzeit, die noch nicht eingetragen ist
-  const planned = meals.find((m) => m.r && !diary[planDiaryId(week, m.e.id)]);
+  const products = useStore((s) => s.products);
+  const del = useDeleteDiary();
+  // geplante Mahlzeiten, die (noch oder wieder) nicht eingetragen sind
+  const planned = meals.filter((m) => m.r && !isLive(diary[planDiaryId(week, m.e.id)]));
   const first = entries[0];
-  const thumbRecipe = first?.recipeId ? recipes[first.recipeId] : !first ? planned?.r : undefined;
+  const thumbRecipe = first?.recipeId ? recipes[first.recipeId] : !first ? planned[0]?.r : undefined;
+  const eat = (m: DiaryMeal) => open({ mode: 'amount', slot, recipeId: m.r!.id, amount: m.e.servings, plan: { week, entryId: m.e.id, family: m.family || undefined }, fromList: true });
   const onPress = () => {
-    if (entries.length) open({ mode: 'slot', slot, fromList: true });
-    else if (planned?.r) open({ mode: 'amount', slot, recipeId: planned.r.id, amount: planned.e.servings, plan: { week, entryId: planned.e.id, family: planned.family || undefined }, fromList: true });
+    if (!entries.length && planned[0]) eat(planned[0]);
     else open({ mode: 'add', slot, fromList: true });
   };
-  const sub = first ? `${first.label} · ${fmtAmount(first.amount, first.unit)}${entries.length > 1 ? ` · +${entries.length - 1} weitere` : ''}` : '';
   return (
-    <Pressable
-      testID={`diary-slot-${slot}`}
-      accessibilityRole="button"
-      accessibilityLabel={`${SLOT_LABEL[slot]}: ${first ? `${sub}, erfasst` : planned ? `${planned.r?.title} geplant – als gegessen eintragen` : 'hinzufügen'}`}
-      onPress={onPress}
-      style={({ pressed }) => [card, { flexDirection: 'row', alignItems: 'center', padding: 10, gap: S.md, borderColor: 'transparent' }, pressed && { opacity: 0.85 }]}
-    >
-      {thumbRecipe ? (
-        <FoodThumb recipe={thumbRecipe} size={64} radius={14} />
-      ) : (
-        <View style={{ width: 64, height: 64, borderRadius: 14, backgroundColor: C.sandDeep, alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name={first?.kind === 'product' ? (first.unit === 'ml' ? 'water-outline' : 'barcode-outline') : SLOT_ICON[slot]} size={26} color={C.navy} />
-        </View>
-      )}
-      <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-        <Text style={[F.h3, { fontFamily: FONT[700] }]}>{SLOT_LABEL[slot]}</Text>
-        {first ? (
-          <Text style={F.small} numberOfLines={2} testID={`diary-slot-${slot}-text`}>
-            {sub}
-          </Text>
-        ) : planned ? (
-          <View testID={`diary-eat-${slot}`}>
-            <Text style={[F.tiny]} numberOfLines={1}>
-              Geplant: {planned.r?.title}
-            </Text>
-            <Text style={[F.small, { color: C.sea, fontFamily: FONT[700] }]}>Als gegessen eintragen ›</Text>
-          </View>
+    <View style={[card, { padding: 10, gap: 6, borderColor: 'transparent' }]} testID={`diary-slot-card-${slot}`}>
+      <Pressable
+        testID={`diary-slot-${slot}`}
+        accessibilityRole="button"
+        accessibilityLabel={`${SLOT_LABEL[slot]}: ${first ? `${entries.length} ${entries.length === 1 ? 'Eintrag' : 'Einträge'} – weiteres hinzufügen` : planned[0] ? `${planned[0].r?.title} geplant – als gegessen eintragen` : 'hinzufügen'}`}
+        onPress={onPress}
+        style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: S.md }, pressed && { opacity: 0.85 }]}
+      >
+        {thumbRecipe ? (
+          <FoodThumb recipe={thumbRecipe} size={first ? 44 : 64} radius={12} />
         ) : (
-          <Text style={[F.small, { color: C.sea, fontFamily: FONT[700] }]}>+ Hinzufügen ›</Text>
+          <View style={{ width: first ? 44 : 64, height: first ? 44 : 64, borderRadius: 12, backgroundColor: C.sandDeep, alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name={first?.kind === 'product' ? (first.unit === 'ml' ? 'water-outline' : 'barcode-outline') : SLOT_ICON[slot]} size={first ? 22 : 26} color={C.navy} />
+          </View>
         )}
-      </View>
-      {first && (
-        <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: C.pink, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel="erfasst">
-          <Ionicons name="checkmark" size={22} color={C.white} />
+        <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+          <Text style={[F.h3, { fontFamily: FONT[700] }]}>{SLOT_LABEL[slot]}</Text>
+          {!first && planned[0] ? (
+            <View testID={`diary-eat-${slot}`}>
+              <Text style={[F.tiny]} numberOfLines={1}>
+                Geplant: {planned[0].r?.title}
+              </Text>
+              <Text style={[F.small, { color: C.sea, fontFamily: FONT[700] }]}>Als gegessen eintragen ›</Text>
+            </View>
+          ) : !first ? (
+            <Text style={[F.small, { color: C.sea, fontFamily: FONT[700] }]}>+ Hinzufügen ›</Text>
+          ) : null}
         </View>
-      )}
-    </Pressable>
+        {first ? (
+          <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: C.coast, alignItems: 'center', justifyContent: 'center' }} accessibilityElementsHidden>
+            <Ionicons name="add" size={20} color={C.navy} />
+          </View>
+        ) : null}
+      </Pressable>
+      {first ? (
+        <View testID={`diary-slot-${slot}-text`} style={{ gap: 4 }}>
+          {entries.map((e) => (
+            <SwipeRow key={e.id} testID={`diary-row-${e.id}`} label={e.label} onPress={() => open({ mode: 'amount', slot: e.slot, editId: e.id, amount: e.amount, fromList: true })} onDelete={() => del(e.id)}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12, backgroundColor: C.sand }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={[F.small, { fontFamily: FONT[600], color: C.navy }]} numberOfLines={1}>
+                    {e.label} · {fmtEntryAmount(e, products[e.productId ?? '']?.unit)}
+                  </Text>
+                  <Text style={[F.tiny, F.num]} numberOfLines={1}>
+                    {e.nutr.protein !== undefined ? `${g1(e.nutr.protein)} g Protein` : 'Protein unbekannt'} · {e.nutr.kcal !== undefined ? `${Math.round(e.nutr.kcal)} kcal` : 'kcal unbekannt'}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={C.muted} />
+              </View>
+            </SwipeRow>
+          ))}
+          {planned.map((m) => (
+            <Pressable key={m.e.id} testID={`diary-eat-${slot}`} accessibilityRole="button" onPress={() => eat(m)} style={({ pressed }) => [{ minHeight: 40, justifyContent: 'center', paddingHorizontal: 10 }, pressed && { opacity: 0.7 }]}>
+              <Text style={[F.small, { color: C.sea, fontFamily: FONT[700] }]} numberOfLines={1}>
+                Geplant: {m.r?.title} – als gegessen eintragen ›
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -532,40 +603,50 @@ function AmountPane() {
   const recipes = useAllRecipes();
   const ui = useUi();
   const famPatch = useFamily((s) => s.patchEntry);
-  const editing = d.editId ? store.diary[d.editId] : undefined;
+  const editing = d.editId && isLive(store.diary[d.editId]) ? store.diary[d.editId] : undefined;
   const r = d.recipeId ? recipes[d.recipeId] : editing?.recipeId ? recipes[editing.recipeId] : undefined;
   const product = d.product ?? (editing?.productId ? store.products[editing.productId] : undefined);
-  const unit: AmountUnit = editing?.unit ?? (r ? recipeUnit(r) : (product?.unit ?? 'g'));
+  const baseUnit: BaseUnit = product?.unit ?? (editing?.unit === 'ml' ? 'ml' : 'g');
+  const [unit, setUnit] = useState<AmountUnit>(editing?.unit ?? (r ? recipeUnit(r) : (product?.unit ?? 'g')));
+  const [size, setSize] = useState<number | undefined>(editing?.size ?? product?.servingSize);
+  const [sizeText, setSizeText] = useState(size ? String(size).replace('.', ',') : '');
   const [amount, setAmount] = useState<number>(d.amount ?? editing?.amount ?? (unit === 'g' || unit === 'ml' ? 100 : 1));
   const [text, setText] = useState(String(amount).replace('.', ','));
   const busy = useRef(false);
+  const del = useDeleteDiary();
   const label = editing?.label ?? r?.title ?? product?.name ?? '';
   const perUnit = unit === 'g' || unit === 'ml';
-  const nutr: DiaryNutr = editing ? withAmount(editing, amount).nutr : r ? scaleNutr(recipeBasis(r), amount) : product ? productNutr(product, amount) : {};
+  const productPortion = (editing?.kind === 'product' || (!editing && !!product)) && unit === 'portion';
+  const nutr: DiaryNutr = editing ? withAmount(editing, amount, Date.now(), unit, size).nutr : r ? scaleNutr(recipeBasis(r), amount) : product ? productNutr(product, amount) : {};
   const setNum = (s: string) => {
     setText(s);
     const v = parseNum(s);
     if (v !== undefined) setAmount(v);
   };
-  const markPlan = (plan: DiaryEntry['plan'], eaten: boolean) => {
-    if (!plan) return;
-    if (plan.family) {
-      const fam = useFamily.getState();
-      const e = fam.weeks[plan.week]?.entries.find((x) => x.id === plan.entryId);
-      const me = fam.myMemberId;
-      if (e && me) famPatch(plan.week, plan.entryId, { eaten: { ...(e.eaten ?? {}), [me]: eaten } });
-      return;
+  const units = editing ? unitChoices(editing, baseUnit) : [];
+  const switchUnit = (u: AmountUnit) => {
+    if (u === unit) return;
+    const sz = size ?? product?.servingSize;
+    const next = sz ? convertAmount(amount, unit, u, sz) : u === 'portion' ? 1 : 100;
+    if (u === 'portion' && !sz) {
+      setSize(100);
+      setSizeText('100');
     }
-    const ws = useStore.getState().weeks[plan.week];
-    const kind = ws?.accepted?.entries.some((x) => x.id === plan.entryId) ? 'accepted' : 'draft';
-    const e = ws?.[kind]?.entries.find((x) => x.id === plan.entryId);
-    if (e) store.patchEntry(plan.week, kind, plan.entryId, { eaten: { ...(e.eaten ?? {}), me: eaten } });
+    setUnit(u);
+    setNum(String(next).replace('.', ','));
   };
+  const setSizeNum = (t: string) => {
+    setSizeText(t);
+    const v = parseNum(t);
+    if (v !== undefined && v > 0) setSize(v);
+  };
+  const markPlan = (plan: DiaryEntry['plan'], eaten: boolean) => markPlanEaten(plan, eaten, famPatch, store.patchEntry);
+  const valid = amount > 0 && (!productPortion || !!(size && size > 0));
   const confirm = () => {
-    if (busy.current || !(amount > 0)) return;
+    if (busy.current || !valid) return;
     busy.current = true;
     if (editing) {
-      store.updateDiary({ ...withAmount(editing, amount), slot: d.slot });
+      store.updateDiary({ ...withAmount(editing, amount, Date.now(), unit, size), slot: d.slot });
       ui.showToast('Eintrag aktualisiert');
     } else if (r) {
       const id = d.plan ? planDiaryId(d.plan.week, d.plan.entryId) : uid('diary');
@@ -581,10 +662,8 @@ function AmountPane() {
   };
   const remove = () => {
     if (!editing) return;
-    store.removeDiary(editing.id);
-    markPlan(editing.plan, false);
-    ui.showToast('Eintrag gelöscht');
     d.close();
+    del(editing.id);
   };
   const chips: { label: string; v: number }[] = [];
   if (product && perUnit) {
@@ -608,7 +687,22 @@ function AmountPane() {
         </View>
       </Row>
       <SlotPicker />
-      {perUnit ? (
+      {units.length > 1 && (
+        <View style={{ gap: 6 }}>
+          <Text style={[F.small, { fontFamily: FONT[600], color: C.navy }]}>Einheit</Text>
+          <Row gap={6} testID="diary-unit-picker">
+            {units.map((u) => (
+              <Chip key={u} label={u === 'portion' ? 'Portionen' : u} selected={unit === u} onPress={() => switchUnit(u)} testID={`diary-unit-${u}`} />
+            ))}
+          </Row>
+        </View>
+      )}
+      {productPortion && editing ? (
+        <View style={{ gap: S.sm }}>
+          <Stepper label="Portionen" value={amount} onChange={(v) => setNum(String(v))} step={0.5} min={0.5} max={24} format={(v) => fmtAmount(v, 'portion')} testID="diary-amount-stepper" />
+          <Field label={`Portionsgröße in ${baseUnit}`} value={sizeText} onChangeText={setSizeNum} keyboardType="decimal-pad" testID="diary-portion-size" />
+        </View>
+      ) : perUnit ? (
         <View style={{ gap: S.sm }}>
           {chips.length > 0 && (
             <Row gap={6}>
@@ -634,9 +728,10 @@ function AmountPane() {
       </View>
       {unit === 'piece' && <Text style={F.tiny}>1 Stück = ein Zwölftel des Kuchens.</Text>}
       {editing && <Text style={F.tiny}>Berechnet mit den Werten, die beim Eintragen galten.</Text>}
-      <Button big kind="accent" label={editing ? 'Speichern' : 'Eintragen'} icon="checkmark" onPress={confirm} disabled={!(amount > 0)} testID="diary-confirm" />
+      <Button big kind="accent" label={editing ? 'Speichern' : 'Eintragen'} icon="checkmark" onPress={confirm} disabled={!valid} testID="diary-confirm" />
       {product && !editing && <Button kind="ghost" small icon="create-outline" label="Produktwerte bearbeiten" onPress={() => d.open({ mode: 'product', slot: d.slot, product, base: product, amount })} testID="diary-edit-product" />}
-      {editing && <Button kind="danger" small icon="trash-outline" label="Eintrag löschen" onPress={remove} testID="diary-delete" />}
+      {editing && <Button kind="ghost" small icon="trash-outline" label="Eintrag löschen" onPress={remove} testID="diary-delete" />}
+      {editing?.plan && <Text style={F.tiny}>Löschen entfernt nur den Tagebucheintrag – dein Wochenplan bleibt.</Text>}
     </>
   );
 }

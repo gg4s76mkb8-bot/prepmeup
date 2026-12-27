@@ -93,6 +93,8 @@ interface UiState {
   /** Rezept im Rezeptbuch als eigene Detailseite öffnen (nur wenn das Rezeptbuch aktiv ist oder force) */
   openRecipe: (id: string, opts?: { force?: boolean; replace?: boolean }) => void;
   toast?: string;
+  /** optionale Aktion am Hinweis, z. B. „Rückgängig“ */
+  toastAction?: { label: string; run: () => void };
   setTab: (t: Tab) => void;
   push: (r: Route) => void;
   pop: () => boolean;
@@ -102,7 +104,7 @@ interface UiState {
   setDay: (d: number) => void;
   setView: (v: PlanKind) => void;
   selectRecipe: (id?: string) => void;
-  showToast: (t: string) => void;
+  showToast: (t: string, action?: { label: string; run: () => void }) => void;
 }
 
 export const useUi = create<UiState>((set, get) => ({
@@ -154,11 +156,13 @@ export const useUi = create<UiState>((set, get) => ({
   setDay: (day) => set({ day }),
   setView: (view) => set({ view }),
   selectRecipe: (selectedRecipe) => set({ selectedRecipe }),
-  showToast: (toast) => {
-    set({ toast });
+  showToast: (toast, action) => {
+    const token = { label: action?.label ?? '', run: action?.run ?? (() => undefined) };
+    set({ toast, toastAction: action ? token : undefined });
+    // mit Aktion etwas länger sichtbar, damit „Rückgängig“ erreichbar bleibt
     setTimeout(() => {
-      if (get().toast === toast) set({ toast: undefined });
-    }, 2600);
+      if (get().toast === toast && (!action || get().toastAction === token)) set({ toast: undefined, toastAction: undefined });
+    }, action ? 6000 : 2600);
   },
 }));
 
