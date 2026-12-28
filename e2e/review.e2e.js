@@ -134,7 +134,11 @@ const num = (s) => Number(String(s).replace(/\./g, '').match(/(\d+(?:,\d+)?)/)[1
   check(steps.length === 4, `4 Schritte erkannt (${steps.length})`);
   check(/7 Zutaten erkannt/.test(await id('import-ingredients-toggle').innerText()) && /4 Schritte erkannt/.test(await id('import-steps-toggle').innerText()), 'Bereiche „7 Zutaten erkannt“ und „4 Schritte erkannt“');
   check((await id('import-unclear-0').innerText()).includes('Zwiebel würfeln'), 'Nicht eindeutige Zeile „Zwiebel würfeln“: „Zuordnung prüfen“');
-  check((await id('import-notes').innerText()).includes('Tipp: Schmeckt auch kalt.'), 'Sonstige Rezeptinformation erkannt (Tipp)');
+  // sonstige Rezeptinformationen liegen im aufklappbaren Bereich „Beschreibung & Hinweise“
+  check(/1 übernommen/.test(await id('import-info-toggle').innerText()) && (await id('import-note-0').count()) === 0, 'Hinweise eingeklappt („1 übernommen“)');
+  await id('import-info-toggle').click();
+  check((await id('import-info').innerText()).includes('Tipp: Schmeckt auch kalt.'), 'Sonstige Rezeptinformation erkannt (Tipp)');
+  await id('import-info-toggle').click();
   const eiId = await rowId(/1 Stück\s*Ei/);
   check((await id(`import-amount-${eiId}`).innerText()).trim() === '1 Stück', '„1Ei“ ⇒ 1 Stück Ei');
   // kompakt: keine offenen Eingabefelder, keine Nährwerttexte in der Liste

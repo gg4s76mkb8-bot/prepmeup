@@ -52,7 +52,11 @@ export interface OpenItem {
 }
 
 /** Kompakter Importstatus: „2 Angaben noch zu prüfen ›“ – aufklappbar; ohne offene Angaben „Dein Rezept ist bereit.“ */
-export function ReviewStatus({ items, headline, testID }: { items: OpenItem[]; headline?: string; testID: string }) {
+/**
+ * Kompakter Status oben im Entwurf. `noun` = Wortlaut der offenen Angaben („zu prüfen“ bzw. „zu ergänzen“);
+ * `inline` fasst Überschrift und Zählung in einer Zeile zusammen („Rezept erkannt · 2 Angaben zu ergänzen“).
+ */
+export function ReviewStatus({ items, headline, testID, verb = 'noch zu prüfen', inline }: { items: OpenItem[]; headline?: string; testID: string; verb?: string; inline?: boolean }) {
   const [open, setOpen] = useState(false);
   const n = items.length;
   useEffect(() => {
@@ -65,10 +69,18 @@ export function ReviewStatus({ items, headline, testID }: { items: OpenItem[]; h
           <Ionicons name="checkmark" size={16} color={C.ink} />
         </View>
         <View style={{ flex: 1 }}>
-          {headline ? <Text style={[F.body, { fontFamily: FONT[700] }]}>{headline}</Text> : null}
-          <Text testID={`${testID}-ready`} style={[F.small, { color: C.muted }]}>
-            Dein Rezept ist bereit.
-          </Text>
+          {inline ? (
+            <Text testID={`${testID}-ready`} style={[F.body, { fontFamily: FONT[700] }]}>
+              {headline} · <Text style={[F.small, { color: C.muted, fontFamily: FONT[500] }]}>bereit zum Speichern</Text>
+            </Text>
+          ) : (
+            <>
+              {headline ? <Text style={[F.body, { fontFamily: FONT[700] }]}>{headline}</Text> : null}
+              <Text testID={`${testID}-ready`} style={[F.small, { color: C.muted }]}>
+                Dein Rezept ist bereit.
+              </Text>
+            </>
+          )}
         </View>
       </View>
     );
@@ -78,16 +90,27 @@ export function ReviewStatus({ items, headline, testID }: { items: OpenItem[]; h
         testID={`${testID}-toggle`}
         accessibilityRole="button"
         aria-expanded={open}
-        accessibilityLabel={`${n} ${n === 1 ? 'Angabe' : 'Angaben'} noch zu prüfen`}
+        accessibilityLabel={`${headline ? `${headline}, ` : ''}${n} ${n === 1 ? 'Angabe' : 'Angaben'} ${verb}`}
         onPress={() => setOpen(!open)}
         style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: S.lg, paddingVertical: 12, opacity: pressed ? 0.75 : 1 })}
       >
         <Ionicons name="alert-circle-outline" size={22} color={MISSING_INK} />
         <View style={{ flex: 1 }}>
-          {headline ? <Text style={[F.body, { fontFamily: FONT[700] }]}>{headline}</Text> : null}
-          <Text testID={`${testID}-count`} style={[F.small, { color: MISSING_INK, fontFamily: FONT[600] }]}>
-            {n} {n === 1 ? 'Angabe' : 'Angaben'} noch zu prüfen
-          </Text>
+          {inline ? (
+            <Text style={[F.body, { fontFamily: FONT[700] }]}>
+              {headline} ·{' '}
+              <Text testID={`${testID}-count`} style={[F.small, { color: MISSING_INK, fontFamily: FONT[600] }]}>
+                {n} {n === 1 ? 'Angabe' : 'Angaben'} {verb}
+              </Text>
+            </Text>
+          ) : (
+            <>
+              {headline ? <Text style={[F.body, { fontFamily: FONT[700] }]}>{headline}</Text> : null}
+              <Text testID={`${testID}-count`} style={[F.small, { color: MISSING_INK, fontFamily: FONT[600] }]}>
+                {n} {n === 1 ? 'Angabe' : 'Angaben'} {verb}
+              </Text>
+            </>
+          )}
         </View>
         <Ionicons name={open ? 'chevron-up' : 'chevron-forward'} size={18} color={C.muted} />
       </Pressable>

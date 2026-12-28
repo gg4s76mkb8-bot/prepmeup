@@ -9,6 +9,10 @@ export interface MenuItem {
   testID: string;
   icon: IconName;
   label: string;
+  /** kurzer Zusatz unter dem Eintrag (z. B. „ChatGPT, Notizen & mehr“) */
+  sub?: string;
+  /** dezent hervorgehoben (Candy Pink bzw. Harbor-Akzent) */
+  accent?: boolean;
   onPress: () => void;
 }
 
@@ -43,10 +47,13 @@ export function DropMenu({ testID, label, items, trigger, selected, icon, bg, co
                     if (Platform.OS === 'ios') setTimeout(it.onPress, 350);
                     else it.onPress();
                   }}
-                  style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 46, paddingHorizontal: 16 }, pressed && { backgroundColor: C.coast }]}
+                  style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: it.sub ? 56 : 46, paddingHorizontal: 16 }, it.accent && { backgroundColor: C.pinkSoft, marginHorizontal: 6, borderRadius: R.sm, paddingHorizontal: 10 }, pressed && { backgroundColor: C.coast }]}
                 >
                   <Ionicons name={it.icon} size={19} color={C.navy} />
-                  <Text style={[F.body, { flex: 1, fontFamily: selected === it.testID ? FONT[700] : FONT[500] }]}>{it.label}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[F.body, { fontFamily: selected === it.testID ? FONT[700] : FONT[500] }]}>{it.label}</Text>
+                    {it.sub ? <Text style={[F.tiny, { color: C.muted }]}>{it.sub}</Text> : null}
+                  </View>
                   {selected === it.testID && <Ionicons name="checkmark" size={18} color={C.navy} />}
                 </Pressable>
               ))}

@@ -49,7 +49,7 @@ export type SheetState =
   | { type: 'entry'; entryId: string }
   | { type: 'batch'; batchId?: string; recipeId?: string }
   | { type: 'editor'; recipeId?: string; draft?: RecipeDraft; /** aus einer offenen Mahlzeit: nach dem Speichern dort einplanen */ planFor?: PlanTarget; /** neues Rezept direkt für die Genussmomente */ moments?: boolean }
-  | { type: 'import'; planFor?: PlanTarget; initialText?: string; /** Einstieg aus dem Plus-Menü */ start?: 'link' | 'instagram' | 'bring' | 'shots' }
+  | { type: 'import'; planFor?: PlanTarget; initialText?: string; /** Einstieg aus dem Plus-Menü */ start?: 'link' | 'instagram' | 'bring' | 'shots' | 'text' }
   | { type: 'share'; title: string; text: string; hint?: string }
   | { type: 'print' }
   | { type: 'event'; eventId?: string; scope: 'me' | 'family'; date?: string }

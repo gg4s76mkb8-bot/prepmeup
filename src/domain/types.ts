@@ -113,6 +113,8 @@ export interface Recipe {
   sourceUrl?: string;
   /** Lagerhinweis (Kühlschrank, Einfrieren, Haltbarkeit) */
   storage?: string;
+  /** kurze Beschreibung aus der Quelle (z. B. Einleitung eines eingefügten Rezepttexts) */
+  description?: string;
   /** Rezeptidee aus reinem Link – Zutaten/Schritte noch nicht ergänzt */
   isIdea?: boolean;
   /** Welche Felder aus der Quelle übernommen wurden */

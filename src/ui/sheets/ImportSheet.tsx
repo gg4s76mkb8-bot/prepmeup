@@ -9,6 +9,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { canRead, readImages, visionReady } from '../recognize';
 import { ScanExtras, markUnsure, scanLevel, scanText, textToDraft } from '../../domain/recipeScan';
+import { TextInfo, checkTextNutrition } from '../../domain/textImport';
+import { recipeNutrition } from '../../domain/nutrition';
 import { applyAlternatives, profileVerdict } from '../../domain/alternatives';
 import { CatId, DIET_CATS, KIND_LABEL, RecipeKind, classifyRecipe, confirmedCategories, dietConflicts, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { uid } from '../../domain/dates';
@@ -69,7 +71,7 @@ const FAIL_TEXT: Record<ImportError | 'instagram', string> = {
 
 const toRecipe = (
   d: WebDraft,
-  o: { title: string; servings: number; photo?: string; kinds: RecipeKind[]; catOverrides?: Recipe['catOverrides']; moments?: Moments; presentation?: Recipe['presentation']; notes?: string[]; extras?: ScanExtras },
+  o: { title: string; servings: number; photo?: string; kinds: RecipeKind[]; catOverrides?: Recipe['catOverrides']; moments?: Moments; presentation?: Recipe['presentation']; notes?: string[]; extras?: ScanExtras; description?: string; storage?: string; tags?: string[]; manualPerServing?: Recipe['manualPerServing'] },
   now = Date.now(),
 ): Recipe => ({
   id: uid('r'),
@@ -85,8 +87,11 @@ const toRecipe = (
   category: o.kinds[0] ? KIND_LABEL[o.kinds[0]] : 'Sonstiges',
   mealTypes: slotsOfKinds(o.kinds),
   kinds: o.kinds,
-  tags: [],
+  tags: o.tags ?? [],
   favorite: false,
+  description: o.description?.trim() || undefined,
+  storage: o.storage?.trim() || undefined,
+  manualPerServing: o.manualPerServing,
   sourceUrl: d.sourceUrl,
   importInfo: { from: d.from === 'text' ? 'text' : d.from, taken: d.taken, missing: d.missing, site: d.site },
   catOverrides: o.catOverrides,
@@ -192,7 +197,15 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     const rest = s.initialText?.replace(/https?:\/\/\S+/g, '').trim() ?? '';
     return rest.length > 30 ? rest : '';
   });
-  const [textMode, setTextMode] = useState(!!text || s.start === 'bring' || s.start === 'shots');
+  // „Aus Text erstellen“: eigene, schlanke Ansicht (Text einfügen → Entwurf prüfen → speichern)
+  const textStart = s.start === 'text';
+  const [textMode, setTextMode] = useState(!!text || s.start === 'bring' || s.start === 'shots' || textStart);
+  // aus dem Text herausgelöste Zusatzinformationen (gemeinsame Rezeptanalyse)
+  const [info, setInfo] = useState<TextInfo | undefined>();
+  const [description, setDescription] = useState('');
+  const [storage, setStorage] = useState('');
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [manualN, setManualN] = useState<Recipe['manualPerServing']>();
   const [phase, setPhase] = useState<Phase>('link');
   const [fail, setFail] = useState<string | undefined>();
   const [failUrl, setFailUrl] = useState<string | undefined>();
@@ -286,7 +299,27 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     markUnsure(d, unsureWords.current);
     setExtras(x);
     if (x.presentation && !presText.trim()) setPresText(x.presentation);
-    accept(d);
+    const inf = x.info;
+    // Alternativen, Tipps und Meal-Prep-Hinweise als Rezeptinformationen (weder Zutat noch Schritt)
+    const extra = inf ? [...inf.alternatives.map((a) => `Alternative: ${a}`), ...(inf.mealPrep ? [`Meal Prep: ${inf.mealPrep}`] : []), ...inf.tips.map((a) => `Tipp: ${a}`)] : [];
+    accept({ ...d, notes: [...(d.notes ?? []), ...extra] });
+    setInfo(inf);
+    setDescription(inf?.description ?? '');
+    setStorage(inf?.storage ?? '');
+    setManualN(undefined);
+    // ausdrücklich genannte Kategorien ergänzen den Vorschlag (Mehrfachzuordnung)
+    const k0 = suggestKinds({ title: d.title, ingredients: d.ingredients, servings: d.servings ?? 2, steps: d.steps });
+    const k = [...new Set([...(inf?.kinds ?? []), ...k0])];
+    setKinds(k);
+    // passende Anlässe aus Text und Beschreibung vorschlagen (nur Vorschlag, Genussmomente bleiben aus)
+    const sm = suggestMoments({ title: d.title, tags: [...(inf?.occasions ?? []), inf?.description ?? ''], kinds: k });
+    setSugMoments(sm);
+    setMoments(sm ?? { occasions: [], types: [] });
+    if (textStart) {
+      // vollständig Erkanntes zugeklappt – nur Bereiche mit offenen Angaben sind geöffnet
+      setIngOpen(!d.ingredients.length || d.ingredients.some((i) => amountMissing(i) || !i.name.trim() || i.issues.some((t) => /Unterschiedliche Mengen|Unsicher/.test(t))));
+      setStepsOpen(!d.steps.length);
+    }
   };
 
   const analyze = async (link0 = url) => {
@@ -442,8 +475,11 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
   const steps = useMemo(() => stepItems.map((x) => x.text.trim()).filter(Boolean), [stepItems]);
   const presentation = presText.trim() || presPhotos.length ? { text: presText.trim() || undefined, photos: presPhotos.length ? presPhotos : undefined } : undefined;
   const base = useMemo(
-    () => (draft ? toRecipe({ ...draft, steps }, { title, servings: sv, photo, kinds, catOverrides: overrides, moments: momentsOn ? moments : undefined, presentation, notes: [...notes, ...unclear.map((u) => u.text)], extras }) : undefined),
-    [draft, steps, title, sv, photo, kinds, overrides, moments, momentsOn, presText, presPhotos, notes, unclear, extras], // eslint-disable-line react-hooks/exhaustive-deps
+    () =>
+      draft
+        ? toRecipe({ ...draft, steps }, { title, servings: sv, photo, kinds, catOverrides: overrides, moments: momentsOn ? moments : undefined, presentation, notes: [...notes, ...unclear.map((u) => u.text)], extras, description, storage, tags: info?.mealPrep ? ['Meal Prep'] : [], manualPerServing: manualN })
+        : undefined,
+    [draft, steps, title, sv, photo, kinds, overrides, moments, momentsOn, presText, presPhotos, notes, unclear, extras, description, storage, info, manualN], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const setOverride = (id: CatId, v: boolean | undefined) => {
     const next = { ...(overrides ?? {}) };
@@ -581,6 +617,15 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
           .map((i) => ({ key: `ing-${i.id}`, label: `${i.name}: unterschiedliche Mengen erkannt`, onPress: () => openAt(`ing-${i.id}`, () => { setIngOpen(true); setEditIng(i.id); }) })),
         ...unclear.map((u) => ({ key: `u-${u.id}`, label: `Zuordnung prüfen: „${u.text.length > 40 ? `${u.text.slice(0, 40)}…` : u.text}“`, onPress: () => openAt('unclear') })),
         ...conflicts.map((c) => ({ key: `diet-${c.id}`, label: `„${c.label}“ passt nicht zu den Zutaten`, onPress: () => openAt('diet') })),
+        // im Text genannte Kennzeichnungen: nur Vorschlag – gegen die Zutaten geprüft, bis du sie bestätigst
+        ...(info?.claims ?? [])
+          .map((id) => ({ id, c: cats.find((x) => x.id === id) }))
+          .filter(({ id, c }) => c && overrides?.[id] === undefined && c.state !== 'yes')
+          .map(({ id, c }) => ({
+            key: `claim-${id}`,
+            label: c!.state === 'no' ? `„${c!.label}“ laut Text – Zutaten widersprechen` : `„${c!.label}“ laut Text – bitte prüfen`,
+            onPress: () => openAt('diet'),
+          })),
         ...(!steps.length ? [{ key: 'steps', label: 'Zubereitung ergänzen', onPress: () => openAt('steps', () => setStepsOpen(true)) }] : []),
       ];
 
@@ -595,12 +640,20 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
     }
   };
 
+  // Nährwerte aus dem Text nur zum Abgleich mit der Berechnung aus den Zutaten
+  const nutrCheck = useMemo(() => {
+    if (!info?.nutrition || !adapted || batch) return undefined;
+    const n = recipeNutrition({ ...adapted, servings: sv, manualPerServing: undefined });
+    // unvollständige Summe: als Mindestwert („mind.“) zeigen statt „unbekannt“ – nichts wird geschätzt oder erfunden
+    const calc = Object.fromEntries((['kcal', 'protein', 'carbs', 'fat', 'fiber'] as const).map((k) => [k, n.perServing[k] > 0 || !n.unknown.includes(k) ? Math.round(n.perServing[k] * 10) / 10 : undefined]));
+    return checkTextNutrition(info.nutrition, calc, sv, n.unknown);
+  }, [info, adapted, sv, batch]);
   const canSave = !!draft && draft.ingredients.some((i) => i.name.trim()) && kinds.length > 0 && !!title.trim() && (servingsSet || cake || batch);
 
   return (
     <Sheet
       visible
-      title="Rezept importieren"
+      title={textStart ? (phase === 'review' ? 'Entwurf prüfen' : 'Rezept aus Text erstellen') : 'Rezept importieren'}
       onClose={ui.close}
       testID="import-sheet"
       scrollKey={wiz ? (savedId ? 'done' : phase === 'review' ? 'recipe' : wizStep) : phase}
@@ -626,6 +679,8 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
           ) : (
             <Button testID="import-read-shots" big style={{ flexGrow: 1 }} kind="accent" icon="arrow-forward" label="Weiter zum Text" onPress={() => setWizStep('text')} />
           )
+        ) : textStart && !wiz ? (
+          <Button testID="import-text-create" big style={{ flexGrow: 1 }} kind="accent" icon="sparkles-outline" label="Rezept erstellen" disabled={text.trim().length < 10} onPress={() => (extractUrl(text) && text.trim().split(/\s+/).length === 1 ? (setLink(text.trim()), void analyze(extractUrl(text))) : acceptText(text))} />
         ) : wiz && wizStep === 'text' ? (
           <Button testID="import-draft" big style={{ flexGrow: 1 }} kind="accent" icon="sparkles-outline" label="Text optimieren" disabled={text.trim().length < 10} onPress={() => acceptText(text, undefined, partial?.photoCandidates[0])} />
         ) : undefined
@@ -723,9 +778,46 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
         </View>
       )}
 
-      {!wiz && phase !== 'review' && <Steps phase={phase} />}
+      {!wiz && phase !== 'review' && !textStart && <Steps phase={phase} />}
 
-      {!wiz && phase !== 'review' && (
+      {textStart && !wiz && phase !== 'review' && (
+        <View style={{ gap: S.md }} testID="import-text-view">
+          <Text style={[F.body, { color: C.navy }]}>Füge deinen Rezepttext ein. Prepmeup übernimmt den Rest.</Text>
+          <AutoGrowInput
+            testID="import-text-input"
+            value={text}
+            onChangeText={setText}
+            multiline
+            minHeight={280}
+            placeholder={'z. B. ein Rezept aus ChatGPT, Claude, deinen Notizen oder WhatsApp – Markdown, Aufzählungen, Tabellen und Emojis sind kein Problem.'}
+            placeholderTextColor={C.placeholder}
+            accessibilityLabel="Rezepttext"
+            style={{ borderRadius: R.md, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, padding: 14, fontSize: 16, lineHeight: 22, color: C.navy, fontFamily: FONT[500], textAlignVertical: 'top' }}
+          />
+          <Row gap={8} style={{ alignItems: 'center' }}>
+            <Button
+              testID="import-text-paste"
+              icon="clipboard-outline"
+              label="Aus Zwischenablage einfügen"
+              kind="soft"
+              small
+              onPress={async () => {
+                try {
+                  const t = await Clipboard.getStringAsync();
+                  if (t.trim()) setText(t);
+                  else ui.showToast('Die Zwischenablage ist leer');
+                } catch {
+                  ui.showToast('Zwischenablage nicht verfügbar – bitte manuell einfügen');
+                }
+              }}
+            />
+            {text.length > 0 && <Button testID="import-text-clear" icon="close" label="Leeren" kind="ghost" small onPress={() => setText('')} />}
+          </Row>
+          <Text style={[F.tiny, { color: C.muted }]}>Fehlende Angaben werden markiert, nie erfunden.</Text>
+        </View>
+      )}
+
+      {!wiz && phase !== 'review' && !textStart && (
         <View style={{ gap: S.md }}>
           <Field
             testID="import-link"
@@ -855,7 +947,11 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
         <View style={{ gap: S.lg }} testID="import-review">
           {wiz && <BackLink label="Text" onPress={() => { setPhase('link'); setWizStep('text'); }} />}
           {/* 1. kompakter Importstatus */}
-          <ReviewStatus testID="import-check" headline="Rezept importiert" items={openItems} />
+          {textStart ? (
+            <ReviewStatus testID="import-check" headline="Rezept erkannt" verb="zu ergänzen" inline items={openItems} />
+          ) : (
+            <ReviewStatus testID="import-check" headline="Rezept importiert" items={openItems} />
+          )}
           {dup && (
             <Row testID="import-duplicate" gap={6} style={{ alignItems: 'center', flexWrap: 'wrap' }}>
               <Ionicons name="copy-outline" size={15} color={C.mark} accessibilityElementsHidden />
@@ -1116,16 +1212,31 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
             )}
           </View>
 
-          {notes.length > 0 && (
-            <View testID="import-notes" style={{ gap: 4 }}>
-              {notes.map((n, i) => (
-                <Text key={i} style={[F.small, { color: C.muted }]}>
-                  {n}
-                </Text>
-              ))}
-            </View>
-          )}
 
+          {/* Beschreibung, Aufbewahrung und weitere Hinweise aus dem Text – aufklappbar */}
+          {(description.trim() || storage.trim() || notes.length > 0 || textStart) && (
+            <Fold
+              testID="import-info"
+              title="Beschreibung & Hinweise"
+              right={(() => {
+                const n = (description.trim() ? 1 : 0) + (storage.trim() ? 1 : 0) + notes.length;
+                return n ? `${n} übernommen` : 'optional';
+              })()}
+              open={infoOpen}
+              onToggle={() => setInfoOpen(!infoOpen)}
+            >
+              <AutoGrowInput testID="import-description" value={description} onChangeText={setDescription} placeholder="Kurze Beschreibung" placeholderTextColor={C.placeholder} accessibilityLabel="Beschreibung" minHeight={48} style={{ borderRadius: R.md, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, padding: 12, fontSize: 16, color: C.navy, fontFamily: FONT[500] }} />
+              <AutoGrowInput testID="import-storage" value={storage} onChangeText={setStorage} placeholder="Aufbewahrung & Haltbarkeit" placeholderTextColor={C.placeholder} accessibilityLabel="Aufbewahrung und Haltbarkeit" minHeight={48} style={{ borderRadius: R.md, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, padding: 12, fontSize: 16, color: C.navy, fontFamily: FONT[500] }} />
+              {notes.map((n, i) => (
+                <Row key={`${i}-${n}`} gap={8} testID={`import-note-${i}`} style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
+                  <Text style={[F.small, { flex: 1, color: C.ink }]}>{n}</Text>
+                  <Pressable testID={`import-note-del-${i}`} accessibilityRole="button" accessibilityLabel={`Hinweis entfernen: ${n}`} hitSlop={8} onPress={() => { const back = snapshot(); setNotes((cur) => cur.filter((_, j) => j !== i)); undo.offer('Hinweis entfernt', back); }}>
+                    <Ionicons name="close" size={16} color={C.muted} />
+                  </Pressable>
+                </Row>
+              ))}
+            </Fold>
+          )}
           {/* 8. Anrichten & Präsentieren */}
           <Fold testID="import-presentation" title="Anrichten & Präsentieren" right={presText.trim() || presPhotos.length ? 'ergänzt' : 'optional'} open={presOpen} onToggle={() => setPresOpen(!presOpen)}>
             <AutoGrowInput
@@ -1149,7 +1260,45 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
           </Fold>
 
           {/* 9. Nährwerte & Berechnung – standardmäßig geschlossen */}
-          <Fold testID="import-nutrition-fold" title="Nährwerte & Berechnung" open={nutrOpen} onToggle={() => setNutrOpen(!nutrOpen)}>
+          <Fold testID="import-nutrition-fold" title="Nährwerte & Berechnung" right={nutrCheck?.some((c) => c.off) ? 'Text weicht ab' : manualN ? 'aus dem Text' : 'berechnet'} open={nutrOpen} onToggle={() => setNutrOpen(!nutrOpen)}>
+            {nutrCheck && nutrCheck.length > 0 && (
+              <View testID="import-nutrition-check" style={{ gap: 6, backgroundColor: C.coast, borderRadius: R.md, padding: S.md }}>
+                <Text style={[F.small, { fontFamily: FONT[700], color: C.navy }]}>Abgleich mit den Angaben im Text (pro {info?.nutrition?.per === 'piece' ? 'Stück' : 'Portion'})</Text>
+                {nutrCheck.map((c) => {
+                  const u = c.key === 'kcal' ? 'kcal' : 'g';
+                  return (
+                    <Row key={c.key} gap={8} testID={`import-ncheck-${c.key}`} style={{ flexWrap: 'nowrap', alignItems: 'baseline' }}>
+                      <Text style={[F.small, { flex: 1, fontFamily: FONT[600] }]}>{c.label}</Text>
+                      <Text style={[F.small, F.num, { flexShrink: 1, textAlign: 'right' }]}>
+                        Text {c.text.toLocaleString('de-DE')} {u}
+                        <Text style={{ color: c.off ? C.ink : C.muted, fontFamily: c.off ? FONT[700] : FONT[500] }}>
+                          {' · '}berechnet {c.calc === undefined ? 'unbekannt' : `${c.min ? 'mind. ' : ''}${Math.round(c.calc).toLocaleString('de-DE')} ${u}`}
+                          {c.off ? ' · weicht ab' : ''}
+                        </Text>
+                      </Text>
+                    </Row>
+                  );
+                })}
+                <Text style={[F.tiny, { color: C.muted }]}>Prepmeup rechnet mit den Zutaten. Textangaben werden nicht ungeprüft übernommen.</Text>
+                {info?.nutrition?.per !== 'piece' && (info?.nutrition?.protein !== undefined || info?.nutrition?.kcal !== undefined) && (
+                  manualN ? (
+                    <Button testID="import-ncheck-undo" small kind="ghost" icon="calculator-outline" label="Wieder berechnen" onPress={() => setManualN(undefined)} />
+                  ) : (
+                    <Button
+                      testID="import-ncheck-use"
+                      small
+                      kind="soft"
+                      icon="checkmark"
+                      label="Textwerte verwenden"
+                      onPress={() => {
+                        const pick = (k: 'protein' | 'kcal') => nutrCheck.find((c) => c.key === k)?.text;
+                        setManualN({ protein: pick('protein'), kcal: pick('kcal') });
+                      }}
+                    />
+                  )
+                )}
+              </View>
+            )}
             {batch ? <BatchNutritionCard recipe={adapted} factor={1} testID="import-nutrition" /> : <NutritionFocus recipe={{ ...adapted, servings: sv }} need={{ protein: need.protein, kcal: need.kcal }} testID="import-nutrition" />}
             <FoodMapList
               testID="import-foods"
@@ -1167,7 +1316,7 @@ export function ImportSheet({ s }: { s: Extract<SheetState, { type: 'import' }> 
           )}
           {!wiz && (
             <Pressable testID="import-restart" accessibilityRole="button" onPress={() => { setPhase('link'); setDraft(undefined); }}>
-              <Text style={[F.tiny, { textDecorationLine: 'underline' }]}>Anderen Link importieren</Text>
+              <Text style={[F.tiny, { textDecorationLine: 'underline' }]}>{textStart ? 'Text bearbeiten' : 'Anderen Link importieren'}</Text>
             </Pressable>
           )}
         </View>

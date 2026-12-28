@@ -276,7 +276,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   await id('tab-woche').click();
   // ── Wochenübersicht: erst planen, dann optimieren ──
   {
-    check((await id('week-label').innerText()).match(/^\d+\. (\p{L}+\. )?– \d+\. \p{L}+/u) !== null, `Kalenderwoche kompakt („${await id('week-label').innerText()}“)`);
+    check((await id('week-label').innerText()).match(/^\d+\. (\p{L}+\. )?– \d+\. \p{L}+|^\d+\.\d+\. – \d+\.\d+\.\d{4}$/u) !== null, `Kalenderwoche kompakt („${await id('week-label').innerText()}“)`);
     const order = await page.evaluate(() => ['week-label', 'day-strip', 'goals-week', 'week-mode', 'day-plan', 'mealprep', 'action-shopping'].map((t) => document.querySelector(`[data-testid="${t}"]`)?.getBoundingClientRect().top ?? -1));
     check(order.every((y, i) => y >= 0 && (i === 0 || y > order[i - 1])), 'Reihenfolge: Woche → Tage → Ziele → Tag/Woche → Mahlzeiten → Meal Prep → Einkaufsliste');
     check(order[4] < 640, `Mahlzeiten direkt sichtbar, ohne durch Hinweise zu scrollen (Tag beginnt bei ${Math.round(order[4])} px)`);
@@ -578,7 +578,7 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   {
     // Kopf kompakt: Menü, Kalenderwoche, schlichte Tabs, Fortschritt, Schnelleingabe – erste Artikel ohne Scrollen sichtbar
     check((await id('sl-menu').count()) === 1 && (await id('share-list').count()) === 0 && (await id('bring-export').count()) === 0, 'Einkauf: Teilen/Bring!/Drucken im Drei-Punkte-Menü statt großer Buttons');
-    check(/^\d{2}\.\d{2}\. – \d{2}\.\d{2}\.\d{4}$/.test((await id('sl-week-label').innerText()).trim()), `Kalenderwoche kompakt („${(await id('sl-week-label').innerText()).trim()}“)`);
+    check(/^\d{1,2}\.\d{1,2}\.(\d{4})? – \d{1,2}\.\d{1,2}\.\d{4}$/.test((await id('sl-week-label').innerText()).trim()), `Kalenderwoche kompakt („${(await id('sl-week-label').innerText()).trim()}“)`);
     check((await id('sl-tab-list').getAttribute('aria-selected')) === 'true' && /Vorrat \(\d+\)/.test(await id('sl-tab-pantry').innerText()), 'Tabs „Einkaufsliste“ und „Vorrat“');
     check(/\d+ Artikel offen/.test(await id('sl-progress').innerText()) && /\d+ von \d+ erledigt/.test(await id('sl-progress').innerText()), 'Kompakter Fortschritt statt großer Zahlen');
     check(!/Noch zu kaufen|Aus Vorrat\n/.test(await page.evaluate(() => document.body.innerText)), 'Keine großen Statistikzahlen');

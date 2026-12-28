@@ -304,7 +304,9 @@ const recipe = (id, title, over = {}) => ({
   await id('diary-confirm').click();
   await page.waitForTimeout(500);
   check(Math.abs((await protein()) - (p0 - 15 + 20)) < 0.05, `Bilanz sofort neu berechnet (${await protein()} g)`);
-  check((await id('diary-slot-dinner-text').innerText()).includes('Skyr Natur · 2 Portionen à 100 g') && (await id('diary-slot-breakfast-text').count()) === 0, 'Mahlzeit gewechselt: jetzt Abendessen, Frühstück wieder leer');
+  const bfText = (await id('diary-slot-breakfast-text').count()) ? await id('diary-slot-breakfast-text').innerText() : '';
+  // uhrzeitunabhängig: andere Einträge können je nach Tageszeit beim Frühstück liegen – der Skyr nicht mehr
+  check((await id('diary-slot-dinner-text').innerText()).includes('Skyr Natur · 2 Portionen à 100 g') && !bfText.includes('Skyr'), 'Mahlzeit gewechselt: jetzt Abendessen, nicht mehr beim Frühstück');
   // b) Wischen nach links → rotes „Löschen“
   const p1 = await protein();
   const victim = snackRows[0];

@@ -185,6 +185,10 @@ export function parseIngredientLine(line: string): DraftIngredient {
       // bewusst ohne Menge: „Salz nach Geschmack“, „Olivenöl – nach Gefühl“
       unit = TO_TASTE;
       name = raw.replace(new RegExp(`\\s*[,–—-]?\\s*\\(?(?:${TO_TASTE_WORDS})\\)?.*$`, 'i'), '');
+    } else if (/^(?:etwas|ein wenig|ein bisschen|wenig)\s+\p{L}/iu.test(raw)) {
+      // „etwas Puderzucker“: bewusst ohne Zahl – wie „nach Gefühl“, die Zutat heißt „Puderzucker“
+      unit = TO_TASTE;
+      name = raw.replace(/^(?:etwas|ein wenig|ein bisschen|wenig)\s+/i, '');
     } else if (/etwas|optional/i.test(raw)) {
       issues.push('Keine feste Menge („nach Belieben“)');
     } else {

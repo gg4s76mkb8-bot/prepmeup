@@ -216,6 +216,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
           ? existing.swap
           : undefined,
       storage: existing?.storage,
+      description: existing?.description,
       notes: notes.length ? notes : undefined,
       importInfo: existing?.importInfo ?? (draft ? { from: draft.from ?? 'instagram', taken: draft.taken, missing: draft.missing, site: draft.site } : undefined),
       createdAt: existing?.createdAt ?? now,

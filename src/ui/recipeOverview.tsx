@@ -275,6 +275,7 @@ export function RecipeList() {
     { testID: 'import-instagram', icon: 'logo-instagram', label: 'Instagram-Rezept importieren', onPress: () => ui.open({ type: 'import', start: 'instagram' }) },
     { testID: 'import-bring-menu', icon: 'basket-outline', label: 'Bring!-Rezept importieren', onPress: () => ui.open({ type: 'import', start: 'bring' }) },
     { testID: 'import-shots-menu', icon: 'images-outline', label: 'Rezept aus Screenshots importieren', onPress: () => ui.open({ type: 'import', start: 'shots' }) },
+    { testID: 'import-text-menu', icon: 'clipboard-outline', label: 'Aus Text erstellen', sub: 'ChatGPT, Notizen & mehr', accent: true, onPress: () => ui.open({ type: 'import', start: 'text' }) },
     { testID: 'add-generate', icon: 'sparkles-outline', label: 'Rezepte erzeugen lassen', onPress: () => ui.open({ type: 'generator' }) },
   ];
   // aktive Filter als entfernbare Labels

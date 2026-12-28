@@ -409,6 +409,7 @@ Die Web-App ist zusätzlich mit `noindex` markiert und erscheint nicht in Suchma
 | `npm run test:emulator` | Mit Firebase-Emulator (Java nötig): Registrierung, Bestätigung, Login, Passwort-Reset, Persistenz und Sync Handy ↔ iPad, Farbschema-Übernahme nach Login, Einladungen, Rollen, Freigaben, Einkaufs-Sync, Austritt, Konto löschen, Zugriffsschutz |
 | `npx expo export --platform web && node e2e/flow.e2e.js` | End-to-End im Browser (Playwright): Willkommen mit Claim und Farbkreisen, Auswahlrädchen, Wenig Fleisch, Geburtsdatum → Alter, Ziele mit Hauptziel, neue Einheiten, Onboarding, Generator, Woche, Import (Instagram gesperrt → Text, Website-Link mit Fotos, Kategorien, Status, Alternativen-Rädchen, Variante), Nährwertfokus, Einkauf, Design-Wechsel, Neustart, Familie, iPad-Layout |
 
+| `npm run test:e2e-textimport` | Rezept aus Text: neue Menüoption, Zwischenablage, ChatGPT-Markdown mit Emojis und Tabellen, Fließtext, Salat ohne Portionsabfrage, nur fehlende Angaben, dynamische Zusammenfassung, Kennzeichnung laut Text prüfen, Nährwert-Abgleich ohne ungeprüfte Übernahme, Speichern (Beschreibung, Aufbewahrung, Hinweise), iPad und Harbor Blue |
 | `npm run test:e2e-review` | Entwurf prüfen und Bearbeiten: Zutaten vs. Schritte, Verschieben in beide Richtungen mit Rückgängig, dynamische offene Angaben, „Nach Gefühl“, Rezeptarten und Genussmomente, Ernährungs-Chips, eingeklappte Nährwerte, Scrollposition, Speichern, iPad und Harbor Blue |
 | `npm run test:e2e-photoscan` | Rezept aus Foto oder Screenshot: fotografierter Zettel als Screenshot der Fotomediathek (Rezeptbereich erkannt, Uhrzeit/Datum/Vorschaubilder ignoriert, Bildausschnitt anpassen, neu auslesen ohne Dubletten), Auswahl „Manuell eingeben“ / „Text aus Foto oder Screenshot auslesen“, Ladehinweis, zweispaltige Kochbuchseite (leicht schief), Handschrift, zwei überlappende Social-Media-Screenshots, Foto mit Text, Fließtext, Bild ohne Text; kein Zeichensalat, keine Dubletten, Lesebild nur auf Wunsch als Rezeptfoto, manuelle Eingaben bleiben erhalten, iPad und Harbor Blue |
 | `npm run test:vision-worker` | Bilderkennungs-Server (ohne echten Schlüssel): Anmelde-Token, Herkunft, Bildgrenzen, Anfrage an das Modell (Bild, Anweisung, Schema), abgelehnte/unvollständige Antworten |
@@ -560,6 +561,34 @@ Abnahme mit eigenem Foto: angemeldet „Neues Rezept anlegen“ → „Text aus 
 Tests ohne Schlüssel: `npm run test:vision-worker` (Anmeldeprüfung, Grenzen, Anfrage an das Modell, Fehlerfälle) und `npm run test:e2e-auth` (App angemeldet gegen einen Ersatz-Server: gesendet wird nur der entzerrte Zettel, Ergebnis wird zum Entwurf, Ausfall ⇒ Texterkennung auf dem Gerät).
 
 Die Testbilder für `npm run test:e2e-photoscan` werden im Test erzeugt (keine fremden Fotos). Für die Handschrift dient die Schrift Caveat (`e2e/fixtures/caveat-latin.woff2`, SIL Open Font License 1.1).
+
+### Rezept aus Text erstellen (ChatGPT, Notizen & mehr)
+
+| Menü | Text einfügen | Entwurf prüfen | Nährwert-Abgleich | Gespeichert |
+| --- | --- | --- | --- | --- |
+| ![Menü](docs/screenshots/92-menue-aus-text.png) | ![Text](docs/screenshots/93-text-eingefuegt.png) | ![Entwurf](docs/screenshots/94-text-entwurf-pruefen.png) | ![Abgleich](docs/screenshots/95-text-naehrwerte-abgleich.png) | ![Gespeichert](docs/screenshots/96-text-rezept-gespeichert.png) |
+
+![iPad, Harbor Blue](docs/screenshots/97-text-ipad-harbor.png)
+
+„+“ → **„Aus Text erstellen · ChatGPT, Notizen & mehr“**. Alle bisherigen Wege bleiben im Menü: selbst erstellen, Link, Instagram, Bring!, Screenshots. Die Ansicht „Rezept aus Text erstellen“ enthält ein großes Textfeld, „Aus Zwischenablage einfügen“ und unten fixiert „Rezept erstellen“.
+
+**Eine zentrale Analyse für alle Importwege** (`textToDraft` → `prepareRecipeText` in `src/domain/textImport.ts`). Text-, Foto-, Screenshot- und Bring!-Import nutzen dieselbe Kette:
+
+- **Aufbereitung:** Markdown-Überschriften, Fettdruck, Listen, Checkboxen, Emojis, Trennlinien und Zitate werden entfernt. Markdown-Tabellen (Zutaten mit Menge/Einheit/Zutat/Hinweis, Schritte, Nährwerte) werden in Zeilen umgewandelt. Einleitungs- und Schlusssätze von Chatbots („Hier ist ein leckeres Rezept …“, „Guten Appetit!“, Rückfragen) fallen weg.
+- **Abschnitte:** Zutaten, Zubereitung, Nährwerte, Meal Prep, Aufbewahrung/Haltbarkeit, Alternativen/Varianten, Anrichten, Tipps, Anlässe, Ernährung, Beschreibung. Einkaufslisten werden übersprungen. Abschnitte werden auch ohne Doppelpunkt erkannt, „Servieren mit Basilikum.“ bleibt aber ein Schritt.
+- **Zutaten:** Menge, Einheit und Name getrennt, Spannen („2–3 EL“) bleiben erhalten. „Nach Gefühl“, „nach Geschmack“ und „etwas …“ brauchen keine Zahl. Doppelte Zutaten aus wiederholten Listen werden entfernt. Geräte, Mahlzeitbegriffe und ganze Sätze werden keine Zutaten.
+- **Kopfdaten:** Name, Beschreibung, Portionen, Vorbereitungs-/Koch-/Back-/Gesamtzeit, Temperatur (Backzeit nur mit Ofen), Kategorie, Anlässe.
+- **Fließtext** ohne Überschriften: Zutaten werden aus den Sätzen gelesen, die Sätze werden zu Schritten.
+
+**„Entwurf prüfen“ zeigt nur Fehlendes, Widersprüchliches oder Unklares.** Oben steht die Zusammenfassung „Rezept erkannt · N Angaben zu ergänzen“ bzw. „bereit zum Speichern“. Sie aktualisiert sich sofort. Vollständige Zutaten und Schritte sind zugeklappt („6 Zutaten erkannt“). Portionen werden nur abgefragt, wenn sie fehlen, nicht bei Kuchen oder fester Rezeptmenge (Salat). Das Foto ist optional. Speichern geht, sobald Name, Zutaten und Kategorie (und, wo nötig, Portionen) da sind.
+
+**Kategorien und Kennzeichnung:** Kategorien und Genussmomente werden vorgeschlagen, mehrere sind möglich. Angaben wie „glutenfrei“, „laktosefrei“ oder „vegan“ aus dem Text werden gegen die Zutaten geprüft. Zusätze wie „Feta laktosefrei“ oder „glutenfreies Mehl“ zählen. Bei einem Widerspruch oder einer unklaren Zutat (z. B. Backpulver) steht ein offener Punkt „„Glutenfrei“ laut Text – bitte prüfen“. Bestätigt wird mit einem Tipp auf den Chip.
+
+**Nährwerte:** Sie werden immer aus den Zutaten berechnet und sind standardmäßig eingeklappt. Werte aus dem Text erscheinen nur als Abgleich („Text 430 kcal · berechnet mind. 374 kcal“). Fehlen einer Zutat Werte, steht „mind.“, nichts wird geschätzt. Übernommen werden Textwerte nur auf ausdrücklichen Tipp („Textwerte verwenden“, rückgängig mit „Wieder berechnen“).
+
+**Zusatzinformationen** liegen eingeklappt unter „Beschreibung & Hinweise“: Beschreibung, Aufbewahrung und Hinweise (Alternativen, Meal Prep, Tipps), jeder einzeln entfernbar. Die Rezeptansicht zeigt die Beschreibung unter dem Titel.
+
+Tests: `src/domain/__tests__/textImport.test.ts` mit eigenen Beispieltexten in `src/domain/__fixtures__/text/`: ChatGPT-Markdown, Markdown-Tabellen, Fließtext, Kuchen ohne Portionen, Salat mit Alternativen, wiederholte Listen, Nährwertangaben. Dazu `npm run test:e2e-textimport` (Smartphone und iPad, Candy Pink und Harbor Blue).
 
 ### Aus Bring! importieren
 

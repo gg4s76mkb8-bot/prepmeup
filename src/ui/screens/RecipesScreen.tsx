@@ -167,6 +167,11 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
         <Text style={[F.title, { fontFamily: FONT[700], letterSpacing: -0.4 }]} accessibilityRole="header">
           {r.title}
         </Text>
+        {r.description ? (
+          <Text testID="detail-description" style={[F.body, { color: C.muted, marginTop: -4 }]}>
+            {r.description}
+          </Text>
+        ) : null}
         {!r.isIdea && <ConfirmedCats cats={confirmedCategories(cats)} testID="detail-cats" />}
         <Row gap={18} style={{ alignItems: 'center', flexWrap: 'wrap' }}>
           {r.minutes ? (

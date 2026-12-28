@@ -16,6 +16,7 @@ import { PageQuality, mergeShots } from './ocrText';
 import { fixUmlauts } from './umlauts';
 import { structureScreenshotText } from './recipeText';
 import { WebDraft, draftFromText } from './webImport';
+import { TextInfo, prepareRecipeText } from './textImport';
 
 /** ein gelesenes Bild */
 export interface ScanPage {
@@ -39,6 +40,8 @@ export interface ScanExtras {
   temperature?: string;
   /** Hinweise zum Anrichten und Präsentieren */
   presentation?: string;
+  /** aus dem Text herausgelöste Zusatzinformationen (Beschreibung, Aufbewahrung, Alternativen, Nährwerte …) */
+  info?: TextInfo;
 }
 
 export type ScanLevel = 'good' | 'weak' | 'unreadable';
@@ -185,7 +188,9 @@ export function extractExtras(text: string): { extras: ScanExtras; rest: string 
       }
     }
   // Backzeit im Schritt: „… im Ofen ca. 25 Minuten backen“
-  if (!extras.bakeTime) {
+  // nur mit Ofen im Rezept (Temperatur, Ofen, Blech, Form) – „von jeder Seite 2–3 Minuten backen“ in der Pfanne ist keine Backzeit
+  const oven = !!extras.temperature || /\b(?:back)?ofen|\bblech\b|backform|springform|auflaufform/i.test(keep.join(' '));
+  if (!extras.bakeTime && oven) {
     for (const s of keep.join(' ').split(/(?<=[.!?])\s+/)) {
       if (!/\b(?:backen|überbacken|ausbacken|backofen|ofen)\b/i.test(s) || !/backen\b|\bgaren\b|\bgratinieren\b/i.test(s)) continue;
       const m = s.match(new RegExp(`(?:ca\\.?\\s*)?(${RANGE})\\s*(${TIME_UNIT})`, 'iu'));
@@ -204,6 +209,7 @@ export function extractExtras(text: string): { extras: ScanExtras; rest: string 
 const UNIT_RE = String.raw`(?:g|kg|ml|l|EL|TL|El|Tl|Essl(?:ö|oe)ffel|Teel(?:ö|oe)ffel|Prisen?|Zehen?|Bund|Dosen?|Becher|Päckchen|Pck\.?|Packungen?|Scheiben?|Stück|Stk\.?|Tassen?|Handvoll|Msp\.?|Messerspitzen?|Schuss)`;
 const NUM_RE = String.raw`(?:\d+(?:[.,]\d+)?(?:\s*[–-]\s*\d+(?:[.,]\d+)?)?|[½¼¾]|[Ee]ine[nmr]?|[Ee]in|[Zz]wei|[Dd]rei|[Vv]ier|[Ff]ünf|[Ss]echs)`;
 const MENTION = new RegExp(`(?:^|[\\s,(])(${NUM_RE})\\s*(${UNIT_RE}\\.?)?\\s+((?:\\p{Ll}+\\s+){0,2}\\p{Lu}[\\p{L}-]+)`, 'gu');
+const NOT_FOOD = /^(?:blech|backblech|pfanne|topf|schüssel|schale|form|auflaufform|backform|springform|teller|glas|gläser|mixer|ofen|backofen|herd|abendessen|mittagessen|frühstück|snack|mahlzeit|gericht|rezept|minute|seite|hitze|stufe|löffel|gabel|messer|brett|sieb|dose)$/i;
 const BASICS = /^(?:salz|pfeffer|muskat|muskatnuss|zucker|öl|olivenöl|butter|chili|paprikapulver|zimt)$/i;
 const SPICE = /^(?:salz|pfeffer|muskat|muskatnuss|chili|paprikapulver|zimt)$/i;
 /** Dativ-Formen im Satz („mit 2 Eiern“, „mit Tomaten“) auf die Grundform zurückführen */
@@ -229,7 +235,10 @@ export function ingredientsFromSteps(steps: string[]): DraftIngredient[] {
       const noun = baseForm(words[words.length - 1].replace(/-$/, ''));
       // Zeit- und Temperaturangaben sind keine Zutaten
       if (/^(?:minuten?|min|stunden?|std|sekunden?|grad|portionen?|personen?|stück|teile?|hälften?|scheiben?|würfel|streifen|stufe)$/i.test(noun)) continue;
-      const name = [...words.slice(0, -1), noun].join(' ');
+      // Küchengeräte, Mahlzeiten und Ähnliches sind keine Zutaten („auf einem Blech“, „für ein schnelles Abendessen“)
+      if (NOT_FOOD.test(noun) || (!m[2] && /^(?:eine?[nmr]?|ein)$/i.test(m[1]) && !matchFood(noun))) continue;
+      // gebeugte Eigenschaftswörter vor der Zutat weglassen („einer gehackten Knoblauchzehe“ → Knoblauchzehe)
+      const name = [...words.slice(0, -1).filter((w) => !/^\p{Ll}+(?:en|em|er|es)$/u.test(w)), noun].join(' ');
       add(parseIngredientLine(`${m[1]} ${m[2] ?? ''} ${name}`.replace(/\s+/g, ' ')));
     }
     for (const m of s.matchAll(/(?:^|[\s,(])((?:\p{Ll}+\s+)?)(\p{Lu}\p{Ll}+)(?=[\s,.;)]|$)/gu)) {
@@ -266,8 +275,15 @@ const normWord = (w: string) => w.toLowerCase().replace(/[^\p{L}\d]/gu, '');
  * Zeiten, Temperatur und Präsentation herauslösen, gliedern, bei reinem Fließtext Schritte und genannte Zutaten übernehmen.
  */
 export function textToDraft(text: string, sourceUrl?: string, photo?: string): { draft: WebDraft; extras: ScanExtras } {
-  const { extras, rest } = extractExtras(text);
+  // Markdown, Tabellen, Chat-Floskeln und Zusatzabschnitte (Aufbewahrung, Alternativen, Nährwerte …) zuerst herauslösen
+  const prep = prepareRecipeText(text);
+  const { extras, rest } = extractExtras(prep.core);
+  const info = prep.info;
+  extras.info = info;
+  if (info.presentation) extras.presentation = [info.presentation, extras.presentation].filter(Boolean).join(' ');
   const draft = draftFromText(rest, sourceUrl, photo);
+  if (info.title && (!draft.title || draft.title !== info.title) && !/^\d/.test(info.title)) draft.title = info.title;
+  if (info.servings && !draft.servings) draft.servings = info.servings;
   // Zeitaufwand nur aus ausdrücklichen Angaben (Gesamt- vor Arbeitszeit), sonst aus dem Text
   draft.minutes = extras.totalMinutes ?? extras.prepMinutes ?? draft.minutes;
   // nur Fließtext ohne Überschriften (Kochbuch, Notiz): Sätze mit Handlung sind die Zubereitung
@@ -295,7 +311,27 @@ export function textToDraft(text: string, sourceUrl?: string, photo?: string): {
       draft.missing = draft.missing.filter((m) => m !== 'Zutaten');
     }
   }
+  draft.ingredients = dedupeIngredients(draft.ingredients);
   return { draft, extras };
+}
+
+/**
+ * Doppelte Zutaten aus wiederholten Textabschnitten entfernen: gleiche Zutat mit gleicher Menge nur einmal;
+ * eine Zutat ohne Menge entfällt, wenn dieselbe Zutat schon mit Menge vorkommt (z. B. Einkaufsliste am Ende).
+ * Gleiche Zutat mit anderer Menge bleibt erhalten (z. B. Zucker für Teig und Belag).
+ */
+export function dedupeIngredients(list: DraftIngredient[]): DraftIngredient[] {
+  const key = (i: DraftIngredient) => i.name.toLowerCase().replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  const withAmount = new Set(list.filter((i) => i.amount !== undefined).map(key));
+  const seen = new Set<string>();
+  return list.filter((i) => {
+    const k = key(i);
+    const full = `${k}|${i.amount ?? ''}|${i.rangeMin ?? ''}|${i.unit}`;
+    if (seen.has(full)) return false;
+    if (i.amount === undefined && withAmount.has(k) && !/nach gef|belieben|geschmack/i.test(i.unit)) return false;
+    seen.add(full);
+    return true;
+  });
 }
 
 /**
