@@ -1,6 +1,6 @@
 import { matchFood } from './foods';
 import { uid } from './dates';
-import { Ingredient, Recipe, Slot, UNITS, Unit } from './types';
+import { Ingredient, Recipe, Slot, UNITS, Unit, UnitSize } from './types';
 import { TO_TASTE, amountMissing, fmtAmount, parseAmount, parseRange } from './units';
 import { OTHER_AMOUNT_RE } from './recipeText';
 import { LineKind, guessLine, lineScore } from './lineKind';
@@ -138,17 +138,32 @@ const clean = (s: string) =>
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
     .trim();
 
+const QUAL_WORD = String.raw`(gestrichene[rns]?|gehäufte[rns]?|gestr\.|geh\.|knappe[rns]?|knapp|gute[rns]?|große[rns]?|kleine[rns]?|starke[rns]?|leicht gehäufte[rns]?)`;
+const QUAL_RE = new RegExp(`^${NUM}\\s+${QUAL_WORD}\\s+(?=(?:EL|TL|Essl(?:ö|oe)ffel|Teel(?:ö|oe)ffel|Tassen?|Prisen?|Msp\\.?|Messerspitzen?|Handvoll|Becher|Dosen?|Päckchen|Pck\\.?|Gl(?:a|ä)s(?:er)?|Bund|Stück)\\b)`, 'i');
+const qualBase = (w: string) => {
+  const x = w.toLowerCase().replace(/^gestr\.$/, 'gestrichen').replace(/^geh\.$/, 'gehäuft');
+  return x.replace(/(gestrichen|gehäuft|knapp|gut|groß|klein|stark)e[rns]?$/, '$1');
+};
+/** Klammerzusätze, die zum Namen gehören (bestimmen Lebensmittel bzw. Kennzeichnung) */
+const KEEP_IN_NAME = /glutenfrei|laktosefrei|lactosefrei|vegan|vegetarisch|veggie|pflanzlich|gewürz|ohne\s+zucker|zuckerfrei|nach (?:gef(?:ü|ue)hl|geschmack|belieben)/i;
+const PACK_UNITS: Unit[] = ['Dose', 'Glas', 'Packung', 'Päckchen', 'Becher'];
+
 /** Wandelt eine Zutatenzeile in eine Zutat um – ohne Mengen zu erfinden. */
 export function parseIngredientLine(line: string): DraftIngredient {
   const issues: string[] = [];
   // abweichende Menge aus der zweiten Quelle (Bring!-Zutatenübersicht) ⇒ gezielter Prüfhinweis statt Addition
   const other = line.match(OTHER_AMOUNT_RE);
   const raw = unglue(clean(line.replace(OTHER_AMOUNT_RE, ''))).replace(WORD_START, (w, x: string) => `${WORD_VALUE[x.toLowerCase()] ?? x} `);
+  // Zusatz zur Einheit („1 gestrichener TL Backpulver“, „2 gehäufte EL Mehl“) – bleibt als Hinweis erhalten
+  const notes: string[] = [];
+  const qual = raw.match(QUAL_RE);
+  const line0 = qual ? raw.replace(QUAL_RE, (_m, n: string) => `${n} `) : raw;
+  if (qual) notes.push(qualBase(qual[2]));
   let rangeMin: number | undefined;
   let amount: number | undefined;
   let unit: Unit = 'Stück';
-  let name = raw;
-  const m = raw.match(NUM_UNIT_GLUED) ?? raw.match(LINE_RE);
+  let name = line0;
+  const m = line0.match(NUM_UNIT_GLUED) ?? line0.match(LINE_RE);
   if (m) {
     const range = parseRange(m[1]);
     const n = range ? range.amount : parseNumber(m[1]);
@@ -172,7 +187,7 @@ export function parseIngredientLine(line: string): DraftIngredient {
     if (n === undefined) issues.push('Mengenangabe unklar (z. B. Spanne) – bitte ergänzen');
   } else {
     // Zahl am Ende: „Haferflocken 50g“
-    const tail = raw.match(new RegExp(`^(.+?)[:\\s]+${NUM}\\s*(g|kg|ml|l|el|tl|stück|stk)?\\.?$`, 'i'));
+    const tail = line0.match(new RegExp(`^(.+?)[:\\s]+${NUM}\\s*(g|kg|ml|l|el|tl|stück|stk)?\\.?$`, 'i'));
     if (tail) {
       name = tail[1];
       const range = parseRange(tail[2]);
@@ -205,10 +220,24 @@ export function parseIngredientLine(line: string): DraftIngredient {
       name = `${stem}${compound[3]}`;
     }
   }
-  const food = matchFood(name);
+  // Zusatz in Klammern („Ei (Größe M)“, „Mandarinen (285 g Abtropfgewicht)“) ⇒ Hinweis, nicht Teil des Namens.
+  // Kennzeichnungen („Nudeln (glutenfrei)“) und „(Gewürz)“ bleiben im Namen – sie bestimmen Lebensmittel und Merkmale.
+  let unitSize: UnitSize | undefined;
+  const par = name.match(/^(.*?\S)\s*\(([^()]{1,60})\)\s*(.*)$/);
+  if (par && !KEEP_IN_NAME.test(par[2])) {
+    name = `${par[1]} ${par[3]}`.trim().replace(/[,;]\s*$/, '');
+    notes.push(par[2].trim());
+    // Gebindegröße aus dem Hinweis: „1 Dose (285 g Abtropfgewicht)“ ⇒ 1 Dose = 285 g
+    const size = par[2].match(/(\d+(?:[.,]\d+)?)\s*(g|ml)\b/i);
+    if (size && PACK_UNITS.includes(unit)) unitSize = { amount: Number(size[1].replace(',', '.')), unit: size[2].toLowerCase() as 'g' | 'ml' };
+  }
+  // „1 Dose Mandarinen“: Konserve statt frischer Früchte, wenn es sie in der Tabelle gibt
+  const canned = unit === 'Dose' ? matchFood(`${name} Dose`) : undefined;
+  const food = canned && /dose/i.test(`${canned.id} ${canned.name}`) ? canned : matchFood(name);
   if (!food) issues.push('Keine Nährwerte gefunden – bitte zuordnen oder korrigieren');
   if (other) issues.push(`Unterschiedliche Mengen erkannt: ${fmtAmount(amount, unit, rangeMin)} oder ${other[1].trim()} – bitte prüfen`);
-  return { id: uid('i'), name: name.charAt(0).toUpperCase() + name.slice(1), amount, unit, ...(rangeMin ? { rangeMin } : {}), foodId: food?.id, issues, raw };
+  const note = notes.join(', ') || undefined;
+  return { id: uid('i'), name: name.charAt(0).toUpperCase() + name.slice(1), amount, unit, ...(rangeMin ? { rangeMin } : {}), ...(note ? { note } : {}), ...(unitSize ? { unitSize } : {}), foodId: food?.id, issues, raw };
 }
 
 const ING_HEAD = /^(zutaten|zutate\w*|ingredients|du brauchst|ihr braucht|für den teig|für das topping|für die sauce|einkaufsliste|das hast du (?:vermutlich|wahrscheinlich|\p{L}{5,12})(?: schon)?(?: zu ?hause)?)\b/iu;

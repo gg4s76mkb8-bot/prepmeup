@@ -39,7 +39,7 @@ Serviervorschlag: Mit Puderzucker bestäubt servieren.
     expect(r.draft.servings).toBe(12);
     expect(r.draft.minutes).toBe(20);
     expect(r.extras.bakeTime).toBe('25 Min.');
-    expect(r.extras.temperature).toBe('180 °C, Umluft 160 °C');
+    expect(r.extras.temperature).toBe('180 °C, 160 °C Umluft');
     expect(r.extras.presentation).toBe('Mit Puderzucker bestäubt servieren.');
     expect(r.level).toBe('good');
   });
@@ -262,7 +262,7 @@ describe('Rohtexte der Texterkennung', () => {
 
 it('Temperatur über einen Zeilenumbruch hinweg („(Umluft“ / „160 °C)“)', () => {
   const r = scanToDraft([page('Muffins\nZubereitung\n1. Den Backofen auf 180 °C (Umluft\n160 °C) vorheizen.\n2. Backen.', good)]);
-  expect(r.extras.temperature).toBe('180 °C, Umluft 160 °C');
+  expect(r.extras.temperature).toBe('180 °C, 160 °C Umluft');
 });
 
 it('typische Verwechslungen zwischen Menge und Zutat: „200 9 Mehl“, „400 mi Milch“', () => {

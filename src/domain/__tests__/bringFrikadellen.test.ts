@@ -126,7 +126,7 @@ describe('Bring!-Screenshots „Frikadellen“: strukturiertes Rezept', () => {
   });
 
   it('jede Zutat genau einmal – auch aus „Das hast du vermutlich“', () => {
-    expect(d.ingredients.map((i) => i.name)).toEqual(['Hackfleisch (Rind)', 'Ei', 'Zwiebel', 'Knoblauch', 'Senf', 'Salz', 'Pfeffer', 'Paprika (Gewürz)', 'Paniermehl (so dass die Masse gut zusammenhält)']);
+    expect(d.ingredients.map((i) => (i.note ? `${i.name} (${i.note})` : i.name))).toEqual(['Hackfleisch (Rind)', 'Ei', 'Zwiebel', 'Knoblauch', 'Senf', 'Salz', 'Pfeffer', 'Paprika (Gewürz)', 'Paniermehl (so dass die Masse gut zusammenhält)']);
     expect(by('Hackfleisch')).toMatchObject({ amount: 500, unit: 'g', foodId: 'rinderhack' });
     expect(by('Ei')).toMatchObject({ amount: 1, unit: 'Stück', foodId: 'ei' });
     expect(by('Zwiebel')).toMatchObject({ amount: 1, unit: 'Stück', foodId: 'zwiebel' });

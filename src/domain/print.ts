@@ -33,6 +33,7 @@ h3 { font-size: 11pt; margin: 3mm 0 1mm; }
 .brand { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 3px solid #214669; padding-bottom: 2mm; margin-bottom: 4mm; }
 .brand b { font-size: 14pt; }
 .muted { color: #4A5D70; font-size: 9pt; }
+li.grp { list-style: none; margin-left: -1em; margin-top: 4pt; }
 .page { page-break-after: always; break-after: page; }
 .page:last-child { page-break-after: auto; break-after: auto; }
 .landscape { page: landscape; }
@@ -163,7 +164,7 @@ function mealPrepPage(plan: WeekPlan, recipes: Record<string, Recipe>, profile: 
       (s) => `<h2>${esc(s.title)} <span class="muted">· ${esc(s.minutesText)}</span></h2>${s.tasks
         .map(
           (t) => `<div class="box"><h3>${esc(t.recipe.title)} – ${esc(amountText(t.recipe, t.totalServings))}</h3>
-<div class="cols"><ul>${t.ingredients.map((i) => `<li>${noFixedAmount(i.unit) ? esc(fmtIngredientLine(i)) : `${esc(fmtAmount(i.amount, i.unit, i.rangeMin))} ${esc(i.name)}`}</li>`).join('')}</ul></div>
+<div class="cols"><ul>${t.ingredients.map((i, k) => `${t.ingredients.some((x) => x.group) && (k === 0 || (t.ingredients[k - 1].group ?? '') !== (i.group ?? '')) ? `<li class="grp"><b>${esc(i.group || 'Weitere Zutaten')}</b></li>` : ''}<li>${noFixedAmount(i.unit) ? esc(fmtIngredientLine(i)) : `${esc(fmtAmount(i.amount, i.unit, i.rangeMin))} ${esc(i.name)}`}${i.note ? ` <span class="muted">(${esc(i.note)})</span>` : ''}</li>`).join('')}</ul></div>
 <ol>${t.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
 <div>${t.labels.map((l) => `<span class="label"><b>${esc(l.text)}</b><br>${esc(l.storage)} – ${esc(l.hint)}</span>`).join('')}</div></div>`,
         )

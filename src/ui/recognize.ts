@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import { Pixels, Quad, findDocument, warpQuad, warpSize } from '../domain/docDetect';
 import type { ScanPage } from '../domain/recipeScan';
 import { VisionRecipe, visionToPage } from '../domain/visionRecipe';
+import { AiTextRecipe, aiToText } from '../domain/textAi';
 import { getBackend } from '../sync/firebase';
 import { OCR_AVAILABLE, recognizeImages } from './ocr';
 
@@ -143,6 +144,30 @@ async function readWithVision(images: ScanImage[]): Promise<ScanPage> {
   const body = (await res.json().catch(() => ({}))) as { result?: VisionRecipe; error?: string };
   if (!res.ok || !body.result) throw new VisionError(body.error || 'Bilderkennung gerade nicht erreichbar');
   return visionToPage(body.result);
+}
+
+/**
+ * Eingefügten Rezepttext inhaltlich gliedern lassen (nur angemeldet, Server eingerichtet). Liefert einen einheitlich
+ * gegliederten Text für die zentrale Analyse – oder wirft VisionError (dann gilt die Analyse auf dem Gerät).
+ */
+export async function analyzeTextWithAI(text: string, timeoutMs = 45000): Promise<string> {
+  const user = getBackend()?.auth.currentUser;
+  if (!VISION_URL || !user) throw new VisionError('Rezeptanalyse nicht verfügbar');
+  const token = await user.getIdToken();
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+  const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : undefined;
+  let res: Response;
+  try {
+    res = await fetch(VISION_URL, { method: 'POST', signal: ctl?.signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ text: text.slice(0, 30000) }) });
+  } catch {
+    throw new VisionError('Rezeptanalyse nicht erreichbar');
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  const body = (await res.json().catch(() => ({}))) as { result?: AiTextRecipe; error?: string };
+  if (!res.ok || !body.result) throw new VisionError(body.error || 'Rezeptanalyse gerade nicht erreichbar');
+  if (!body.result.recipe || !body.result.groups.some((g) => g.ingredients.length)) throw new VisionError('Kein Rezept erkannt');
+  return aiToText(body.result);
 }
 
 /**

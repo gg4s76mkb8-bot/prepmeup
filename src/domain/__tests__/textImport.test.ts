@@ -7,7 +7,7 @@ import { checkTextNutrition, parseNutritionText, prepareRecipeText, tableToLines
 import type { Recipe } from '../types';
 
 const fx = (f: string) => readFileSync(join(__dirname, '../__fixtures__/text', f), 'utf8');
-const ing = (d: ReturnType<typeof textToDraft>['draft']) => d.ingredients.map((i) => `${i.amount ?? ''}${i.rangeMin ? '~' : ''} ${i.unit} ${i.name}`.trim());
+const ing = (d: ReturnType<typeof textToDraft>['draft']) => d.ingredients.map((i) => `${i.amount ?? ''}${i.rangeMin ? '~' : ''} ${i.unit} ${i.name}${i.note ? ` (${i.note})` : ''}`.trim());
 const asRecipe = (d: ReturnType<typeof textToDraft>['draft'], servings = 2): Recipe => ({ id: 'x', title: d.title, servings, ingredients: d.ingredients.map(({ issues: _i, raw: _r, ...x }) => x), steps: d.steps, category: '', mealTypes: [], tags: [], favorite: false, createdAt: 1, updatedAt: 1 });
 
 describe('Textimport: vollständig strukturiertes ChatGPT-Rezept (Markdown, Emojis, Abschnitte)', () => {

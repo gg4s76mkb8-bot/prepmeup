@@ -1,7 +1,7 @@
 /**
  * End-to-End: „Aus Text erstellen“ – Menü, Text einfügen (Zwischenablage), gemeinsame Rezeptanalyse
  * (ChatGPT-Markdown, Tabellen, Fließtext, Salat ohne Portionen), „Entwurf prüfen“ mit nur fehlenden Angaben,
- * Nährwertabgleich, Speichern, iPad und Harbor Blue.
+ * Nährwertabgleich, Speichern, Tränchentorte (Gruppen, Stücke, Zeiten, Nährwerte laut Vorlage, Neustart), iPad und Harbor Blue.
  *
  *   npx expo export --platform web && node e2e/textimport.e2e.js   # optional: SHOTS=/pfad
  */
@@ -112,7 +112,7 @@ const num = (s) => Number(String(s).replace(/\./g, '').match(/(\d+(?:,\d+)?)/)[1
   const items = await id('import-check-list').innerText();
   check(/Glutenfrei.*laut Text.*prüfen/.test(items) && !/Portionen|Rezeptart|Menge fehlt/.test(items), 'Nur Unklares: „Glutenfrei“ laut Text prüfen (Backpulver) – Portionen, Kategorie, Mengen sind erkannt');
   const meta = (await id('import-meta').innerText()).replace(/\s+/g, ' ');
-  check(meta.includes('2 Portionen') && meta.includes('20 Min.'), `2 Portionen und 20 Min. übernommen (${meta})`);
+  check(meta.includes('2 Portionen') && meta.includes('5 Min. Zubereitung') && meta.includes('15 Min. Kochen'), `2 Portionen, 5 Min. Zubereitung und 15 Min. Kochen übernommen (${meta})`);
   check((await id('import-kind-breakfast').getAttribute('aria-checked')) === 'true' || (await id('import-kind-breakfast').getAttribute('aria-selected')) === 'true', 'Kategorie Frühstück übernommen');
   check((await id('import-ingredients-toggle').innerText()).includes('6 Zutaten erkannt') && (await page.locator('[data-testid^="import-name-"]').count()) === 0, 'Vollständige Zutaten: zugeklappt, „6 Zutaten erkannt“');
   check((await id('import-steps-toggle').innerText()).includes('5 Schritte erkannt') && (await id('import-step-0').count()) === 0, 'Zubereitung: zugeklappt, „5 Schritte erkannt“');
@@ -192,6 +192,102 @@ const num = (s) => Number(String(s).replace(/\./g, '').match(/(\d+(?:,\d+)?)/)[1
   check(!/Portionen festlegen/.test(await id('import-sheet').innerText()), 'Nach Bestätigung verschwindet „Portionen festlegen“');
   await id('import-cancel').click();
   await page.waitForTimeout(300);
+
+  // ── 6b. Verbindlicher Regressionstest: Tränchentorte (Gruppen, Stücke, Backform, Zeiten, Nährwerte laut Vorlage) ──
+  await openTextImport();
+  await id('import-text-menu').click();
+  await id('import-text-input').fill(FX('traenchentorte.txt'));
+  await id('import-text-create').click();
+  await id('import-review').waitFor();
+  await page.waitForTimeout(300);
+  const on = async (t) => (await id(t).getAttribute('aria-checked')) === 'true';
+  check((await id('import-title').inputValue()) === 'Tränchentorte mit Mandarinen und Baiser', 'Torte: Titel');
+  check((await on('import-kind-cake')) && (await on('import-kind-dessert')), 'Torte: Kategorien Kuchen und Dessert');
+  const tMeta = (await id('import-meta').innerText()).replace(/\s+/g, ' ');
+  check(tMeta.includes('1 Kuchen · 12 Stücke') && (await id('import-servings').count()) === 0, `Torte: 1 Kuchen · 12 Stücke, keine Portionsfrage (${tMeta})`);
+  check((await id('import-bakeware').innerText()) === 'Springform 26 cm', 'Torte: Springform 26 cm');
+  const tTimes = await id('import-times').innerText();
+  check(/ca\. 50 Min\. Zubereitung/.test(tTimes) && /70 Min\. Backen/.test(tTimes) && /Auskühlen/.test(tTimes), `Torte: Zeiten (${tTimes})`);
+  const tTemps = await id('import-temps').innerText();
+  check(tTemps.includes('180 °C Ober-/Unterhitze') && tTemps.includes('160 °C Heißluft'), `Torte: beide Temperaturen mit Heizart (${tTemps})`);
+  check(!/Portionen festlegen|Glutenfrei|Laktosefrei|Vegan/.test(await status()), `Torte: keine Portionsfrage, keine automatischen Ernährungslabels („${await status()}“)`);
+  check(!(await on('import-diet-glutenFree')) && !(await on('import-diet-lactoseFree')) && !(await on('import-diet-vegan')), 'Torte: glutenfrei/laktosefrei/vegan nicht gesetzt');
+  if (!(await page.locator('[data-testid^="import-name-"]').count())) await id('import-ingredients-toggle').click();
+  const groupTexts = async () => (await page.locator('[data-testid^="import-group-head-"]').allInnerTexts()).map((x) => x.split('\n')[0].trim());
+  const groupSizes = () => page.evaluate(() => [...document.querySelectorAll('[data-testid^="import-group-"]')].filter((e) => /^import-group-\d+$/.test(e.dataset.testid)).map((g) => { let n = 0; let el = g.nextElementSibling; while (el && !/^import-group-\d+$/.test(el.dataset.testid || '')) { if ((el.dataset.testid || '').startsWith('import-ing-')) n++; el = el.nextElementSibling; } return n; }));
+  check((await id('import-ingredients-toggle').innerText()).includes('17 Zutaten erkannt'), 'Torte: 17 Zutaten');
+  check(JSON.stringify(await groupTexts()) === JSON.stringify(['Für den Knetteig', 'Für die Quarkfüllung', 'Für das Baiser']), `Torte: drei Gruppen als Zwischenüberschriften (${(await groupTexts()).join(' | ')})`);
+  check(JSON.stringify(await groupSizes()) === '[6,9,2]', `Torte: 6 / 9 / 2 Positionen (${JSON.stringify(await groupSizes())})`);
+  const tNames = (await page.locator('[data-testid^="import-name-"]').allInnerTexts()).join(' | ');
+  check(/Backpulver\s+gestrichen/.test(tNames) && /Ei\s+Größe M/.test(tNames) && /Mandarinen\s+285 g Abtropfgewicht/.test(tNames), 'Torte: Zusätze (gestrichen, Größe M, Abtropfgewicht) dezent am Namen');
+  check(!/Springform|Zubereitung|Backzeit|kcal|Nährwerte|Kategorien/.test(tNames), 'Torte: keine Überschriften, Zeiten oder Nährwerte als Zutaten');
+  check((await id('import-steps-toggle').innerText()).includes('6 Schritte erkannt'), 'Torte: 6 vollständige Schritte');
+  await shot('98-torte-entwurf');
+  // Gruppe umbenennen und verschieben
+  await id('import-group-head-2').click();
+  await id('import-group-name-2').fill('Für das Baiser-Topping');
+  await id('import-group-name-2').press('Enter');
+  await page.waitForTimeout(200);
+  check((await groupTexts())[2] === 'Für das Baiser-Topping', 'Gruppe umbenannt');
+  await id('import-group-up-2').click();
+  await page.waitForTimeout(200);
+  check(JSON.stringify(await groupTexts()) === JSON.stringify(['Für den Knetteig', 'Für das Baiser-Topping', 'Für die Quarkfüllung']), 'Gruppe nach oben verschoben');
+  await id('import-group-down-1').click();
+  await page.waitForTimeout(200);
+  check((await groupTexts())[2] === 'Für das Baiser-Topping', 'Gruppe zurück nach unten verschoben');
+  // einzelne Zutat in eine andere Gruppe verschieben und zurück
+  const firstIng = (await page.locator('[data-testid^="import-amount-"]').first().getAttribute('data-testid')).replace('import-amount-', '');
+  await id(`import-amount-${firstIng}`).click();
+  await id(`import-ing-groups-${firstIng}`).waitFor();
+  await id(`import-ing-group-1-${firstIng}`).click();
+  await page.waitForTimeout(200);
+  check(JSON.stringify(await groupSizes()) === '[5,10,2]', `Zutat in „Quarkfüllung“ verschoben (${JSON.stringify(await groupSizes())})`);
+  await id(`import-ing-group-0-${firstIng}`).click();
+  await page.waitForTimeout(200);
+  check(JSON.stringify(await groupSizes()) === '[6,9,2]', 'und zurück in den Knetteig');
+  await id(`import-amount-${firstIng}`).click();
+  // neue Gruppe anlegen (mit erster leerer Zutat) und wieder entfernen
+  await id('import-add-group').click();
+  await page.waitForTimeout(200);
+  check((await page.locator('[data-testid^="import-group-name-"]').count()) === 1, '„Zutatengruppe hinzufügen“: Name direkt eingebbar');
+  await page.locator('[data-testid^="import-group-name-"]').fill('Für die Deko');
+  await page.locator('[data-testid^="import-group-name-"]').press('Enter');
+  await page.waitForTimeout(200);
+  check((await groupTexts()).includes('Für die Deko'), 'Neue Gruppe „Für die Deko“');
+  await page.locator('[data-testid^="import-amount-remove-"]').last().click();
+  await page.waitForTimeout(200);
+  check(!(await groupTexts()).includes('Für die Deko'), 'Leere Gruppe verschwindet mit ihrer letzten Zutat');
+  // Nährwerte laut Rezeptvorlage: gesamt und pro Stück, plausibel
+  await id('import-nutrition-fold-toggle').click();
+  await page.waitForTimeout(200);
+  const sg = await id('import-source-gesamt').innerText();
+  const sp = await id('import-source-portion').innerText();
+  check(/Gesamt: 4\.530 kcal · 118 g Eiweiß/.test(sg) && /Pro Stück: 378 kcal · 9,8 g Eiweiß/.test(sp) && (await id('import-source-warn').count()) === 0, `Nährwerte laut Vorlage getrennt und plausibel (${sg} / ${sp})`);
+  await id('import-source-nutrition').scrollIntoViewIfNeeded();
+  await shot('99-torte-naehrwerte');
+  await id('import-save').click();
+  await id('recipe-detail').waitFor({ timeout: 5000 });
+  const torte = (await recipes()).find((r) => r.title.startsWith('Tränchentorte'));
+  const byG = (g) => torte.ingredients.filter((i) => i.group === g).length;
+  check(torte.pieces === 12 && torte.servings === 12 && torte.bakeware.form === 'Springform' && torte.bakeware.size === '26 cm', 'Gespeichert: 12 Stücke, Springform 26 cm');
+  check(torte.times.prep === 50 && torte.times.bake === 70 && torte.times.cool === true && torte.temps.length === 2 && /70 Min/.test(torte.bakeTime), 'Gespeichert: Zeiten und Temperaturen');
+  check(torte.ingredients.length === 17 && byG('Für den Knetteig') === 6 && byG('Für die Quarkfüllung') === 9 && byG('Für das Baiser-Topping') === 2, 'Gespeichert: 17 Zutaten in 3 Gruppen');
+  check(torte.ingredients.find((i) => i.name === 'Ei').note === 'Größe M' && torte.steps.length === 6, 'Gespeichert: Zusätze und 6 Schritte');
+  check(torte.sourceNutrition.total.kcal === 4530 && torte.sourceNutrition.perServing.kcal === 378 && !!torte.sourceNutrition.basis, 'Gespeichert: Nährwerte laut Vorlage');
+  check(torte.kinds.includes('cake') && torte.kinds.includes('dessert'), 'Gespeichert: Kuchen und Dessert');
+  // nach erneutem Öffnen der App: alles da
+  await page.reload();
+  await id('today-screen').waitFor();
+  await id('tab-rezepte').click();
+  await id(`recipe-${torte.id}`).click();
+  await id('recipe-detail').waitFor();
+  check((await page.locator('[data-testid^="detail-group-"]').allInnerTexts()).join('|') === 'Für den Knetteig|Für die Quarkfüllung|Für das Baiser-Topping', 'Nach Neustart: Gruppen als Zwischenüberschriften');
+  check((await id('detail-portions').innerText()).includes('12 Stücke') && (await id('detail-bakeware').innerText()).includes('Springform 26 cm') && /50 Min\. Zubereitung/.test(await id('detail-prep').innerText()), 'Nach Neustart: Stücke, Backform, Zubereitungszeit');
+  check(/70 Min/.test(await id('detail-bake').innerText()) && /Heißluft/.test(await id('detail-bake').innerText()), 'Nach Neustart: Backzeit und Temperaturen');
+  check((await page.locator('[data-testid^="ing-note-"]').count()) >= 5, 'Nach Neustart: Zusätze an den Zutaten');
+  await id('detail-group-0').scrollIntoViewIfNeeded();
+  await shot('100-torte-rezept');
+  await id('back').click();
 
   // ── 7. iPad + Harbor Blue ──
   await id('tab-profil').click();

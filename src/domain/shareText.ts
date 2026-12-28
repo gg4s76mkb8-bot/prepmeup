@@ -1,6 +1,6 @@
 import { DAY_LONG, addDays, cookDayLabel, fmtDate, weekLabel } from './dates';
 import { amountText, batchFactor, isBatch, scaleBatch } from './quantity';
-import { CAKE_LABEL, CAKE_PIECES, isCake, normalizeCake } from './cake';
+import { cakeLabel, cakePieces, isCake, normalizeCake } from './cake';
 import { scaleIngredients } from './nutrition';
 import { weekSummary } from './planner';
 import { storageText } from './mealprep';
@@ -18,12 +18,17 @@ export function recipeShareText(r: Recipe, servings = r.servings, _profile?: Pro
   const cake = isCake(r);
   if (cake) {
     r = normalizeCake(r);
-    servings = CAKE_PIECES;
+    servings = cakePieces(r);
   }
   out.push('');
   const batch = isBatch(r);
-  out.push(`ZUTATEN (${cake ? `für ${CAKE_LABEL}` : batch ? amountText(r, servings) : `für ${fmtNum(servings, 1)} Portion${servings === 1 ? '' : 'en'}`})`);
-  for (const i of batch ? scaleBatch(r.ingredients, batchFactor(r, servings)) : scaleIngredients(r, servings)) out.push(`• ${noFixedAmount(i.unit) ? fmtIngredientLine(i) : `${i.amount !== undefined ? `${fmtAmount(i.amount, i.unit, i.rangeMin)} ` : ''}${i.name}`}`);
+  out.push(`ZUTATEN (${cake ? `für ${cakeLabel(r)}` : batch ? amountText(r, servings) : `für ${fmtNum(servings, 1)} Portion${servings === 1 ? '' : 'en'}`})`);
+  const list = batch ? scaleBatch(r.ingredients, batchFactor(r, servings)) : scaleIngredients(r, servings);
+  list.forEach((i, k) => {
+    // Zutatengruppen als Zwischenzeile („Für den Knetteig:“)
+    if (list.some((x) => x.group) && (k === 0 || (list[k - 1].group ?? '') !== (i.group ?? ''))) out.push(`${i.group || 'Weitere Zutaten'}:`);
+    out.push(`• ${noFixedAmount(i.unit) ? fmtIngredientLine(i) : `${i.amount !== undefined ? `${fmtAmount(i.amount, i.unit, i.rangeMin)} ` : ''}${i.name}`}${i.note ? ` (${i.note})` : ''}`);
+  });
   if (r.steps.length) {
     out.push('');
     out.push('ZUBEREITUNG');

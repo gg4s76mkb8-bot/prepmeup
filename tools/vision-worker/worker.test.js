@@ -107,3 +107,39 @@ test('abgelehnte oder unvollständige Antwort ⇒ verständliche Meldung statt k
   assert.match((await res.json()).error, /nicht ausgewertet/);
   modelReply = () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(FAKE) }] });
 });
+
+const FAKE_TEXT = {
+  recipe: true,
+  title: 'Tränchentorte',
+  categories: ['Kuchen', 'Dessert'],
+  yield: '1 Springform (26 cm), 12 Stücke',
+  times: ['Zubereitung: ca. 50 Minuten'],
+  temperatures: ['180 °C Ober-/Unterhitze'],
+  groups: [{ name: 'Für den Knetteig', ingredients: [{ amount: '150', unit: 'g', name: 'Weizenmehl', note: null }] }],
+  steps: ['Mehl sieben.'],
+  nutrition: [{ scope: 'pro Stück', text: '378 kcal' }],
+  description: null,
+  storage: null,
+  notes: [],
+};
+
+test('Textanalyse: Text + Anweisung + Schema gehen an das Modell, gegliedertes Ergebnis zurück', async () => {
+  modelReply = () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(FAKE_TEXT) }] });
+  const res = await call({ text: 'Tränchentorte\nZutaten für den Knetteig\n150 g Weizenmehl' });
+  assert.equal(res.status, 200);
+  assert.deepEqual((await res.json()).result, FAKE_TEXT);
+  const sent = lastBody.body;
+  assert.match(sent.system, /Erfinde nichts/);
+  assert.equal(sent.output_config.format.schema.required.includes('groups'), true);
+  assert.match(sent.messages[0].content[0].text, /<rezepttext>\nTränchentorte/);
+  assert.equal(sent.messages[0].content.some((c) => c.type === 'image'), false);
+  modelReply = () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(FAKE) }] });
+});
+
+test('Textanalyse: leer oder zu lang ⇒ 400, ohne Anmeldung ⇒ 401', async () => {
+  lastBody = undefined;
+  assert.equal((await call({ text: '  ' })).status, 400);
+  assert.equal((await call({ text: 'x'.repeat(30001) })).status, 400);
+  assert.equal((await call({ text: 'Kuchen' }, { auth: null })).status, 401);
+  assert.equal(lastBody, undefined);
+});

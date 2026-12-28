@@ -123,6 +123,47 @@ export interface RecipeNutr {
   /** Bilanz vorläufig, weil Werte fehlen */
   provisional: boolean;
   micro: Micro[];
+  /** Werte laut Rezeptvorlage (Berechnung aus den Zutaten unvollständig, Zutaten seit dem Import unverändert) */
+  fromSource: NutrKey[];
+}
+
+/** Fingerabdruck der Zutaten: Nährwerte laut Vorlage gelten nur, solange er gleich bleibt. */
+export const ingredientBasis = (ings: Pick<Ingredient, 'name' | 'amount' | 'unit' | 'foodId'>[]): string =>
+  ings.map((i) => `${i.name.trim().toLowerCase()}|${i.amount ?? ''}|${i.unit}|${i.foodId ?? ''}`).join(';');
+
+const SOURCE_KEYS = ['kcal', 'protein', 'carbs', 'fat', 'fiber'] as const;
+/** Nährwerte laut Vorlage pro Portion/Stück (aus „pro Stück“ oder gesamt ÷ Portionen) */
+export function sourcePerServing(src: NonNullable<Recipe['sourceNutrition']>, servings: number): Partial<Record<(typeof SOURCE_KEYS)[number], number>> {
+  const out: Partial<Record<(typeof SOURCE_KEYS)[number], number>> = {};
+  for (const k of SOURCE_KEYS) {
+    const v = src.perServing?.[k] ?? (src.total?.[k] !== undefined ? src.total[k]! / Math.max(1, servings) : undefined);
+    if (v !== undefined && Number.isFinite(v)) out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * Plausibilität der Vorlage: Gesamtwerte ÷ Stückzahl ≈ Angabe pro Stück (±12 %), Energie ≈ 4/4/9 kcal je g (±25 %).
+ * Liefert kurze Hinweise; leer = stimmig.
+ */
+export function checkSourceNutrition(src: NonNullable<Recipe['sourceNutrition']>, servings: number): string[] {
+  const out: string[] = [];
+  const t = src.total;
+  const p = src.perServing;
+  if (t && p) {
+    for (const k of SOURCE_KEYS) {
+      if (t[k] === undefined || p[k] === undefined) continue;
+      const per = t[k]! / Math.max(1, servings);
+      if (Math.abs(per - p[k]!) > Math.max(k === 'kcal' ? 15 : 1.5, per * 0.12)) out.push(`${NUTR_LABEL[k]}: gesamt ÷ ${servings} ≠ Angabe pro Stück`);
+    }
+  }
+  for (const v of [p, t]) {
+    if (!v || v.kcal === undefined || v.protein === undefined || v.carbs === undefined || v.fat === undefined) continue;
+    const est = v.protein * 4 + v.carbs * 4 + v.fat * 9;
+    if (Math.abs(est - v.kcal) > Math.max(30, v.kcal * 0.25)) out.push('Energie passt nicht zu Protein, Kohlenhydraten und Fett');
+    break;
+  }
+  return out;
 }
 
 /**
@@ -159,6 +200,19 @@ export function recipeNutrition(recipe: Recipe): RecipeNutr {
     total = { ...total, protein: perServing.protein * servings, kcal: perServing.kcal * servings };
   }
   if (recipe.ingredients.length === 0) NUTR_KEYS.forEach((k) => k !== 'protein' && k !== 'kcal' && unknown.add(k));
+  // Vorlage nur dort, wo die Berechnung unvollständig ist – und nur für die importierten Zutaten
+  const fromSource: NutrKey[] = [];
+  const src = recipe.sourceNutrition;
+  if (src && src.basis === ingredientBasis(recipe.ingredients)) {
+    const ps = sourcePerServing(src, servings);
+    for (const k of SOURCE_KEYS) {
+      if (!unknown.has(k) || ps[k] === undefined || (k === 'protein' && manualProtein) || (k === 'kcal' && m?.kcal !== undefined)) continue;
+      perServing[k] = ps[k]!;
+      total = { ...total, [k]: ps[k]! * servings };
+      unknown.delete(k);
+      fromSource.push(k);
+    }
+  }
   return {
     total,
     perServing,
@@ -166,8 +220,9 @@ export function recipeNutrition(recipe: Recipe): RecipeNutr {
     unknown: NUTR_KEYS.filter((k) => unknown.has(k)),
     estimated,
     manualProtein,
-    provisional: !manualProtein && (missing.length > 0 || recipe.ingredients.length === 0),
+    provisional: !manualProtein && !fromSource.includes('protein') && (missing.length > 0 || recipe.ingredients.length === 0),
     micro: [...micro],
+    fromSource,
   };
 }
 

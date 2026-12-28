@@ -7,7 +7,7 @@
  *   Spätere Änderungen am Produkt oder Rezept ändern frühere Einträge nicht.
  * - Fehlende Werte sind „unbekannt“ (nicht 0); Summen werden dann als unvollständig gekennzeichnet.
  */
-import { CAKE_PIECES, isCake } from './cake';
+import { cakePieces, isCake } from './cake';
 import { recipeNutrition } from './nutrition';
 import type { Recipe, Slot } from './types';
 
@@ -116,7 +116,7 @@ export const isCompleteProduct = (p: Pick<Product, 'name' | 'per100'>) => !!p.na
 export function recipeBasis(r: Recipe): DiaryNutr {
   const rn = recipeNutrition(r);
   // Kuchen sind fest auf 12 Stücke normalisiert: 1 Stück = 1/12 der Gesamtnährwerte
-  const per = isCake(r) ? scaleAll(rn.total as unknown as Record<string, number>, 1 / CAKE_PIECES) : (rn.perServing as unknown as Record<string, number>);
+  const per = isCake(r) ? scaleAll(rn.total as unknown as Record<string, number>, 1 / cakePieces(r)) : (rn.perServing as unknown as Record<string, number>);
   const m = r.manualPerServing;
   const out: DiaryNutr = {};
   for (const k of DIARY_KEYS) {

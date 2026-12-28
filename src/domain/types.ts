@@ -89,6 +89,32 @@ export interface Ingredient {
   rangeMin?: number;
   /** Nutzer hat bestätigt: Produkt ist als „glutenfrei“ gekennzeichnet (z. B. Hafer, Brühe) */
   glutenFreeConfirmed?: boolean;
+  /** Zutatengruppe („Für den Knetteig“, „Für die Quarkfüllung“) – leer = ohne Gruppe */
+  group?: string;
+}
+
+/** Nährwerte, wie sie in der Rezeptvorlage stehen */
+export interface SourceNutrValues {
+  kcal?: number;
+  protein?: number;
+  carbs?: number;
+  fat?: number;
+  fiber?: number;
+}
+
+/** Zeitangaben in Minuten, wie in der Vorlage angegeben – nichts wird geschätzt */
+export interface RecipeTimes {
+  prep?: number;
+  cook?: number;
+  bake?: number;
+  /** einzelne Backphasen, wenn mehrere genannt sind (z. B. 60 + 10 Min. für das Baiser) */
+  bakeParts?: number[];
+  rest?: number;
+  /** Abkühlen: Minuten oder „erforderlich, Dauer nicht angegeben“ (true) */
+  cool?: number | true;
+  total?: number;
+  /** Angaben sind ungefähr („ca.“) */
+  approx?: boolean;
 }
 
 export interface Recipe {
@@ -113,6 +139,19 @@ export interface Recipe {
   sourceUrl?: string;
   /** Lagerhinweis (Kühlschrank, Einfrieren, Haltbarkeit) */
   storage?: string;
+  /** Stückzahl bei Kuchen/Torten laut Vorlage (z. B. 12 oder 16) – Standard 12 */
+  pieces?: number;
+  /** Backform laut Vorlage („Springform“, „26 cm“) */
+  bakeware?: { form: string; size?: string };
+  /** Zeiten laut Vorlage (Zubereitung, Backen, Ruhen, Abkühlen) */
+  times?: RecipeTimes;
+  /** Backtemperaturen mit Heizart („180 °C Ober-/Unterhitze“, „160 °C Heißluft“) */
+  temps?: { c: number; mode?: string }[];
+  /**
+   * Nährwerte laut Rezeptvorlage: gesamt und/oder pro Portion bzw. Stück. Sie gelten nur für die Zutaten zum
+   * Zeitpunkt des Imports (basis); wo die Berechnung aus den Zutaten vollständig ist, hat sie Vorrang.
+   */
+  sourceNutrition?: { total?: SourceNutrValues; perServing?: SourceNutrValues; basis: string };
   /** kurze Beschreibung aus der Quelle (z. B. Einleitung eines eingefügten Rezepttexts) */
   description?: string;
   /** Rezeptidee aus reinem Link – Zutaten/Schritte noch nicht ergänzt */

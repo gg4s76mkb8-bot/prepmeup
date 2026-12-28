@@ -217,6 +217,9 @@ export const FOODS: Food[] = [
   f('feta', 'Feta', KR, 'dairy', [17, 265, 21, 0.5, 0], '#F5F2E6', { aliases: ['schafskäse', 'hirtenkäse'], pack: { amount: 200, unit: 'g' }, histamine: 'avoid', histamineNote: 'gereifter Käse', allergens: ['milk'], micro: ['calcium'], dairy: 'animal', state: 'verzehrfertig' }),
   f('mozzarella', 'Mozzarella', KR, 'dairy', [18, 250, 19, 1, 0], '#FBFAF4', { pack: { amount: 125, unit: 'g' }, allergens: ['milk'], micro: ['calcium'], dairy: 'animal', state: 'verzehrfertig' }),
   f('parmesan', 'Parmesan', KR, 'dairy', [33, 400, 29, 0, 0], '#F0DFA8', { aliases: ['hartkäse', 'grana padano', 'bergkäse', 'gouda', 'emmentaler', 'cheddar'], histamine: 'avoid', histamineNote: 'lang gereifter Käse', allergens: ['milk'], micro: ['calcium'], dairy: 'animal', state: 'verzehrfertig' }),
+  // Eigelb und Eiweiß getrennt: sehr unterschiedliche Nährwerte (Eigelb fettreich, Eiweiß fast fettfrei)
+  f('eigelb', 'Eigelb', KR, 'protein', [16, 330, 28, 0.3, 0], '#F2B632', { pieceG: 18, aliases: ['eigelb', 'eidotter', 'dotter', 'egg yolk'], allergens: ['eggs'], micro: ['b12', 'vitD'], histamineNote: 'bei Verträglichkeit' }),
+  f('eiweiss', 'Eiweiß', KR, 'protein', [11, 48, 0.2, 0.7, 0], '#FBF7EE', { pieceG: 33, aliases: ['eiweiß', 'eiweiss', 'eiklar', 'egg white'], allergens: ['eggs'], histamineNote: 'Eiklar kann Histamin freisetzen – bei Verträglichkeit' }),
   f('ei', 'Eier', KR, 'protein', [12.5, 145, 10, 0.7, 0], '#F6C343', { pieceG: 55, aliases: ['ei', 'eier', 'egg', 'eggs'], pack: { amount: 10, unit: 'Stück' }, allergens: ['eggs'], micro: ['b12', 'vitD'], histamineNote: 'bei Verträglichkeit' }),
   f('hummus', 'Hummus', KR, 'other', [7.5, 260, 20, 14, 6], '#D9BE8C', { density: 1.0, pack: { amount: 200, unit: 'g' }, histamine: 'check', histamineNote: 'Hülsenfrüchte, Zitrone und Sesam – individuell prüfen', allergens: ['sesame'], state: 'verzehrfertig' }),
   // Fleisch & Fisch
@@ -270,6 +273,8 @@ export const FOODS: Food[] = [
   f('schokolade', 'Zartbitterschokolade / Schokostückchen', NS, 'other', [6.5, 560, 36, 46, 9], '#4A2C21', { aliases: ['schokolade', 'zartbitterschokolade', 'bitterschokolade', 'zartbitter', 'schokoladenstückchen', 'schokostückchen', 'schokodrops', 'schokotropfen', 'schokoraspel', 'chocolate chips', 'chocolate', 'kuvertüre', 'zartbitterkuvertüre', 'dunkle schokolade'], composite: true, addedSugar: true, gluten: 'check', histamine: 'check', histamineNote: CANDIDATE, micro: ['iron', 'magnesium'], pack: { amount: 100, unit: 'g' } }),
   f('vollmilchschokolade', 'Vollmilchschokolade', NS, 'other', [7.5, 535, 30, 57, 3], '#7B4A2E', { aliases: ['vollmilchschokolade', 'milchschokolade', 'vollmilchkuvertüre', 'weiße schokolade', 'vollmilch schokodrops'], dairy: 'animal', lactose: 'high', composite: true, addedSugar: true, gluten: 'check', histamine: 'check', histamineNote: CANDIDATE, pack: { amount: 100, unit: 'g' } }),
   f('backpulver', 'Backpulver', NS, 'spice', [0, 100, 0, 25, 0], '#F4F4F0', { aliases: ['weinsteinbackpulver', 'natron'], gluten: 'check' }),
+  f('puddingpulver', 'Puddingpulver', NS, 'other', [0.3, 350, 0.1, 85, 0], '#F3E2A9', { aliases: ['vanillepuddingpulver', 'vanille puddingpulver', 'puddingpulver vanille', 'schokopuddingpulver', 'sahnepuddingpulver', 'vanillepudding pulver'], gluten: 'check' }),
+  f('mandarinen_dose', 'Mandarinen (Dose)', KH, 'fruit', [0.6, 62, 0.1, 14, 0.9], '#F5A13A', { aliases: ['mandarinen dose', 'mandarinen aus der dose', 'mandarin orangen'], micro: ['vitC'], histamine: 'check', histamineNote: CANDIDATE + ' (Zitrusfrucht)' }),
   f('vanillezucker', 'Vanillezucker', NS, 'other', [0, 400, 0, 100, 0], '#F7F1E1', { aliases: ['vanillinzucker', 'bourbon vanillezucker', 'bourbon-vanillezucker'], addedSugar: true }),
   f('vanilleextrakt', 'Vanilleextrakt', NS, 'spice', [0, 290, 0, 13, 0], '#6B4A2B', { density: 0.88, aliases: ['vanilleextrakt', 'vanille extrakt', 'vanillepaste', 'vanilleschote', 'vanille'], histamine: 'check', histamineNote: 'Extrakt enthält meist Alkohol – individuell prüfen' }),
   f('backaroma', 'Backaroma', NS, 'spice', [0, 0, 0, 0, 0], '#E9D8B4', { density: 1, generic: true, aliases: ['aroma', 'backaroma', 'bittermandelaroma', 'rumaroma', 'zitronenaroma', 'butter vanille aroma'], histamine: 'check', histamineNote: 'Zusatzstoffe – Zutatenliste prüfen' }),
@@ -296,7 +301,7 @@ export const FOODS: Food[] = [
 
   // Ergänzung 3.0 – Familie, Brotdose, Ereignisse
   f('sonnenblumenoel', 'Sonnenblumenöl', OS, 'fat', [0, 884, 100, 0, 0], '#F2D46B', { density: 0.92, aliases: ['sonnenblumenöl', 'sunflower oil'], pack: { amount: 1000, unit: 'ml' }, state: 'verzehrfertig' }),
-  f('rapsoel', 'Rapsöl', OS, 'fat', [0, 884, 100, 0, 0], '#E8C84A', { density: 0.92, aliases: ['rapsöl', 'pflanzenöl', 'rapeseed oil'], pack: { amount: 1000, unit: 'ml' }, micro: ['omega3'], state: 'verzehrfertig' }),
+  f('rapsoel', 'Rapsöl', OS, 'fat', [0, 884, 100, 0, 0], '#E8C84A', { density: 0.92, aliases: ['rapsöl', 'pflanzenöl', 'speiseöl', 'sonnenblumenöl', 'rapeseed oil'], pack: { amount: 1000, unit: 'ml' }, micro: ['omega3'], state: 'verzehrfertig' }),
   f('butter', 'Butter', KR, 'fat', [0.7, 741, 83, 0.6, 0], '#F6E3A0', { density: 0.9, aliases: ['butter'], pack: { amount: 250, unit: 'g' }, allergens: ['milk'], dairy: 'animal', lactose: 'low', state: 'verzehrfertig' }),
   f('gouda', 'Gouda (jung)', KR, 'dairy', [25, 356, 27, 0, 0], '#F3CF6A', { aliases: ['gouda', 'gauda', 'käse', 'scheibenkäse', 'butterkäse', 'geriebener käse', 'reibekäse'], pack: { amount: 250, unit: 'g' }, allergens: ['milk'], dairy: 'animal', lactose: 'low', histamine: 'avoid', histamineNote: 'gereifter Käse', micro: ['calcium'], state: 'verzehrfertig' }),
   f('frischkaese', 'Frischkäse', KR, 'dairy', [6, 230, 21, 3.5, 0], '#FBF6EC', { density: 1, aliases: ['frischkäse', 'cream cheese'], pack: { amount: 200, unit: 'g' }, allergens: ['milk'], dairy: 'animal', state: 'verzehrfertig' }),
@@ -365,6 +370,8 @@ for (const x of FOODS) {
 const UNIT_G: Record<string, Partial<Record<import('./types').Unit, number>>> = {
   backpulver: { Päckchen: 15 },
   vanillezucker: { Päckchen: 8 },
+  puddingpulver: { Päckchen: 37 },
+  mandarinen_dose: { Dose: 175 },
   tomatendose: { Dose: 400 },
   kichererbsen: { Dose: 240 },
   kidneybohnen: { Dose: 240 },

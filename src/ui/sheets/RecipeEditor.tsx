@@ -5,7 +5,8 @@ import { AmountFixCard } from '../AmountFix';
 import { Moments, cleanMoments, inMoments, momentLabel, suggestMoments } from '../../domain/moments';
 import { autoOccasions, autoTypes } from '../../domain/momentFit';
 import { isBatch } from '../../domain/quantity';
-import { CAKE_LABEL, CAKE_PIECES } from '../../domain/cake';
+import { cakeLabel, cakePieces } from '../../domain/cake';
+import { groupIngredients, groupNames, newGroupName } from '../../domain/ingredientGroups';
 import { Ionicons } from '@expo/vector-icons';
 import { keepImportedPhoto, savePhoto } from '../../media/photos';
 import { RecipePhoto } from '../RecipePhoto';
@@ -43,9 +44,32 @@ interface EditIng {
   /** optionale Größe je Einheit: „1 Päckchen = 15 g“ */
   sizeAmount: string;
   sizeUnit: 'g' | 'ml';
+  /** Zutatengruppe („Für den Knetteig“) und Zusatz („gestrichen“, „Größe M“) */
+  group?: string;
+  note?: string;
 }
 
 /** Ganze Zahlen, Dezimalzahlen und Brüche („½“, „1/2“, „1 1/2“) */
+/** Zutaten ohne Gruppe zuerst, danach die Gruppen in der Reihenfolge ihres ersten Auftretens */
+/** Name einer Zutatengruppe als dezente Zwischenüberschrift – direkt umbenennbar (übernommen beim Verlassen) */
+function GroupNameInput({ name, first, onRename, testID }: { name: string; first: boolean; onRename: (to: string) => void; testID: string }) {
+  const [v, setV] = useState(name);
+  const commit = () => v.trim() !== name && onRename(v);
+  return (
+    <TextInput
+      testID={testID}
+      value={v}
+      onChangeText={setV}
+      onBlur={commit}
+      onSubmitEditing={commit}
+      placeholder="Weitere Zutaten"
+      placeholderTextColor={C.muted}
+      accessibilityLabel="Name der Zutatengruppe"
+      style={{ fontFamily: FONT[700], fontSize: 14, color: C.muted, paddingTop: first ? 4 : 14, paddingBottom: 4, borderTopWidth: first ? 0 : 1, borderTopColor: C.line }}
+    />
+  );
+}
+const sortGroups = (list: EditIng[]): EditIng[] => groupIngredients(list).flatMap((g) => g.items);
 const toNum = (s: string): number | undefined => parseAmount(s);
 const numStr = (n?: number) => (n === undefined ? '' : String(Math.round(n * 100) / 100).replace('.', ','));
 /** Mengen in Küchenmaßen als Bruch vorbelegen (0,5 Päckchen → ½) */
@@ -122,7 +146,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   const steps = useMemo(() => stepItems.map((x) => x.text), [stepItems]);
   const [open, setOpen] = useState<string | null>(null);
   const [ings, setIngs] = useState<EditIng[]>(() =>
-    (draft?.ingredients ?? existing?.ingredients ?? []).map((i: Ingredient & { issues?: string[] }) => ({
+    sortGroups((draft?.ingredients ?? existing?.ingredients ?? []).map((i: Ingredient & { issues?: string[] }) => ({
       id: i.id,
       name: i.name,
       amount: noFixedAmount(i.unit) ? '' : amountStr(i.amount, i.unit, i.rangeMin),
@@ -135,7 +159,9 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       kcal: numStr(i.kcalPer100),
       issues: i.issues ?? [],
       gfConfirmed: i.glutenFreeConfirmed,
-    })),
+      group: i.group,
+      note: i.note,
+    }))),
   );
   const [tried, setTried] = useState(false);
   // genau eine Zutat bzw. ein Schritt geöffnet; Bereiche aufklappbar
@@ -148,6 +174,17 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   const undo = useUndo('editor-undo');
   const newIng = (p: Partial<EditIng> = {}): EditIng => ({ id: uid('i'), name: '', amount: '', unit: 'g', manualFood: false, protein: '', kcal: '', issues: [], sizeAmount: '', sizeUnit: 'g', ...p });
 
+  // Zutat in eine Gruppe verschieben (Reihenfolge: Gruppe zusammenhängend)
+  const setGroup = (id: string, group: string | undefined) => setIngs((cur) => {
+    const it = cur.find((x) => x.id === id);
+    if (!it) return cur;
+    const rest = cur.filter((x) => x.id !== id);
+    const last = rest.map((x) => x.group ?? '').lastIndexOf(group ?? '');
+    const out = [...rest];
+    out.splice(last >= 0 ? last + 1 : out.length, 0, { ...it, group });
+    return sortGroups(out);
+  });
+  const renameGroup = (from: string, to: string) => setIngs((cur) => cur.map((x) => ((x.group ?? '') === from ? { ...x, group: to.trim() || undefined } : x)));
   const update = (id: string, patch: Partial<EditIng>) =>
     setIngs((cur) =>
       cur.map((i) => {
@@ -178,6 +215,8 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
         proteinPer100: toNum(i.protein),
         kcalPer100: toNum(i.kcal),
         glutenFreeConfirmed: i.gfConfirmed || undefined,
+        group: i.group?.trim() || undefined,
+        note: i.note?.trim() || undefined,
       }));
     const mp = toNum(manualP);
     const mk = toNum(manualK);
@@ -187,7 +226,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       title: title.trim(),
       photoUri,
       // Rezeptmenge: interne Bezugsgröße bleibt erhalten (neue Rezepte: 1) – keine Personenzahl nötig
-      servings: cake ? CAKE_PIECES : (servings ?? existing?.servings ?? 1),
+      servings: cake ? cakePieces(existing) : (servings ?? existing?.servings ?? 1),
       amountModel: modelChoice,
       moments: cleanMoments(moments),
       presentation: presText.trim() || presPhotos.length ? { text: presText.trim() || undefined, photos: presPhotos.length ? presPhotos : undefined } : undefined,
@@ -216,6 +255,12 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
           ? existing.swap
           : undefined,
       storage: existing?.storage,
+      // Angaben aus der Rezeptvorlage bleiben erhalten (Stückzahl, Backform, Zeiten, Temperaturen, Nährwerte laut Vorlage)
+      pieces: existing?.pieces,
+      bakeware: existing?.bakeware,
+      times: existing?.times,
+      temps: existing?.temps,
+      sourceNutrition: existing?.sourceNutrition,
       description: existing?.description,
       notes: notes.length ? notes : undefined,
       importInfo: existing?.importInfo ?? (draft ? { from: draft.from ?? 'instagram', taken: draft.taken, missing: draft.missing, site: draft.site } : undefined),
@@ -556,7 +601,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
               </Text>
             ) : cake ? (
               <View testID="editor-cake-pieces" style={{ gap: 2 }}>
-                <Text style={[F.body, F.num, { fontFamily: FONT[600], color: C.navy }]}>{CAKE_LABEL}</Text>
+                <Text style={[F.body, F.num, { fontFamily: FONT[600], color: C.navy }]}>{cakeLabel(existing)}</Text>
                 <Text style={[F.tiny, { color: C.muted }]}>Zutaten für den ganzen Kuchen</Text>
               </View>
             ) : servings === undefined ? (
@@ -635,6 +680,23 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
             const gl = asIng ? glutenOf({ ...asIng, glutenFreeConfirmed: undefined }) : undefined;
             const extra = (
               <>
+                <TextInput
+                  testID={`ing-note-${idx}`}
+                  value={i.note ?? ''}
+                  onChangeText={(v) => setIngs((cur) => cur.map((x) => (x.id === i.id ? { ...x, note: v } : x)))}
+                  placeholder="Zusatz, z. B. gestrichen, Größe M"
+                  placeholderTextColor={C.placeholder}
+                  accessibilityLabel="Zusatz zur Zutat"
+                  style={inputSm}
+                />
+                <Row gap={6} testID={`ing-groups-${idx}`} style={{ alignItems: 'center' }}>
+                  <Text style={[F.tiny, { color: C.muted }]}>Gruppe</Text>
+                  {groupNames(ings).length > 0 && <Chip label="Ohne" selected={!i.group} onPress={() => setGroup(i.id, undefined)} />}
+                  {groupNames(ings).map((g, gi) => (
+                    <Chip key={g} testID={`ing-group-${idx}-${gi}`} label={g} selected={i.group === g} onPress={() => setGroup(i.id, g)} />
+                  ))}
+                  <Chip testID={`ing-group-new-${idx}`} icon="add" label="Neue Gruppe" onPress={() => setGroup(i.id, newGroupName(ings))} />
+                </Row>
                 {LOOSE_UNITS.includes(i.unit) &&
                   (() => {
                     const known = unitConversion(i.unit, food);
@@ -681,10 +743,14 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
                 )}
               </>
             );
+            const head = groupNames(ings).length > 0 && (idx === 0 || (ings[idx - 1].group ?? '') !== (i.group ?? ''));
             return (
+              <React.Fragment key={i.id}>
+              {head && (
+                <GroupNameInput testID={`editor-group-${idx}`} name={i.group ?? ''} first={idx === 0} onRename={(to) => renameGroup(i.group ?? '', to)} />
+              )}
               <IngLine
-                key={i.id}
-                first={idx === 0}
+                first={idx === 0 || head}
                 innerRef={jumpRef(`ing-${i.id}`)}
                 testID={`ing-${idx}`}
                 amountTestID={`ing-row-${idx}`}
@@ -741,6 +807,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
                   {extra}
                 </AmountFixCard>
               </IngLine>
+              </React.Fragment>
             );
           })}
           <AddLink

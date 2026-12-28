@@ -16,7 +16,7 @@ import { PageQuality, mergeShots } from './ocrText';
 import { fixUmlauts } from './umlauts';
 import { structureScreenshotText } from './recipeText';
 import { WebDraft, draftFromText } from './webImport';
-import { TextInfo, prepareRecipeText } from './textImport';
+import { TextGroup, TextInfo, prepareRecipeText } from './textImport';
 
 /** ein gelesenes Bild */
 export interface ScanPage {
@@ -284,6 +284,12 @@ export function textToDraft(text: string, sourceUrl?: string, photo?: string): {
   const draft = draftFromText(rest, sourceUrl, photo);
   if (info.title && (!draft.title || draft.title !== info.title) && !/^\d/.test(info.title)) draft.title = info.title;
   if (info.servings && !draft.servings) draft.servings = info.servings;
+  // Zeiten, Temperaturen und Menge aus der strukturierten Analyse haben Vorrang vor der Zeilensuche
+  const t = info.times;
+  if (t.prep !== undefined) extras.prepMinutes = t.prep;
+  if (t.total !== undefined) extras.totalMinutes = t.total;
+  if (t.bake !== undefined) extras.bakeTime = `${t.approx ? 'ca. ' : ''}${t.bake} Min.${t.bakeParts && t.bakeParts.length > 1 ? ` (${t.bakeParts.join(' + ')} Min.)` : ''}`;
+  if (info.temps.length) extras.temperature = info.temps.map((x) => `${x.c} °C${x.mode ? ` ${x.mode}` : ''}`).join(', ');
   // Zeitaufwand nur aus ausdrücklichen Angaben (Gesamt- vor Arbeitszeit), sonst aus dem Text
   draft.minutes = extras.totalMinutes ?? extras.prepMinutes ?? draft.minutes;
   // nur Fließtext ohne Überschriften (Kochbuch, Notiz): Sätze mit Handlung sind die Zubereitung
@@ -311,8 +317,37 @@ export function textToDraft(text: string, sourceUrl?: string, photo?: string): {
       draft.missing = draft.missing.filter((m) => m !== 'Zutaten');
     }
   }
+  // nummerierte Schritte aus der Vorlage bleiben ganz: lange Schritte nicht in Einzelsätze zerlegen
+  const numbered = prep.core.split('\n').map((l) => l.match(/^\d+\.\s+(.*)$/)?.[1]).filter((x): x is string => !!x);
+  if (numbered.length >= 2 && draft.steps.length > numbered.length && draft.steps.every((st) => numbered.some((n) => n.includes(st)))) {
+    draft.steps = numbered.filter((n) => draft.steps.some((st) => n.includes(st)));
+    draft.taken = draft.taken.map((x) => (/ Schritte$/.test(x) ? `${draft.steps.length} Schritte` : x));
+  }
+  assignGroups(draft.ingredients, info.groups);
   draft.ingredients = dedupeIngredients(draft.ingredients);
   return { draft, extras };
+}
+
+const normLine = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+/**
+ * Zutatengruppen aus der Analyse den erkannten Zutaten zuordnen: über die Originalzeile, in Textreihenfolge.
+ * Zutaten ohne passende Zeile bleiben in der Gruppe davor.
+ */
+export function assignGroups(ings: DraftIngredient[], groups: TextGroup[]): void {
+  if (!groups.length) return;
+  const lines = groups.flatMap((g) => g.lines.map((l) => ({ g: g.name, n: normLine(l) })));
+  let pos = 0;
+  let cur = groups[0].name;
+  for (const ing of ings) {
+    const n = normLine(ing.raw || ing.name);
+    let hit = -1;
+    for (let k = pos; k < lines.length && hit < 0; k++) if (n && (lines[k].n === n || lines[k].n.includes(n) || n.includes(lines[k].n))) hit = k;
+    if (hit >= 0) {
+      cur = lines[hit].g;
+      pos = hit + 1;
+    }
+    if (cur) ing.group = cur;
+  }
 }
 
 /**
@@ -321,7 +356,8 @@ export function textToDraft(text: string, sourceUrl?: string, photo?: string): {
  * Gleiche Zutat mit anderer Menge bleibt erhalten (z. B. Zucker für Teig und Belag).
  */
 export function dedupeIngredients(list: DraftIngredient[]): DraftIngredient[] {
-  const key = (i: DraftIngredient) => i.name.toLowerCase().replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  // je Zutatengruppe: „1 Päckchen Vanillinzucker“ im Teig und in der Füllung sind zwei Positionen
+  const key = (i: DraftIngredient) => `${i.group ?? ''}|${i.name.toLowerCase().replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim()}`;
   const withAmount = new Set(list.filter((i) => i.amount !== undefined).map(key));
   const seen = new Set<string>();
   return list.filter((i) => {

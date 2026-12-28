@@ -1,7 +1,8 @@
 import { allPhotos, mainPhoto, photoList, recipePhotos } from '../../domain/photos';
 import { PhotoChain } from '../RecipePhoto';
 import { useRules } from '../people';
-import { CAKE_LABEL, CAKE_PIECES, isCake,} from '../../domain/cake';
+import { cakeLabel, cakePieces, isCake } from '../../domain/cake';
+import { hasGroups } from '../../domain/ingredientGroups';
 import { AltOption, applyAlternatives, profileVerdict } from '../../domain/alternatives';
 import { originalOf, swapSuggestions, withSwap, withSwaps } from '../../domain/swaps';
 import { CAT_LABEL, DIET_CATS, KINDS, KIND_LABEL, classifyRecipe, confirmedCategories, confirmedLabels, dietOfTag, kindsOf } from '../../domain/classify';
@@ -86,7 +87,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
   // Kuchen: fest 1 Kuchen = 12 Stücke, Zutaten für den ganzen Kuchen (keine Portionsanpassung)
   const cake = isCake(r);
   const batch = isBatch(r);
-  const sv = cake ? CAKE_PIECES : batch ? batchServings(r, factor) : servings;
+  const sv = cake ? cakePieces(r) : batch ? batchServings(r, factor) : servings;
   const scaled = cake ? shown.ingredients : batch ? scaleBatch(shown.ingredients, factor) : scaleIngredients(shown, servings);
   const chk = checkRecipe(r, rules);
   const save = (x: Recipe) => (isFamilyRecipe ? upsertFam(x) : store.upsertRecipe(x));
@@ -174,10 +175,28 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
         ) : null}
         {!r.isIdea && <ConfirmedCats cats={confirmedCategories(cats)} testID="detail-cats" />}
         <Row gap={18} style={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          {r.minutes ? (
+          {r.minutes && !r.times?.prep ? (
             <Row gap={6} style={{ alignItems: 'center' }}>
               <Ionicons name="time-outline" size={19} color={C.navy} />
               <Text style={[F.body, F.num]}>{r.minutes} Min.</Text>
+            </Row>
+          ) : null}
+          {r.times?.prep ? (
+            <Row gap={6} style={{ alignItems: 'center' }} testID="detail-prep">
+              <Ionicons name="hourglass-outline" size={19} color={C.navy} />
+              <Text style={[F.body, F.num]}>{`${r.times.approx ? 'ca. ' : ''}${r.times.prep} Min. Zubereitung`}</Text>
+            </Row>
+          ) : null}
+          {r.bakeware ? (
+            <Row gap={6} style={{ alignItems: 'center' }} testID="detail-bakeware">
+              <Ionicons name="ellipse-outline" size={19} color={C.navy} />
+              <Text style={[F.body, F.num]}>{[r.bakeware.form, r.bakeware.size].filter(Boolean).join(' ')}</Text>
+            </Row>
+          ) : null}
+          {r.times?.cool || r.times?.rest ? (
+            <Row gap={6} style={{ alignItems: 'center' }} testID="detail-cool">
+              <Ionicons name="snow-outline" size={19} color={C.navy} />
+              <Text style={[F.body, F.num]}>{[r.times.rest && `${r.times.rest} Min. Ruhen`, r.times.cool && (r.times.cool === true ? 'Auskühlen lassen' : `${r.times.cool} Min. Auskühlen`)].filter(Boolean).join(' · ')}</Text>
             </Row>
           ) : null}
           {r.bakeTime || r.temperature ? (
@@ -190,7 +209,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
             <Row gap={6} style={{ alignItems: 'center' }}>
               <Ionicons name={cake ? 'pie-chart-outline' : batch ? 'albums-outline' : 'people-outline'} size={19} color={C.navy} />
               <Text style={[F.body, F.num]} testID="detail-portions">
-                {cake ? CAKE_LABEL : batch ? (factor === 2 ? 'Doppelte Rezeptmenge' : 'Originalmenge') : `${fmtNum(servings, 1)} ${servings === 1 ? 'Portion' : 'Portionen'}`}
+                {cake ? cakeLabel(r) : batch ? (factor === 2 ? 'Doppelte Rezeptmenge' : 'Originalmenge') : `${fmtNum(servings, 1)} ${servings === 1 ? 'Portion' : 'Portionen'}`}
               </Text>
             </Row>
           )}
@@ -243,21 +262,30 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
             <Text style={F.h3}>Zutaten</Text>
           </View>
         ) : r.isIdea && !r.ingredients.length ? null : (
-          <SectionTitle title="Zutaten" sub={cake ? `für den ganzen Kuchen (${CAKE_PIECES} Stücke)` : `für ${fmtNum(servings, 1)} Portionen`} />
+          <SectionTitle title="Zutaten" sub={cake ? `für den ganzen Kuchen (${cakePieces(r)} Stücke)` : `für ${fmtNum(servings, 1)} Portionen`} />
         )}
         {altSuggestions.length > 0 && <AltToggle on={altMode} onPress={() => { setAltMode(!altMode); setOpenAlt(undefined); }} />}
-        {scaled.map((i) => {
+        {scaled.map((i, idx) => {
           const ing = ingredientNutrition(i);
+          // Zutatengruppe als dezente Zwischenüberschrift („Für den Knetteig“)
+          const head = hasGroups(scaled) && (idx === 0 || (scaled[idx - 1].group ?? '') !== (i.group ?? '')) ? i.group || 'Weitere Zutaten' : undefined;
           const alt = altFor[i.id];
           const picked = chosen(i.id);
           const hints = r.isIdea ? [] : mergeHints(picked?.props, ingredientHints(i, rules));
           return (
-            <View key={i.id} style={{ gap: S.sm, borderBottomWidth: 1, borderBottomColor: C.line, paddingBottom: 8 }} testID={`ing-${i.id}`}>
+            <React.Fragment key={i.id}>
+            {head && (
+              <Text testID={`detail-group-${idx}`} accessibilityRole="header" style={[F.small, { fontFamily: FONT[700], color: C.muted, paddingTop: idx ? S.sm : 0 }]}>
+                {head}
+              </Text>
+            )}
+            <View style={{ gap: S.sm, borderBottomWidth: 1, borderBottomColor: C.line, paddingBottom: 8 }} testID={`ing-${i.id}`}>
               <Row style={{ flexWrap: 'nowrap', alignItems: 'center' }}>
                 <Text style={[F.body, F.num, { fontFamily: FONT[700], minWidth: 90 }]}>{noFixedAmount(i.unit) ? '' : fmtAmount(i.amount, i.unit, i.rangeMin)}</Text>
                 <Text style={[F.body, { flex: 1 }]}>
                   {i.name}
                   {noFixedAmount(i.unit) && <Text testID={`ing-totaste-${i.id}`}>{` – ${TO_TASTE}`}</Text>}
+                  {i.note ? <Text style={[F.small, { color: C.muted }]} testID={`ing-note-${i.id}`}>{` (${i.note})`}</Text> : null}
                   {hints.length > 0 && (
                     <Text style={[F.small, { color: C.muted }]} testID={`ing-hint-${i.id}`}>
                       {'  '}
@@ -286,6 +314,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
                 />
               )}
             </View>
+            </React.Fragment>
           );
         })}
         {!isFamilyRecipe && r.swap && (

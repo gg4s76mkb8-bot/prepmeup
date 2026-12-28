@@ -1,5 +1,5 @@
 /**
- * Portionslogik für Kuchen: 1 Kuchen = 12 Stücke – fest.
+ * Portionslogik für Kuchen: 1 Kuchen = 12 Stücke (oder die Stückzahl laut Vorlage, z. B. 16).
  *
  * Gilt, sobald die Rezeptart „Kuchen“ automatisch erkannt oder manuell gewählt ist. Die Zutatenmengen
  * beschreiben immer den ganzen Kuchen und bleiben beim Umstellen unverändert; Nährwerte pro Stück sind
@@ -14,8 +14,13 @@ export const CAKE_LABEL = `1 Kuchen · ${CAKE_PIECES} Stücke`;
 /** Rezeptart „Kuchen“ gewählt bzw. erkannt (bestätigte Rezeptarten des Rezepts). */
 export const isCake = (r: Pick<Recipe, 'kinds'> | undefined): boolean => !!r?.kinds?.includes('cake');
 
-/** Portionszahl, mit der gerechnet wird: Kuchen immer 12 Stücke. */
-export const recipeServings = (r: Pick<Recipe, 'kinds' | 'servings'>): number => (isCake(r) ? CAKE_PIECES : Math.max(1, r.servings || 1));
+/** Stückzahl eines Kuchens: laut Vorlage (z. B. 16), sonst 12. */
+export const cakePieces = (r: Pick<Recipe, 'pieces'> | undefined): number => (r?.pieces && r.pieces >= 1 && r.pieces <= 64 ? Math.round(r.pieces) : CAKE_PIECES);
+/** „1 Kuchen · 12 Stücke“ */
+export const cakeLabel = (r?: Pick<Recipe, 'pieces'>): string => `1 Kuchen · ${cakePieces(r)} Stücke`;
+
+/** Portionszahl, mit der gerechnet wird: Kuchen in Stücken (Standard 12). */
+export const recipeServings = (r: Pick<Recipe, 'kinds' | 'servings' | 'pieces'>): number => (isCake(r) ? cakePieces(r) : Math.max(1, r.servings || 1));
 
 /** Bezeichnung einer Portion: „Stück“ bei Kuchen, sonst „Portion“. */
 export const portionWord = (r: Pick<Recipe, 'kinds'> | undefined, n = 1): string => (isCake(r) ? 'Stück' : n === 1 ? 'Portion' : 'Portionen');
@@ -25,13 +30,14 @@ export const portionWord = (r: Pick<Recipe, 'kinds'> | undefined, n = 1): string
  * Manuell festgelegte Nährwerte pro Portion werden so umgerechnet, dass die Gesamtwerte gleich bleiben.
  */
 export function normalizeCake<T extends Recipe>(r: T): T {
-  if (!isCake(r) || r.servings === CAKE_PIECES) return r;
+  const n = cakePieces(r);
+  if (!isCake(r) || r.servings === n) return r;
   const old = Math.max(1, r.servings || 1);
   const m = r.manualPerServing;
-  const k = old / CAKE_PIECES;
+  const k = old / n;
   return {
     ...r,
-    servings: CAKE_PIECES,
+    servings: n,
     manualPerServing: m ? { protein: m.protein === undefined ? undefined : m.protein * k, kcal: m.kcal === undefined ? undefined : m.kcal * k } : m,
   };
 }

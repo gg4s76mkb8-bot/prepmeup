@@ -16,7 +16,7 @@ describe('Bring!-Vorlage aus drei Screenshots', () => {
   });
 
   it('alle 10 Zutaten mit Mengen, ohne Dubletten aus der Überlappung', () => {
-    expect(d.ingredients.map((i) => [i.amount, i.amount === undefined ? undefined : i.unit, i.name, i.foodId])).toEqual([
+    expect(d.ingredients.map((i) => [i.amount, i.amount === undefined ? undefined : i.unit, i.note ? `${i.name} (${i.note})` : i.name, i.foodId])).toEqual([
       [100, 'g', 'Mehl', 'weizenmehl'],
       [100, 'g', 'Magerquark', 'magerquark'],
       [4, 'Stück', 'Eier', 'ei'],

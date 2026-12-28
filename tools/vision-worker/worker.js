@@ -1,5 +1,8 @@
 /**
- * Prepmeup – Rezept-Bilderkennung (Cloudflare Worker).
+ * Prepmeup – Rezept-Bilderkennung und Textanalyse (Cloudflare Worker).
+ *
+ * Zusätzlich gliedert er eingefügte Rezepttexte ({ text }) inhaltlich (Gruppen, Zeiten, Temperaturen, Nährwerte);
+ * die App prüft das Ergebnis mit derselben Analyse wie jeden anderen Text.
  *
  * Liest Rezeptfotos (Handschrift, Kochbuch, Rezeptkarte, Screenshot) mit einem multimodalen KI-Modell (Claude)
  * direkt aus dem Bild und liefert eine gegliederte, wortgetreue Fassung zurück. Die App bereitet sie mit
@@ -16,6 +19,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 const MAX_IMAGES = 6;
+const MAX_TEXT = 30000;
 const MAX_BYTES = 8 * 1024 * 1024;
 const DEFAULT_MODEL = 'claude-opus-5-6';
 const GOOGLE_JWKS = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
@@ -80,6 +84,70 @@ export const SCHEMA = {
   },
 };
 
+/** Textanalyse: eingefügter Rezepttext (ChatGPT, Notizen, Webseiten) – gegliedert, wortgetreu, ohne Ergänzungen */
+export const TEXT_PROMPT = `Du gliederst eingefügte Rezepttexte für die Rezept-App „Prepmeup“. Der Text kann aus ChatGPT, einer Notiz,
+einer Webseite oder einer Nachricht stammen: mit Markdown, Emojis, Tabellen, beliebigen Überschriften oder als Fließtext.
+Verstehe den Inhalt, nicht nur die Überschriften.
+
+Gliedern:
+- title: Name des Gerichts ohne Emojis und Einleitungssätze.
+- categories: genannte Rezeptkategorien wörtlich (z. B. „Kuchen“, „Dessert“, „Frühstück“) – nur wenn sie im Text stehen.
+- yield: Mengenangabe wie im Text („1 Springform (26 cm), 12 Stücke“, „4 Portionen“), sonst null.
+- times: Zeitangaben je Zeile mit Bezeichnung, wie im Text („Zubereitung: ca. 50 Minuten“, „Backzeit: ca. 60 Minuten plus 10 Minuten für das Baiser“,
+  „Anschließend vollständig auskühlen lassen“). Nichts addieren oder schätzen.
+- temperatures: Backtemperaturen mit Heizart wie im Text („180 °C Ober-/Unterhitze“, „160 °C Heißluft“).
+- groups: Zutatengruppen in Textreihenfolge. name wie im Text („Für den Knetteig“), null bei nur einer Liste ohne Namen.
+  Jede Zutat: amount wie geschrieben („1“, „2–3“, „½“) oder null, unit („g“, „ml“, „EL“, „TL“, „Päckchen“, „Dose“, „Prise“ …) oder null bei Stückzahl,
+  name ohne Zusätze, note mit Zusätzen („gestrichen“, „Größe M“, „285 g Abtropfgewicht“) oder null.
+  „Salz nach Gefühl/Geschmack“: amount null, unit „nach Gefühl“.
+- steps: Zubereitungsschritte vollständig und in Reihenfolge; ein nummerierter Schritt bleibt ein Schritt.
+- nutrition: jeder Nährwertblock einzeln mit scope „gesamt“, „pro Portion“ oder „pro Stück“ und den Werten wie im Text.
+- description, storage: kurze Beschreibung bzw. Aufbewahrung, wenn vorhanden.
+- notes: Tipps, Alternativen, Serviervorschläge, Meal-Prep-Hinweise.
+
+Regeln:
+- Erfinde nichts: keine Zutaten, Mengen, Zeiten, Portionen, Temperaturen oder Nährwerte, die nicht im Text stehen.
+- Übernimm Zahlen exakt wie im Text. Überschriften, Zeiten, Nährwerte und Sätze sind keine Zutaten.
+- Ist kein Rezept erkennbar, setze recipe auf false und lasse alle Listen leer.`;
+
+const strArr = { type: 'array', items: str };
+export const TEXT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['recipe', 'title', 'categories', 'yield', 'times', 'temperatures', 'groups', 'steps', 'nutrition', 'description', 'storage', 'notes'],
+  properties: {
+    recipe: { type: 'boolean' },
+    title: strOrNull,
+    categories: strArr,
+    yield: strOrNull,
+    times: strArr,
+    temperatures: strArr,
+    groups: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'ingredients'],
+        properties: {
+          name: strOrNull,
+          ingredients: {
+            type: 'array',
+            items: { type: 'object', additionalProperties: false, required: ['amount', 'unit', 'name', 'note'], properties: { amount: strOrNull, unit: strOrNull, name: str, note: strOrNull } },
+          },
+        },
+      },
+    },
+    steps: strArr,
+    nutrition: {
+      type: 'array',
+      items: { type: 'object', additionalProperties: false, required: ['scope', 'text'], properties: { scope: { type: 'string', enum: ['gesamt', 'pro Portion', 'pro Stück'] }, text: str } },
+    },
+    description: strOrNull,
+    storage: strOrNull,
+    notes: strArr,
+  },
+};
+
 // ── Firebase-ID-Token prüfen (RS256, Schlüssel von Google, Ergebnis kurz zwischengespeichert) ──
 let jwksCache = { url: '', at: 0, keys: [] };
 const b64url = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
@@ -109,30 +177,42 @@ async function verifyIdToken(token, env) {
   return claims.sub;
 }
 
-/** Anfrage an das Modell; liefert das gegliederte Ergebnis oder wirft einen Fehler mit deutscher Meldung */
-export async function readRecipe(images, env) {
+async function ask(env, { system, schema, content, what }) {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, ...(env.ANTHROPIC_BASE_URL ? { baseURL: env.ANTHROPIC_BASE_URL } : {}), maxRetries: 2 });
   const response = await client.beta.messages.create({
     model: env.VISION_MODEL || DEFAULT_MODEL,
     max_tokens: 16000,
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
-    output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
-    system: PROMPT,
-    messages: [
-      {
-        role: 'user',
-        content: [
-          ...images.map((img) => ({ type: 'image', source: { type: 'base64', media_type: img.type, data: img.data } })),
-          { type: 'text', text: images.length > 1 ? `Hier sind ${images.length} Bilder desselben Rezepts.` : 'Hier ist das Rezeptbild.' },
-        ],
-      },
-    ],
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
+    system,
+    messages: [{ role: 'user', content }],
   });
   if (response.stop_reason !== 'end_turn') {
     const why = { refusal: 'abgelehnt', max_tokens: 'zu lang', schema_enforcement_failed: 'unvollständig' }[response.stop_reason] || response.stop_reason;
-    throw Object.assign(new Error(`Bild konnte nicht ausgewertet werden (${why})`), { status: 502 });
+    throw Object.assign(new Error(`${what} konnte nicht ausgewertet werden (${why})`), { status: 502 });
   }
+  return response;
+}
+
+/** Text gliedern; liefert das gegliederte Ergebnis oder wirft einen Fehler mit deutscher Meldung */
+export async function readRecipeText(text, env) {
+  const response = await ask(env, { system: TEXT_PROMPT, schema: TEXT_SCHEMA, what: 'Text', content: [{ type: 'text', text: `<rezepttext>\n${text}\n</rezepttext>` }] });
+  const out = response.content.find((b) => b.type === 'text')?.text ?? '';
+  return { result: JSON.parse(out), model: response.model, usage: { input: response.usage.input_tokens, output: response.usage.output_tokens } };
+}
+
+/** Anfrage an das Modell; liefert das gegliederte Ergebnis oder wirft einen Fehler mit deutscher Meldung */
+export async function readRecipe(images, env) {
+  const response = await ask(env, {
+    system: PROMPT,
+    schema: SCHEMA,
+    what: 'Bild',
+    content: [
+      ...images.map((img) => ({ type: 'image', source: { type: 'base64', media_type: img.type, data: img.data } })),
+      { type: 'text', text: images.length > 1 ? `Hier sind ${images.length} Bilder desselben Rezepts.` : 'Hier ist das Rezeptbild.' },
+    ],
+  });
   const text = response.content.find((b) => b.type === 'text')?.text ?? '';
   return { result: JSON.parse(text), model: response.model, usage: { input: response.usage.input_tokens, output: response.usage.output_tokens } };
 }
@@ -168,6 +248,17 @@ export default {
       body = JSON.parse(new TextDecoder().decode(buf));
     } catch {
       return reply(400, { error: 'Ungültige Anfrage' });
+    }
+    // Textanalyse: eingefügter Rezepttext statt Bilder
+    if (typeof body?.text === 'string') {
+      const text = body.text.trim();
+      if (!text || text.length > MAX_TEXT) return reply(400, { error: `Text leer oder länger als ${MAX_TEXT} Zeichen` });
+      try {
+        return reply(200, await readRecipeText(text, env));
+      } catch (e) {
+        const status = e?.status === 502 ? 502 : e instanceof Anthropic.RateLimitError ? 429 : e instanceof Anthropic.APIError ? 502 : 500;
+        return reply(status, { error: status === 429 ? 'Gerade viele Anfragen – bitte gleich noch einmal versuchen' : e?.status === 502 ? e.message : 'Rezeptanalyse gerade nicht erreichbar' });
+      }
     }
     const images = Array.isArray(body?.images) ? body.images : [];
     if (!images.length || images.length > MAX_IMAGES) return reply(400, { error: `1 bis ${MAX_IMAGES} Bilder` });
