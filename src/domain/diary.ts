@@ -10,6 +10,7 @@
 import { cakePieces, isCake } from './cake';
 import { recipeNutrition } from './nutrition';
 import type { Recipe, Slot } from './types';
+import type { MealItem, MealValues } from './mealPhoto';
 
 export type DiaryKey = 'kcal' | 'protein' | 'carbs' | 'fat' | 'fiber';
 export const DIARY_KEYS: DiaryKey[] = ['kcal', 'protein', 'carbs', 'fat', 'fiber'];
@@ -53,9 +54,9 @@ export interface DiaryEntry {
   /** Kalendertag JJJJ-MM-TT */
   date: string;
   slot: Slot;
-  kind: 'product' | 'recipe';
+  kind: 'product' | 'recipe' | 'meal';
   label: string;
-  /** konsumierte Menge: g/ml bei Produkten, Portionen bzw. Kuchenstücke bei Rezepten */
+  /** konsumierte Menge: g/ml bei Produkten, Portionen bzw. Kuchenstücke bei Rezepten, gegessener Anteil (1 = alles) bei Fotomahlzeiten */
   amount: number;
   unit: AmountUnit;
   productId?: string;
@@ -68,6 +69,12 @@ export interface DiaryEntry {
   basis: DiaryNutr;
   /** Produkte in Portionen: Größe einer Portion in g/ml (basis bleibt pro 100 g/ml) */
   size?: number;
+  /** Fotomahlzeit: erkannte und bestätigte Bestandteile, Fotos, Hinweis – Grundlage beim Bearbeiten */
+  meal?: { items: MealItem[]; photos?: string[]; note?: string; dish?: string };
+  /** weitere Werte (Gemüse, Obst, Mikronährstoffe) für diesen Eintrag – fehlender Schlüssel = unbekannt */
+  extra?: MealValues;
+  /** weitere Werte der ganzen Mahlzeit (Anteil 1) – Grundlage beim Ändern des Anteils */
+  extraBasis?: MealValues;
   /** gelöscht (Löschvermerk): wird nicht mehr angezeigt oder gezählt und kann auf keinem Gerät wieder auftauchen */
   deletedAt?: number;
   createdAt: number;
@@ -132,6 +139,9 @@ export const recipeUnit = (r: Recipe): AmountUnit => (isCake(r) ? 'piece' : 'por
 /** Rezeptmengen in halben Schritten (auch halbe Kuchenstücke) */
 export const amountStep = (unit: AmountUnit) => (unit === 'portion' || unit === 'piece' ? 0.5 : unit === 'ml' ? 50 : 10);
 
+/** gegessener Anteil einer Fotomahlzeit */
+export const fmtShare = (s: number) => (s >= 1 ? 'ganze Portion' : s === 0.75 ? '¾ Portion' : s === 0.5 ? '½ Portion' : s === 0.25 ? '¼ Portion' : `${Math.round(s * 100)} % der Portion`);
+
 export function fmtAmount(amount: number, unit: AmountUnit): string {
   const n = String(Math.round(amount * 100) / 100).replace('.', ',');
   const half = amount === 0.5 ? '½' : amount % 1 === 0.5 ? `${Math.floor(amount)}½` : n;
@@ -142,6 +152,7 @@ export function fmtAmount(amount: number, unit: AmountUnit): string {
 
 /** Menge eines Eintrags, bei Produktportionen mit Größe („2 Portionen à 30 g“) */
 export function fmtEntryAmount(e: Pick<DiaryEntry, 'kind' | 'amount' | 'unit' | 'size' | 'basis'>, baseUnit: BaseUnit = 'g'): string {
+  if (e.kind === 'meal') return fmtShare(e.amount);
   const a = fmtAmount(e.amount, e.unit);
   return e.kind === 'product' && e.unit === 'portion' && e.size ? `${a} à ${String(e.size).replace('.', ',')} ${baseUnit}` : a;
 }
@@ -159,6 +170,7 @@ export function entryFactor(e: Pick<DiaryEntry, 'kind' | 'unit' | 'amount' | 'si
  */
 export function withAmount(e: DiaryEntry, amount: number, now = Date.now(), unit: AmountUnit = e.unit, size: number | undefined = e.size): DiaryEntry {
   const next: DiaryEntry = { ...e, amount, unit, nutr: scaleNutr(e.basis, entryFactor(e, amount, unit, size)), updatedAt: now };
+  if (e.extraBasis) next.extra = scaleValues(e.extraBasis, entryFactor(e, amount, unit, size));
   if (e.kind === 'product' && unit === 'portion' && size) next.size = size;
   else delete next.size;
   return next;
@@ -166,7 +178,7 @@ export function withAmount(e: DiaryEntry, amount: number, now = Date.now(), unit
 
 /** Einheiten, zwischen denen ein Eintrag wechseln kann (Rezepte: Portionen bzw. Stücke; Produkte: g/ml oder Portionen) */
 export function unitChoices(e: Pick<DiaryEntry, 'kind' | 'unit'>, baseUnit?: BaseUnit): AmountUnit[] {
-  if (e.kind === 'recipe') return [e.unit];
+  if (e.kind === 'recipe' || e.kind === 'meal') return [e.unit];
   const base = baseUnit ?? (e.unit === 'ml' ? 'ml' : 'g');
   return [base, 'portion'];
 }
@@ -186,6 +198,43 @@ export function productEntry(p: Product, amount: number, slot: Slot, date: strin
 export function recipeEntry(r: Recipe, amount: number, slot: Slot, date: string, id: string, plan?: DiaryEntry['plan'], now = Date.now()): DiaryEntry {
   const basis = recipeBasis(r);
   return { id, date, slot, kind: 'recipe', label: r.title, amount, unit: recipeUnit(r), recipeId: r.id, plan, nutr: scaleNutr(basis, amount), basis, createdAt: now, updatedAt: now };
+}
+
+const scaleValues = (v: MealValues, f: number): MealValues => {
+  const out: MealValues = {};
+  for (const [k, x] of Object.entries(v)) if (typeof x === 'number') out[k as keyof MealValues] = Math.round(x * f * 100) / 100;
+  return out;
+};
+
+/**
+ * Fotomahlzeit als Tagebucheintrag. `full`: Werte der ganzen fotografierten Mahlzeit; `share`: davon gegessen.
+ * Protein, Energie, Kohlenhydrate, Fett, Ballaststoffe laufen in die Tagesbilanz, Gemüse/Obst/Mikros in `extra`.
+ */
+export function mealEntry(
+  p: { id: string; date: string; slot: Slot; label: string; share: number; full: MealValues; meal: NonNullable<DiaryEntry['meal']>; plan?: DiaryEntry['plan']; createdAt?: number },
+  now = Date.now(),
+): DiaryEntry {
+  const basis: DiaryNutr = {};
+  for (const k of DIARY_KEYS) if (typeof p.full[k] === 'number') basis[k] = p.full[k];
+  const extraBasis: MealValues = {};
+  for (const [k, v] of Object.entries(p.full)) if (!(DIARY_KEYS as string[]).includes(k) && typeof v === 'number') extraBasis[k as keyof MealValues] = v;
+  return {
+    id: p.id,
+    date: p.date,
+    slot: p.slot,
+    kind: 'meal',
+    label: p.label,
+    amount: p.share,
+    unit: 'portion',
+    plan: p.plan,
+    nutr: scaleNutr(basis, p.share),
+    basis,
+    meal: p.meal,
+    extra: scaleValues(extraBasis, p.share),
+    extraBasis,
+    createdAt: p.createdAt ?? now,
+    updatedAt: now,
+  };
 }
 
 /** feste ID für „Als gegessen eintragen“: ein Planeintrag ergibt höchstens einen Tagebucheintrag */
@@ -209,6 +258,18 @@ export function daySum(entries: DiaryEntry[]): DaySum {
     }
   }
   return { total, incomplete: DIARY_KEYS.filter((k) => inc.has(k)), count: entries.length };
+}
+
+/** Gemüse, Obst und weitere Werte aus Fotomahlzeiten (und anderen Einträgen mit erfassten Zusatzwerten) */
+export function extraSum(entries: DiaryEntry[]): { values: MealValues; withExtra: number } {
+  const values: MealValues = {};
+  let withExtra = 0;
+  for (const e of entries) {
+    if (!e.extra) continue;
+    withExtra++;
+    for (const [k, v] of Object.entries(e.extra)) if (typeof v === 'number') values[k as keyof MealValues] = round1((values[k as keyof MealValues] ?? 0) + v);
+  }
+  return { values, withExtra };
 }
 
 export const entriesOn = (diary: Record<string, DiaryEntry>, date: string) =>

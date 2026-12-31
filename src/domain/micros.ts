@@ -184,3 +184,53 @@ export function micros100(foodId?: string): Micros | undefined {
 }
 
 export const hasMicroData = (foodId: string) => !!T[foodId];
+
+// ---------- Gesättigte Fettsäuren, Vitamin B12, Vitamin D ----------
+
+/** Weitere Werte je 100 g: gesättigte Fettsäuren g · Vitamin B12 µg · Vitamin D µg. `null` = je Produkt sehr verschieden (z. B. angereicherte Pflanzendrinks) ⇒ unbekannt */
+export type ExtraKey = 'satFat' | 'b12' | 'vitD';
+export const EXTRA_KEYS: ExtraKey[] = ['satFat', 'b12', 'vitD'];
+export const EXTRA_LABEL: Record<ExtraKey, string> = { satFat: 'Gesättigte Fettsäuren', b12: 'Vitamin B12', vitD: 'Vitamin D' };
+export const EXTRA_UNIT: Record<ExtraKey, 'g' | 'µg'> = { satFat: 'g', b12: 'µg', vitD: 'µg' };
+export const EXTRA_REF: Partial<Record<ExtraKey, number>> = { b12: 4, vitD: 20 };
+
+type XRow = [satFat: number, b12: number | null, vitD: number | null];
+const PLANT = (sat: number): XRow => [sat, 0, 0];
+const X: Record<string, XRow> = {
+  zucchini: PLANT(0.1), brokkoli: PLANT(0.1), blumenkohl: PLANT(0.1), kuerbis: PLANT(0.05), pastinake: PLANT(0.05), fenchel: PLANT(0.05),
+  gruenebohnen: PLANT(0.05), spinat: PLANT(0.06), paprika: PLANT(0.05), tomate: PLANT(0.03), aubergine: PLANT(0.03), gurke: PLANT(0.03),
+  karotte: PLANT(0.04), zwiebel: PLANT(0.02), knoblauch: PLANT(0.09), champignons: [0.05, 0, 0.2], salat: PLANT(0.03), suesskartoffel: PLANT(0.02),
+  kartoffel: PLANT(0.03), sauerkraut: PLANT(0.03), avocado: PLANT(2.1), banane: PLANT(0.1), apfel: PLANT(0.03), birne: PLANT(0.02),
+  heidelbeeren: PLANT(0.03), erdbeeren: PLANT(0.02), beeren: PLANT(0.03), zitrone: PLANT(0.04), orange: PLANT(0.02), petersilie: PLANT(0.1),
+  datteln: PLANT(0.03), skyr: [0.1, 0.5, 0], magerquark: [0.2, 0.8, 0], quark_lf: [0.2, 0.8, 0], huettenkaese: [2.7, 0.5, 0.02],
+  joghurt: [2.2, 0.4, 0.06], joghurt_lf: [2.2, 0.4, 0.06], sojajoghurt: [0.4, null, null], milch: [0.9, 0.4, 0.05], milch_lf: [0.9, 0.4, 0.05],
+  feta: [14.9, 1.7, 0.4], mozzarella: [11, 0.7, 0.4], parmesan: [19, 1.2, 0.5], ei: [3.1, 1.9, 2.9], hummus: PLANT(1.2),
+  haehnchen: [0.4, 0.4, 0.1], pute: [0.4, 0.5, 0.1], rind: [2, 2, 0.1], rinderhack: [2.1, 2.5, 0.1], lachs: [2.6, 3.2, 10], thunfisch: [0.3, 2.5, 2],
+  raeucherlachs: [1.7, 3, 8], garnelen: [0.2, 1.1, 0], schwein: [1.5, 0.6, 0.1], speck: [12, 0.7, 0.5], salami: [12, 1.2, 0.5],
+  tofu: PLANT(0.7), tempeh: PLANT(2), haferflocken: PLANT(1.2), haferflocken_gf: PLANT(1.2), hirse: PLANT(0.7), hirseflocken: PLANT(0.7),
+  reis: PLANT(0.2), quinoa: PLANT(0.7), vollkornnudeln: PLANT(0.3), buchweizenmehl: PLANT(0.6), reismehl: PLANT(0.4), mehl_gf: PLANT(0.3),
+  dinkelmehl: PLANT(0.3), weizenmehl: PLANT(0.2), vollkornbrot: PLANT(0.2), kichererbsen: PLANT(0.3), linsen: PLANT(0.2), kidneybohnen: PLANT(0.1),
+  mais: PLANT(0.2), tomatendose: PLANT(0.03), kokosmilch: PLANT(16), mandeln: PLANT(3.8), kuerbiskerne: PLANT(8.7), nuesse: PLANT(5),
+  erdnussmus: PLANT(10), chiasamen: PLANT(3.3), leinsamen: PLANT(3.7), hefeflocken: [0.5, null, 0], kakao: PLANT(12), schokolade: PLANT(24),
+  vollmilchschokolade: [19, 0.7, 0], backpulver: PLANT(0), vanillezucker: PLANT(0), vanilleextrakt: PLANT(0), backaroma: PLANT(0),
+  olivenoel: PLANT(14), tamari: PLANT(0), essig: PLANT(0), wein: PLANT(0), ahornsirup: PLANT(0), currypaste: PLANT(0.5), gemuesebruehe: PLANT(0),
+  gewuerz: PLANT(0), mandeldrink: [0.1, null, null], sojadrink: [0.3, null, null], hafermilch: [0.2, null, null], wasser: PLANT(0),
+  edamame: PLANT(0.6), sonnenblumenoel: PLANT(11), rapsoel: PLANT(7), butter: [51, 0.2, 1.2], gouda: [19, 1.9, 0.3], frischkaese: [15, 0.4, 0.2],
+  sahne: [19, 0.4, 0.6], sahne_lf: [19, 0.4, 0.6], kochcreme: [9, 0.3, 0.2], kokosjoghurt: [9, null, null], mandeljoghurt: [0.4, null, null],
+  putenaufschnitt: [0.5, 0.5, 0.1], kabeljau: [0.1, 1, 1.3], erbsen: PLANT(0.1), kohlrabi: PLANT(0.02), radieschen: PLANT(0.03),
+  weintrauben: PLANT(0.05), mandarine: PLANT(0.04), kiwi: PLANT(0.03), mango: PLANT(0.1), melone: PLANT(0.03), aprikose: PLANT(0.03),
+  kirschtomate: PLANT(0.03), brot_gf: PLANT(0.5), reiswaffeln: PLANT(0.6), nudeln_gf: PLANT(0.3), nudeln: PLANT(0.3), brot: PLANT(0.3),
+  amaranth: PLANT(1.5), honig: PLANT(0), zucker: PLANT(0), cashew: PLANT(8), erdnuesse: PLANT(7), sonnenblumenkerne: PLANT(4.5), sesam: PLANT(7),
+  jodsalz: PLANT(0), kartoffelpueree: PLANT(0.03), reis_gekocht: PLANT(0.1), gemuese_tk: PLANT(0.05),
+};
+
+/** Weitere Werte je 100 g; fehlender Schlüssel = unbekannt (nie 0) */
+export function extra100(foodId?: string): Partial<Record<ExtraKey, number>> | undefined {
+  const r = foodId ? X[foodId] : undefined;
+  if (!r) return undefined;
+  const out: Partial<Record<ExtraKey, number>> = { satFat: r[0] };
+  if (r[1] !== null) out.b12 = r[1];
+  if (r[2] !== null) out.vitD = r[2];
+  return out;
+}
+export const extraFoodIds = () => Object.keys(X);

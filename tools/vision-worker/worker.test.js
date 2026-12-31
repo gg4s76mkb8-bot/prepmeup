@@ -143,3 +143,32 @@ test('Textanalyse: leer oder zu lang ⇒ 400, ohne Anmeldung ⇒ 401', async () 
   assert.equal((await call({ text: 'Kuchen' }, { auth: null })).status, 401);
   assert.equal(lastBody, undefined);
 });
+
+const FAKE_MEAL = {
+  recognized: true,
+  reason: null,
+  dish: 'Lachs mit Kartoffeln und Brokkoli',
+  items: [
+    { name: 'Lachsfilet', grams: 150, grams_min: 130, grams_max: 170, preparation: 'gebraten', cooked: true, role: 'hauptbestandteil', visible: true, confidence: 'hoch', per100: { kcal: 210, protein: 22, carbs: 0, fat: 13, fiber: 0 } },
+    { name: 'Bratöl', grams: 5, grams_min: 0, grams_max: 10, preparation: null, cooked: false, role: 'fett', visible: false, confidence: 'niedrig', per100: { kcal: 880, protein: 0, carbs: 0, fat: 100, fiber: 0 } },
+  ],
+  questions: ['Wurde der Lachs mit Öl gebraten?'],
+};
+
+test('Mahlzeitenfoto: eigene Anweisung und eigenes Schema, Hinweis der Person geht mit, höchstens 4 Fotos', async () => {
+  modelReply = () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(FAKE_MEAL) }] });
+  const res = await call({ mode: 'meal', images: [img, img], note: 'Mit einem Esslöffel Olivenöl gebraten.' });
+  assert.equal(res.status, 200);
+  assert.deepEqual((await res.json()).result, FAKE_MEAL);
+  const sent = lastBody.body;
+  assert.match(sent.system, /Mahlzeiten/);
+  assert.match(sent.system, /NIE als items mit visible true/);
+  assert.equal(sent.output_config.format.schema.required.includes('items'), true);
+  assert.equal(sent.messages[0].content.filter((c) => c.type === 'image').length, 2);
+  assert.match(sent.messages[0].content.at(-1).text, /2 Fotos derselben Mahlzeit[\s\S]*<hinweis_der_person>\nMit einem Esslöffel Olivenöl gebraten\./);
+  assert.equal((await call({ mode: 'meal', images: Array(5).fill(img) })).status, 400);
+  lastBody = undefined;
+  assert.equal((await call({ mode: 'meal', images: [img] }, { auth: null })).status, 401);
+  assert.equal(lastBody, undefined);
+  modelReply = () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(FAKE) }] });
+});

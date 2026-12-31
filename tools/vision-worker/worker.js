@@ -4,6 +4,10 @@
  * Zusätzlich gliedert er eingefügte Rezepttexte ({ text }) inhaltlich (Gruppen, Zeiten, Temperaturen, Nährwerte);
  * die App prüft das Ergebnis mit derselben Analyse wie jeden anderen Text.
  *
+ * Mahlzeitenfotos ({ mode: 'meal', images, note? }): erkennt die einzelnen Bestandteile eines Tellers mit geschätzten
+ * Mengen, Zubereitung und Sichtbarkeit. Die Nährwerte berechnet die App aus ihrer Lebensmitteltabelle – das Modell
+ * liefert nur für unbekannte Lebensmittel grobe Richtwerte je 100 g, die die App als Schätzung kennzeichnet.
+ *
  * Liest Rezeptfotos (Handschrift, Kochbuch, Rezeptkarte, Screenshot) mit einem multimodalen KI-Modell (Claude)
  * direkt aus dem Bild und liefert eine gegliederte, wortgetreue Fassung zurück. Die App bereitet sie mit
  * derselben Kette auf wie alle anderen Quellen (Einheiten, Zutatenabgleich, Nährwerte).
@@ -83,6 +87,77 @@ export const SCHEMA = {
     transcription: str,
   },
 };
+
+/** Mahlzeitenfoto: Bestandteile, Mengen, Zubereitung – keine Nährwerttabelle, keine erfundenen Zutaten */
+export const MEAL_PROMPT = `Du analysierst Fotos von Mahlzeiten für das Ernährungstagebuch der App „Prepmeup“.
+Alle Bilder zeigen DIESELBE Mahlzeit (z. B. von oben und von der Seite). Ziel ist eine realistische Schätzung, keine Bewertung.
+
+Erkennen:
+- items: jeden erkennbaren Bestandteil einzeln, nicht nur den Namen des Gerichts. „Lachs mit Kartoffeln und Brokkoli“ sind drei items.
+  Zusammengesetzte Speisen (Lasagne, Curry, Eintopf, Bowl) in ihre sichtbaren Hauptbestandteile zerlegen, wenn sie erkennbar sind;
+  sonst als ein item mit dem Gerichtnamen.
+- name: übliche deutsche Bezeichnung des Lebensmittels, ohne Zubereitung („Lachsfilet“, „Kartoffeln“, „Brokkoli“, „Kräuterquark“).
+- grams: geschätzte essbare Menge in Gramm, so wie sie auf dem Teller liegt (gegart, ohne Knochen und Schale).
+  grams_min/grams_max: realistische Spanne. Orientiere dich an Tellergröße (ca. 26–28 cm), Besteck und typischen Portionen.
+- preparation: sichtbare Zubereitung („gebraten“, „gekocht“, „gedünstet“, „gebacken“, „gegrillt“, „roh“, „frittiert“) oder null, wenn nicht erkennbar.
+- cooked: true, wenn das Lebensmittel gegart ist.
+- role: „hauptbestandteil“, „beilage“, „gemuese“, „obst“, „sauce“ (auch Dip, Dressing), „fett“ (Öl, Butter), „getraenk“, „sonstiges“.
+- visible: true nur, wenn der Bestandteil im Bild zu sehen ist.
+- confidence: „hoch“, „mittel“ oder „niedrig“.
+- per100: grobe Richtwerte je 100 g (kcal, protein, carbs, fat, fiber) in der gezeigten Zubereitung – nur als Rückfallwert.
+
+Unsichtbares:
+- Bratöl, Butter, Zucker, Sahne in Saucen und ähnliche nicht sichtbare Zutaten NIE als items mit visible true angeben.
+  Ist ihre Verwendung wahrscheinlich (z. B. gebratener Fisch mit glänzender Oberfläche), nimm sie als item mit visible false,
+  confidence „niedrig“ und einer vorsichtigen Menge auf und stelle in questions eine kurze Rückfrage („Wurde der Lachs mit Öl gebraten?“).
+- questions: höchstens drei kurze Rückfragen zu relevanten Unsicherheiten (Fett, Sauce, Portion). Keine Fragen zu Offensichtlichem.
+
+Weiteres:
+- dish: kurzer Name der Mahlzeit („Lachs mit Kartoffeln und Brokkoli“).
+- note: Hinweise der Person (falls angegeben) haben Vorrang vor deiner Schätzung, z. B. „mit einem Esslöffel Olivenöl gebraten“ ⇒ Olivenöl 10 g, visible false, confidence „hoch“.
+- Ist keine Mahlzeit oder kein Lebensmittel erkennbar (Person, Landschaft, Dokument, zu dunkel, zu unscharf), setze recognized auf false,
+  reason mit einer kurzen deutschen Begründung und items leer.
+- Bewerte das Essen nicht und gib keine Diät- oder Gesundheitsratschläge.`;
+
+const numNull = { type: ['number', 'null'] };
+export const MEAL_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['recognized', 'reason', 'dish', 'items', 'questions'],
+  properties: {
+    recognized: { type: 'boolean' },
+    reason: strOrNull,
+    dish: strOrNull,
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'grams', 'grams_min', 'grams_max', 'preparation', 'cooked', 'role', 'visible', 'confidence', 'per100'],
+        properties: {
+          name: str,
+          grams: { type: 'number' },
+          grams_min: numNull,
+          grams_max: numNull,
+          preparation: strOrNull,
+          cooked: { type: 'boolean' },
+          role: { type: 'string', enum: ['hauptbestandteil', 'beilage', 'gemuese', 'obst', 'sauce', 'fett', 'getraenk', 'sonstiges'] },
+          visible: { type: 'boolean' },
+          confidence: { type: 'string', enum: ['hoch', 'mittel', 'niedrig'] },
+          per100: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['kcal', 'protein', 'carbs', 'fat', 'fiber'],
+            properties: { kcal: numNull, protein: numNull, carbs: numNull, fat: numNull, fiber: numNull },
+          },
+        },
+      },
+    },
+    questions: { type: 'array', items: str },
+  },
+};
+const MAX_MEAL_IMAGES = 4;
+const MAX_NOTE = 600;
 
 /** Textanalyse: eingefügter Rezepttext (ChatGPT, Notizen, Webseiten) – gegliedert, wortgetreu, ohne Ergänzungen */
 export const TEXT_PROMPT = `Du gliederst eingefügte Rezepttexte für die Rezept-App „Prepmeup“. Der Text kann aus ChatGPT, einer Notiz,
@@ -217,6 +292,21 @@ export async function readRecipe(images, env) {
   return { result: JSON.parse(text), model: response.model, usage: { input: response.usage.input_tokens, output: response.usage.output_tokens } };
 }
 
+/** Mahlzeitenfoto auswerten; liefert die erkannten Bestandteile oder wirft einen Fehler mit deutscher Meldung */
+export async function readMeal(images, note, env) {
+  const response = await ask(env, {
+    system: MEAL_PROMPT,
+    schema: MEAL_SCHEMA,
+    what: 'Foto',
+    content: [
+      ...images.map((img) => ({ type: 'image', source: { type: 'base64', media_type: img.type, data: img.data } })),
+      { type: 'text', text: `${images.length > 1 ? `Hier sind ${images.length} Fotos derselben Mahlzeit.` : 'Hier ist das Foto der Mahlzeit.'}${note ? `\n<hinweis_der_person>\n${note}\n</hinweis_der_person>` : ''}` },
+    ],
+  });
+  const text = response.content.find((b) => b.type === 'text')?.text ?? '';
+  return { result: JSON.parse(text), model: response.model, usage: { input: response.usage.input_tokens, output: response.usage.output_tokens } };
+}
+
 export default {
   async fetch(request, env) {
     const allowed = (env.ALLOWED_ORIGIN || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -261,8 +351,20 @@ export default {
       }
     }
     const images = Array.isArray(body?.images) ? body.images : [];
-    if (!images.length || images.length > MAX_IMAGES) return reply(400, { error: `1 bis ${MAX_IMAGES} Bilder` });
+    const meal = body?.mode === 'meal';
+    const max = meal ? MAX_MEAL_IMAGES : MAX_IMAGES;
+    if (!images.length || images.length > max) return reply(400, { error: `1 bis ${max} Bilder` });
     if (!images.every((i) => MEDIA.has(i?.type) && typeof i.data === 'string' && /^[A-Za-z0-9+/=]+$/.test(i.data))) return reply(400, { error: 'Ungültiges Bildformat' });
+    // Mahlzeitenfoto: Bestandteile und Mengen (Nährwerte rechnet die App)
+    if (meal) {
+      const note = typeof body.note === 'string' ? body.note.trim().slice(0, MAX_NOTE) : '';
+      try {
+        return reply(200, await readMeal(images, note, env));
+      } catch (e) {
+        const status = e?.status === 502 ? 502 : e instanceof Anthropic.RateLimitError ? 429 : e instanceof Anthropic.APIError ? 502 : 500;
+        return reply(status, { error: status === 429 ? 'Gerade viele Anfragen – bitte gleich noch einmal versuchen' : e?.status === 502 ? e.message : 'Fotoanalyse gerade nicht erreichbar' });
+      }
+    }
     try {
       return reply(200, await readRecipe(images, env));
     } catch (e) {

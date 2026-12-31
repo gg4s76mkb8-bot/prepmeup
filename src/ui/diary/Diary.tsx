@@ -52,6 +52,8 @@ import { FoodThumb } from '../FoodThumb';
 import { useAllRecipes } from '../people';
 import { C, F, FONT, R, S } from '../theme';
 import { useUi } from '../uiStore';
+import { DayInsightsCard } from './DayInsightsCard';
+import { MealPhotoFooter, MealPhotoPane, openMealPhoto, Thumb, useMealUi } from './MealPhoto';
 import { lookupBarcode, searchOnline } from './off';
 import { Scanner } from './Scanner';
 import { SwipeRow } from './SwipeRow';
@@ -67,7 +69,7 @@ export const slotByTime = (d = new Date()): Slot => {
   return m < 630 ? 'breakfast' : m < 870 ? 'lunch' : m < 1050 ? 'snack' : 'dinner';
 };
 
-type Mode = 'add' | 'scan' | 'found' | 'product' | 'amount' | 'slot';
+type Mode = 'add' | 'scan' | 'found' | 'product' | 'amount' | 'slot' | 'photo';
 interface DiaryUi {
   mode?: Mode;
   slot: Slot;
@@ -81,6 +83,9 @@ interface DiaryUi {
   plan?: DiaryEntry['plan'];
   editId?: string;
   note?: string;
+  /** Fotoanalyse: Woche und geplante Mahlzeiten von heute (Erkennung „Ist das die geplante Mahlzeit?“) */
+  week?: string;
+  meals?: DiaryMeal[];
   /** Zeitpunkt des Schließens – Tipps direkt danach (Doppeltipp) öffnen nichts Neues */
   closedAt: number;
   /** Aufruf aus der Tagebuchliste (Schutz vor dem zweiten Tipp eines Doppeltipps) */
@@ -92,7 +97,7 @@ export const useDiaryUi = create<DiaryUi>((set) => ({
   slot: 'breakfast',
   date: ymd(new Date()),
   closedAt: 0,
-  open: (p) => set((st) => (p.fromList && !st.mode && Date.now() - st.closedAt < 450 ? {} : { product: undefined, base: undefined, recipeId: undefined, amount: undefined, plan: undefined, editId: undefined, note: undefined, date: ymd(new Date()), ...p, fromList: undefined })),
+  open: (p) => set((st) => (p.fromList && !st.mode && Date.now() - st.closedAt < 450 ? {} : { product: undefined, base: undefined, recipeId: undefined, amount: undefined, plan: undefined, editId: undefined, note: undefined, week: undefined, meals: undefined, ...p, date: p.date ?? ymd(new Date()), fromList: undefined })),
   close: () => set({ mode: undefined, closedAt: Date.now() }),
 }));
 
@@ -143,12 +148,24 @@ export function DiarySection({ meals, week, proteinGoal, kcalGoal }: { meals: Di
         </View>
       </View>
 
+      <Pressable
+        testID="diary-photo"
+        accessibilityRole="button"
+        accessibilityLabel="Essen fotografieren – Mahlzeit per Foto erfassen"
+        onPress={() => openMealPhoto(slotByTime(), { week, meals })}
+        style={({ pressed }) => [{ minHeight: 60, borderRadius: R.lg, backgroundColor: C.navy, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 10, paddingHorizontal: 14 }, pressed && { opacity: 0.85 }]}
+      >
+        <Ionicons name="camera-outline" size={24} color={C.white} />
+        <Text style={{ fontFamily: FONT[700], fontSize: 17, color: C.white }} numberOfLines={1}>
+          Essen fotografieren
+        </Text>
+      </Pressable>
       <Row gap={S.md} style={{ flexWrap: 'nowrap' }}>
         <Pressable
           testID="diary-add"
           accessibilityRole="button"
           accessibilityLabel="Essen oder Getränk eintragen"
-          onPress={() => open({ mode: 'add', slot: slotByTime() })}
+          onPress={() => open({ mode: 'add', slot: slotByTime(), week, meals })}
           style={({ pressed }) => [{ flex: 1.15, minHeight: 60, borderRadius: R.lg, backgroundColor: C.pink, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6, paddingHorizontal: 10 }, pressed && { opacity: 0.85 }]}
         >
           <Ionicons name="add" size={22} color={C.ink} />
@@ -170,6 +187,7 @@ export function DiarySection({ meals, week, proteinGoal, kcalGoal }: { meals: Di
         </Pressable>
       </Row>
 
+      <DayInsightsCard entries={entries} meals={meals} week={week} />
       <Text style={F.h2} accessibilityRole="header">
         Ernährungstagebuch
       </Text>
@@ -203,7 +221,7 @@ export function useDeleteDiary() {
 }
 
 /** „Gegessen“-Markierung am Planeintrag mitführen (nur Verzehr, der Planeintrag selbst bleibt) */
-function markPlanEaten(plan: DiaryEntry['plan'], eaten: boolean, famPatch: ReturnType<typeof useFamily.getState>['patchEntry'], patchEntry: ReturnType<typeof useStore.getState>['patchEntry']) {
+export function markPlanEaten(plan: DiaryEntry['plan'], eaten: boolean, famPatch: ReturnType<typeof useFamily.getState>['patchEntry'], patchEntry: ReturnType<typeof useStore.getState>['patchEntry']) {
   if (!plan) return;
   if (plan.family) {
     const fam = useFamily.getState();
@@ -236,22 +254,25 @@ function SlotRow({ slot, entries, meals, week }: { slot: Slot; entries: DiaryEnt
   const eat = (m: DiaryMeal) => open({ mode: 'amount', slot, recipeId: m.r!.id, amount: m.e.servings, plan: { week, entryId: m.e.id, family: m.family || undefined }, fromList: true });
   const onPress = () => {
     if (!entries.length && planned[0]) eat(planned[0]);
-    else open({ mode: 'add', slot, fromList: true });
+    else open({ mode: 'add', slot, fromList: true, week, meals });
   };
   return (
     <View style={[card, { padding: 10, gap: 6, borderColor: 'transparent' }]} testID={`diary-slot-card-${slot}`}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       <Pressable
         testID={`diary-slot-${slot}`}
         accessibilityRole="button"
         accessibilityLabel={`${SLOT_LABEL[slot]}: ${first ? `${entries.length} ${entries.length === 1 ? 'Eintrag' : 'Einträge'} – weiteres hinzufügen` : planned[0] ? `${planned[0].r?.title} geplant – als gegessen eintragen` : 'hinzufügen'}`}
         onPress={onPress}
-        style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: S.md }, pressed && { opacity: 0.85 }]}
+        style={({ pressed }) => [{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: S.md }, pressed && { opacity: 0.85 }]}
       >
-        {thumbRecipe ? (
+        {first?.meal?.photos?.[0] ? (
+          <Thumb uri={first.meal.photos[0]} size={44} />
+        ) : thumbRecipe ? (
           <FoodThumb recipe={thumbRecipe} size={first ? 44 : 64} radius={12} />
         ) : (
           <View style={{ width: first ? 44 : 64, height: first ? 44 : 64, borderRadius: 12, backgroundColor: C.sandDeep, alignItems: 'center', justifyContent: 'center' }}>
-            <Ionicons name={first?.kind === 'product' ? (first.unit === 'ml' ? 'water-outline' : 'barcode-outline') : SLOT_ICON[slot]} size={first ? 22 : 26} color={C.navy} />
+            <Ionicons name={first?.kind === 'product' ? (first.unit === 'ml' ? 'water-outline' : 'barcode-outline') : first?.kind === 'meal' ? 'camera-outline' : SLOT_ICON[slot]} size={first ? 22 : 26} color={C.navy} />
           </View>
         )}
         <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
@@ -273,10 +294,21 @@ function SlotRow({ slot, entries, meals, week }: { slot: Slot; entries: DiaryEnt
           </View>
         ) : null}
       </Pressable>
+      <Pressable
+        testID={`diary-photo-${slot}`}
+        accessibilityRole="button"
+        accessibilityLabel={`${SLOT_LABEL[slot]} fotografieren`}
+        onPress={() => openMealPhoto(slot, { week, meals })}
+        hitSlop={6}
+        style={({ pressed }) => [{ width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, borderColor: C.navy, alignItems: 'center', justifyContent: 'center' }, pressed && { opacity: 0.7 }]}
+      >
+        <Ionicons name="camera-outline" size={20} color={C.navy} />
+      </Pressable>
+      </View>
       {first ? (
         <View testID={`diary-slot-${slot}-text`} style={{ gap: 4 }}>
           {entries.map((e) => (
-            <SwipeRow key={e.id} testID={`diary-row-${e.id}`} label={e.label} onPress={() => open({ mode: 'amount', slot: e.slot, editId: e.id, amount: e.amount, fromList: true })} onDelete={() => del(e.id)}>
+            <SwipeRow key={e.id} testID={`diary-row-${e.id}`} label={e.label} onPress={() => (e.kind === 'meal' && e.meal ? !useDiaryUi.getState().mode && Date.now() - useDiaryUi.getState().closedAt > 450 && openMealPhoto(e.slot, { week, meals }, e) : open({ mode: 'amount', slot: e.slot, editId: e.id, amount: e.amount, fromList: true }))} onDelete={() => del(e.id)}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12, backgroundColor: C.sand }}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={[F.small, { fontFamily: FONT[600], color: C.navy }]} numberOfLines={1}>
@@ -305,13 +337,15 @@ function SlotRow({ slot, entries, meals, week }: { slot: Slot; entries: DiaryEnt
 
 // ───────────────────────── Sheet ─────────────────────────
 
-const TITLES: Record<Mode, string> = { add: 'Essen eintragen', scan: 'Barcode scannen', found: 'Produkt gefunden', product: 'Produktwerte', amount: 'Menge', slot: 'Eingetragen' };
+const TITLES: Record<Mode, string> = { add: 'Essen eintragen', scan: 'Barcode scannen', found: 'Produkt gefunden', product: 'Produktwerte', amount: 'Menge', slot: 'Eingetragen', photo: 'Essen fotografieren' };
 
 export function DiarySheet() {
   const d = useDiaryUi();
-  const title = d.mode === 'slot' ? SLOT_LABEL[d.slot] : d.mode === 'amount' && d.editId ? 'Eintrag bearbeiten' : d.mode ? TITLES[d.mode] : '';
+  const phase = useMealUi((s) => s.phase);
+  const title = d.mode === 'slot' ? SLOT_LABEL[d.slot] : (d.mode === 'amount' || d.mode === 'photo') && d.editId ? 'Eintrag bearbeiten' : d.mode === 'photo' && phase === 'review' ? 'Kurz prüfen' : d.mode ? TITLES[d.mode] : '';
   return (
-    <Sheet visible={!!d.mode} title={title} onClose={d.close} testID="diary-sheet">
+    <Sheet visible={!!d.mode} title={title} onClose={d.close} testID="diary-sheet" scrollKey={d.mode === 'photo' ? phase : d.mode} footer={d.mode === 'photo' ? <MealPhotoFooter /> : undefined}>
+      {d.mode === 'photo' && <MealPhotoPane />}
       {d.mode === 'add' && <AddPane />}
       {d.mode === 'scan' && <ScanPane />}
       {d.mode === 'found' && <FoundPane />}
@@ -383,6 +417,7 @@ function AddPane() {
       <SlotPicker />
       <Field label="Suchen" placeholder="Rezept, Produkt oder Getränk" value={q} onChangeText={(v) => { setQ(v); setOnline(undefined); }} testID="diary-search" returnKeyType="search" onSubmitEditing={runOnline} />
       <Row gap={S.sm}>
+        <Button small kind="primary" icon="camera-outline" label="Essen fotografieren" onPress={() => openMealPhoto(d.slot, { week: d.week, meals: d.meals })} testID="diary-add-photo" />
         <Button small kind="soft" icon="barcode-outline" label="Barcode scannen" onPress={() => d.open({ mode: 'scan', slot: d.slot })} testID="diary-add-scan" />
         <Button small kind="soft" icon="create-outline" label="Neues Produkt / Getränk" onPress={() => d.open({ mode: 'product', slot: d.slot, product: blankProduct(q.trim()) })} testID="diary-new-product" />
       </Row>

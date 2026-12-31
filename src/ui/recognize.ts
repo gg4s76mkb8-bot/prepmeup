@@ -191,3 +191,35 @@ export async function readImages(images: ScanImage[], onStep?: (i: number) => vo
   for (const s of images) uris.push(s.quad ? await cropImage(s, { max: 2400, type: 'image/png' }) : s.uri);
   return { pages: await recognizeImages(uris, onStep), engine: 'ocr', notice };
 }
+
+/**
+ * Mahlzeitenfoto von der KI-Bilderkennung analysieren lassen (nur angemeldet, Server eingerichtet).
+ * Es verlassen nur die verkleinerten Fotos (lange Seite ≤ 1568 px) und der optionale Hinweis das Gerät;
+ * der Server speichert nichts. Nährwerte rechnet die App selbst (mealPhoto).
+ */
+export async function analyzeMeal(images: ScanImage[], note?: string, timeoutMs = 60000): Promise<import('../domain/mealPhoto').AiMeal> {
+  const user = getBackend()?.auth.currentUser;
+  if (!VISION_URL) throw new VisionError('Die Fotoanalyse ist in dieser Version noch nicht eingerichtet.');
+  if (!user) throw new VisionError('Für die Fotoanalyse bitte anmelden – die KI-Bilderkennung läuft über dein Prepmeup-Konto.');
+  const payload = [];
+  for (const s of images) {
+    const url = await cropImage(s, { max: 1568, type: 'image/jpeg', quality: 0.82 });
+    payload.push({ type: 'image/jpeg', data: url.slice(url.indexOf(',') + 1) });
+  }
+  const token = await user.getIdToken();
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+  const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : undefined;
+  let res: Response;
+  try {
+    res = await fetch(VISION_URL, { method: 'POST', signal: ctl?.signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ mode: 'meal', images: payload, note: note?.trim() || undefined }) });
+  } catch {
+    throw new VisionError('Die Fotoanalyse ist gerade nicht erreichbar – bitte Internetverbindung prüfen und erneut versuchen.');
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  const body = (await res.json().catch(() => ({}))) as { result?: import('../domain/mealPhoto').AiMeal; error?: string };
+  if (res.status === 401) throw new VisionError('Deine Anmeldung ist abgelaufen – bitte neu anmelden und erneut versuchen.');
+  if (res.status === 413) throw new VisionError('Die Fotos sind zu groß – bitte weniger oder kleinere Fotos wählen.');
+  if (!res.ok || !body.result) throw new VisionError(body.error || 'Die Fotoanalyse ist gerade nicht erreichbar.');
+  return body.result;
+}
