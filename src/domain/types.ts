@@ -126,6 +126,11 @@ export interface Recipe {
   servings: number;
   ingredients: Ingredient[];
   steps: string[];
+  /**
+   * Kochmodus: Zutaten je Zubereitungsschritt (Zutaten-IDs, gleiche Reihenfolge wie steps).
+   * Nur gesetzt, wenn die automatische Zuordnung von Hand korrigiert wurde.
+   */
+  stepIngredients?: string[][];
   minutes?: number;
   /** Backzeit und Temperatur, wie in der Quelle angegeben („25 Min.“, „180 °C, Umluft 160 °C“) */
   bakeTime?: string;

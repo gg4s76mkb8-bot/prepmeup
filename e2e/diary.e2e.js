@@ -74,6 +74,10 @@ const recipe = (id, title, over = {}) => ({
     if (url.includes('search.pl')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ products: [{ code: '4011800000017', ...OFF['4011800000017'] }] }) });
     return route.fulfill({ status: 404, body: '' });
   });
+  // feste Uhrzeit (heute 8:00): Einträge landen unabhängig von der Tageszeit des Testlaufs im Frühstück
+  const t0 = new Date();
+  t0.setHours(8, 0, 0, 0);
+  await ctx.clock.install({ time: t0 });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));

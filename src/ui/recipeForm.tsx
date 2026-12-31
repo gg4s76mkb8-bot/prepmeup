@@ -269,6 +269,8 @@ export function MenuLinks({ items }: { items: { label: string; onPress: () => vo
 export interface StepItem {
   id: string;
   text: string;
+  /** Kochmodus: von Hand zugeordnete Zutaten-IDs (fehlt ⇒ automatische Zuordnung) */
+  ings?: string[];
 }
 
 /**
@@ -285,7 +287,10 @@ export function StepList({
   stepTestID,
   numTestID,
   display,
+  renderExtra,
 }: {
+  /** zusätzlicher Inhalt eines geöffneten Schritts (z. B. Zutaten für den Kochmodus) */
+  renderExtra?: (item: StepItem, index: number) => React.ReactNode;
   /** Anzeige eines geschlossenen Schritts (z. B. mit gewählter Zutatenalternative) – der gespeicherte Text bleibt unverändert */
   display?: (text: string) => string;
   items: StepItem[];
@@ -342,6 +347,7 @@ export function StepList({
             </Row>
             {open && (
               <View style={{ paddingLeft: 30 }}>
+                {renderExtra?.(it, i)}
                 <MenuLinks
                   items={[
                     { label: 'Fertig', onPress: () => setOpenId(undefined), testID: `${testID}-done-${i}`, icon: 'checkmark' },

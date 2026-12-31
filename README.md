@@ -609,6 +609,27 @@ Tests: `src/domain/__tests__/recipeAnalysis.test.ts` (verbindlicher Regressionst
 
 Tests: `src/domain/__tests__/textImport.test.ts` mit eigenen Beispieltexten in `src/domain/__fixtures__/text/`: ChatGPT-Markdown, Markdown-Tabellen, Fließtext, Kuchen ohne Portionen, Salat mit Alternativen, wiederholte Listen, Nährwertangaben. Dazu `npm run test:e2e-textimport` (Smartphone und iPad, Candy Pink und Harbor Blue).
 
+### Geführter Kochmodus „Jetzt kochen“
+
+| Start in der Rezeptansicht | Ein Schritt pro Bildschirm | Timer | Fertig |
+| --- | --- | --- | --- |
+| ![Jetzt kochen](docs/screenshots/101-jetzt-kochen-button.png) | ![Schritt](docs/screenshots/102-kochmodus-schritt1.png) | ![Timer](docs/screenshots/104-kochmodus-timer.png) | ![Abschluss](docs/screenshots/107-abschluss.png) |
+
+| iPad quer (Harbor Blue) | Weiterkochen | Zuordnung korrigieren |
+| --- | --- | --- |
+| ![iPad](docs/screenshots/109-kochmodus-ipad-harbor.png) | ![Weiterkochen](docs/screenshots/105-weiterkochen.png) | ![Editor](docs/screenshots/108-editor-zuordnung.png) |
+
+„▶ Jetzt kochen“ steht in jeder Rezeptansicht über der Zutatenliste, für alle Rezeptarten und Quellen (eigene Rezepte, Bring!, Foto, Handschrift, Text, Web, erzeugte Rezepte). Die gewählte Menge (Portionen, Stücke oder Rezeptmenge) und die gewählten Alternativen werden übernommen. Der Kochmodus öffnet im Vollbild ohne Tab-Leiste und zeigt immer genau einen Schritt.
+
+- **Ein Schritt pro Bildschirm:** Rezeptname, „Schritt 2 von 6“, dezente Fortschrittsleiste in der gewählten Akzentfarbe, Überschrift („Knetteig zubereiten“, „Kartoffeln vorbereiten“, „Backen“), die vollständige Anweisung in großer Schrift und „Das brauchst du jetzt“. Unten stehen fest „Zurück“ und „Weiter“, oben rechts „Schließen“. Erledigte Schritte sind in der Leiste markiert. Tipp auf ein Segment oder auf „Schritt x von y“ springt direkt zu einem Schritt. Auf dem iPad quer stehen Anleitung und Zutaten nebeneinander.
+- **Zutaten je Schritt** (`src/domain/cooking.ts`) erkennt Prepmeup aus dem Text: Wortformen („Eier“ ~ Ei), zusammengesetzte Wörter („Mehl“ → Weizenmehl, „Öl“ → Speiseöl, „Puddingpulver“), Synonyme. Kommen Zutaten mehrfach vor (zweimal „Zucker“ in Knetteig und Quarkfüllung), entscheidet die Gruppe, die der Schritt nennt oder deren Zutaten er verarbeitet. Mengen folgen der gewählten Portionszahl. Eine Teilmenge wird nur gezeigt, wenn sie im Rezept eindeutig steht („100 g Zucker unterrühren“, „die Hälfte der Milch“, Rest = Gesamt − Teilmengen). Sonst steht „Ein Teil der 250 g“ bzw. „Rest von …“, eine Zahl wird nie erfunden. Zutaten ohne Menge erscheinen als „Nach Gefühl“. Wird eine Zutat später nur erwähnt, steht „aus Schritt 1“. Im Rezepteditor lässt sich die Zuordnung je Schritt per Tipp korrigieren (`Recipe.stepIngredients`; sie bleibt beim Verschieben am Schritt). „Wieder automatisch zuordnen“ setzt sie zurück.
+- **Timer:** Zeitangaben im Schritt („60 Minuten backen“, „20–25 Minuten köcheln“, „1 Std. gehen lassen“) werden als Timer angeboten. Bei einer Spanne ist die Zeit wählbar, ±1 Min. passt sie an. Starten, Pausieren, Fortsetzen und Zurücksetzen sind möglich, eigene Timer lassen sich hinzufügen. Mehrere Timer laufen parallel und über Schrittwechsel weiter (oben als kleine Chips). Die Restzeit wird aus dem gespeicherten Endzeitpunkt berechnet und stimmt deshalb auch nach App-Wechsel oder Neustart. Am Ende kommen Ton (Web Audio) und Vibration, dazu eine deutliche Markierung.
+- **Bildschirm bleibt an** (`src/ui/screenAwake.ts`), nur solange der Kochmodus offen ist. Im Browser bzw. in der Web-App läuft das über die Screen Wake Lock API: Anforderung beim Start, erneut nach jedem App- oder Tab-Wechsel (`visibilitychange`), Freigabe beim Schließen. Unterstützt werden Chrome/Android sowie Safari ab iOS/iPadOS 16.4; als Web-App auf dem Home-Bildschirm zuverlässig ab iOS 18.4. In der iPhone-, iPad- und Android-App läuft es über `expo-keep-awake`. Ohne Unterstützung erscheint ein dezenter Hinweis. Die normale Bildschirmsperre bleibt außerhalb des Kochmodus unverändert.
+- **Fortschritt** (Schritt, erledigte Schritte, Timer) bleibt auf dem Gerät gespeichert (`prepmeup-cooking`, 3 Tage). Beim erneuten Öffnen gibt es „Weiterkochen“ oder „Von vorne beginnen“.
+- **Fertig:** „Guten Appetit! Dein Rezept ist fertig.“ Mit „Als gegessen eintragen“ wählst du die tatsächlich gegessene Menge und die Mahlzeit fürs Ernährungstagebuch (gekocht heißt nicht alles gegessen). Daneben gibt es „Zum Rezept zurückkehren“.
+
+Tests: `src/domain/__tests__/cooking.test.ts` (Tränchentorte mit drei Gruppen, Portionsumrechnung, Teilmengen und Rest, Alternativen, „nach Gefühl“, manuelle Zuordnung, Timer-Zeitstempel, Fortschritt) und `npm run test:e2e-cooking`. Der E2E-Test deckt Smartphone, iPad quer und hoch sowie Candy Pink und Harbor Blue ab, dazu Wake Lock inklusive App-Wechsel und ohne Unterstützung, Timer mit gesteuerter Uhr, Neustart, Tagebucheintrag und Editor-Korrektur.
+
 ### Aus Bring! importieren
 
 | Screenshots | Text prüfen | Rezept | Gespeichert |

@@ -71,7 +71,23 @@ export type SheetState =
   | { type: 'shopChoice'; mode: 'edit'; week: string; scope: 'me' | 'family'; kind: PlanKind; entryId: string }
   | { type: 'shopChoice'; mode: 'week'; week: string; scope: 'me' | 'family'; kind: PlanKind };
 
+/** Geführter Kochmodus: Rezept mit der gewählten Menge und den gewählten Zutatenalternativen */
+export interface CookLaunch {
+  recipeId: string;
+  servings: number;
+  /** Rezeptmenge (Salat, Dip): 1 = Original, 2 = doppelt */
+  factor?: number;
+  /** Vorschau-Alternativen (Familienrezepte); eigene Rezepte enthalten gewählte Alternativen bereits */
+  picks?: { ingredientId: string; opt: import('../domain/alternatives').AltOption }[];
+  /** true: von vorne beginnen, sonst gespeicherten Fortschritt fortsetzen */
+  fresh?: boolean;
+}
+
 interface UiState {
+  /** Kochmodus im Vollbild (ohne Navigation) */
+  cook?: CookLaunch;
+  startCooking: (c: CookLaunch) => void;
+  stopCooking: () => void;
   tab: Tab;
   stacks: Record<Tab, Route[]>;
   sheet: SheetState | null;
@@ -118,6 +134,8 @@ export const useUi = create<UiState>((set, get) => ({
   audience: 'me',
   custom: [],
   recipeQuery: { q: '', tags: [], fav: false, fit: false },
+  startCooking: (cook) => set({ cook, sheet: null }),
+  stopCooking: () => set({ cook: undefined }),
   setRecipeQuery: (p) => set((s) => ({ recipeQuery: { ...s.recipeQuery, ...p } })),
   recipeScroll: 0,
   openRecipe: (id, opts) => {
@@ -136,6 +154,11 @@ export const useUi = create<UiState>((set, get) => ({
   push: (r) => set((s) => ({ stacks: { ...s.stacks, [s.tab]: [...s.stacks[s.tab], r] } })),
   pop: () => {
     const s = get();
+    // Zurück-Geste im Kochmodus: Kochmodus schließen (Fortschritt bleibt gespeichert)
+    if (s.cook) {
+      set({ cook: undefined });
+      return true;
+    }
     if (s.sheet) {
       set({ sheet: null });
       return true;

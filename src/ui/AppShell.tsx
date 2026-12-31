@@ -1,3 +1,4 @@
+import { CookMode } from './CookMode';
 import { Ionicons } from '@expo/vector-icons';
 import { ShopChoiceSheet } from './sheets/ShopChoiceSheet';
 import { PlanRecipeSheet } from './sheets/PlanRecipeSheet';
@@ -210,14 +211,14 @@ function Content() {
   );
 }
 
-function Toast() {
+function Toast({ above }: { above?: number }) {
   const toast = useUi((s) => s.toast);
   const action = useUi((s) => s.toastAction);
   const insets = useSafeAreaInsets();
   const { tablet } = useLayout();
   if (!toast) return null;
   return (
-    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: (tablet ? 24 : 84) + insets.bottom, alignItems: 'center' }}>
+    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: (above ?? (tablet ? 24 : 84)) + insets.bottom, alignItems: 'center' }}>
       <View accessibilityLiveRegion="polite" accessibilityRole="alert" pointerEvents={action ? 'auto' : 'none'} style={{ backgroundColor: C.navy, paddingLeft: 18, paddingRight: action ? 8 : 18, paddingVertical: action ? 6 : 12, borderRadius: R.pill, maxWidth: 520, flexDirection: 'row', gap: 8, alignItems: 'center' }}>
         <Ionicons name={action ? 'trash-outline' : 'checkmark-circle'} size={18} color={C.pink} />
         <Text style={[F.small, { color: C.white, fontFamily: FONT[700] }]} testID="toast">
@@ -323,6 +324,7 @@ export function AppShell() {
   const mode = useSession((s) => s.mode);
   const consented = useStore((s) => !!s.consents.privacy);
   const [welcomed, setWelcomed] = useState(false);
+  const cooking = useUi((s) => !!s.cook);
   const { tablet } = useLayout();
   const insets = useSafeAreaInsets();
   if (mode === 'signedOut') return <AuthScreen />;
@@ -340,6 +342,16 @@ export function AppShell() {
   if (mode === 'ready' && !consented) return <ConsentScreen />;
   if (!onboarded && !welcomed) return <WelcomeScreen onStart={() => setWelcomed(true)} />;
   if (!onboarded) return <ProfileWizard mode="onboarding" onDone={() => useUi.getState().setTab('heute')} />;
+  // Kochmodus: Vollbild ohne Navigation und ohne Tab-Leiste
+  if (cooking) {
+    return (
+      <View style={{ flex: 1, backgroundColor: C.sand }}>
+        <CookMode />
+        {/* über den festen Zurück/Weiter-Buttons */}
+        <Toast above={104} />
+      </View>
+    );
+  }
   if (tablet) {
     return (
       <View style={{ flex: 1, flexDirection: 'row', backgroundColor: C.sand }}>

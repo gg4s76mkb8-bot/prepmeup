@@ -31,6 +31,7 @@ import { Button, Card, Chip, Empty, Field, IconButton, Notice, Row, SectionTitle
 import { useLayout } from '../hooks';
 import { AddToEvent, BatchNutritionCard, BatchToggle, MomentTags, PresentationCard } from '../moments';
 import { RecipeList } from '../recipeOverview';
+import { CookButton } from '../CookMode';
 import { BatchFactor, batchFactor, batchServings, isBatch, scaleBatch } from '../../domain/quantity';
 import { BRAND, C, F, R, S, shadow, FONT } from '../theme';
 import { shareText, useUi } from '../uiStore';
@@ -250,6 +251,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
         </Notice>
       )}
       {isFamilyRecipe && <Notice icon="people-outline" text="Gemeinsames Familienrezept – Änderungen sehen alle Familienmitglieder." />}
+      {!r.isIdea && <CookButton recipeId={r.id} servings={sv} factor={batch ? factor : undefined} picks={pickList} steps={shown.steps} />}
       <Card>
         {batch ? (
           <View style={{ gap: S.sm }} testID="detail-batch">

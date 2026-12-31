@@ -1,4 +1,5 @@
 import { CatId, classifyRecipe, dietConflicts, dietOfTag, effectiveOverrides } from '../../domain/classify';
+import { autoStepIngredients } from '../../domain/cooking';
 import { AddLink, DietChips, FoodMapList, Fold, IngLine, KindChips, ListCard, OpenItem, ReviewStatus, SectionHead, StepItem, StepList, useJump, useUndo } from '../recipeForm';
 import { KIND_LABEL, RecipeKind, ingredientsKey, kindsFromSlots, kindsOf, slotsOfKinds, suggestKinds } from '../../domain/classify';
 import { AmountFixCard } from '../AmountFix';
@@ -142,7 +143,12 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
   };
   const [manualK, setManualK] = useState(numStr(existing?.manualPerServing?.kcal));
   // Schritte mit stabilen Schlüsseln (für das Verschieben per Ziehgriff)
-  const [stepItems, setStepItems] = useState(() => (existing?.steps ?? draft?.steps ?? []).map((text) => ({ id: uid('s'), text })));
+  const [stepItems, setStepItems] = useState<StepItem[]>(() => {
+    const src = existing?.steps ?? draft?.steps ?? [];
+    // von Hand korrigierte Kochmodus-Zuordnung mitführen (bleibt beim Verschieben am Schritt)
+    const manual = existing?.stepIngredients && existing.stepIngredients.length === src.length ? existing.stepIngredients : undefined;
+    return src.map((text, k) => ({ id: uid('s'), text, ings: manual?.[k] }));
+  });
   const steps = useMemo(() => stepItems.map((x) => x.text), [stepItems]);
   const [open, setOpen] = useState<string | null>(null);
   const [ings, setIngs] = useState<EditIng[]>(() =>
@@ -221,7 +227,13 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
     const mp = toNum(manualP);
     const mk = toNum(manualK);
     const cleanSteps = steps.map((x) => x.trim()).filter(Boolean);
+    // Kochmodus: korrigierte Zuordnung je Schritt (nur vorhandene Zutaten); unkorrigierte Schritte behalten die automatische
+    const filled = stepItems.filter((x) => x.text.trim());
+    const ids = new Set(ingredients.map((i) => i.id));
+    const auto = filled.some((x) => x.ings) ? autoStepIngredients(cleanSteps, ingredients) : [];
+    const stepIngredients = filled.some((x) => x.ings) ? filled.map((x, k) => (x.ings ?? auto[k] ?? []).filter((id) => ids.has(id))) : undefined;
     return {
+      stepIngredients,
       id: existing?.id ?? uid('r'),
       title: title.trim(),
       photoUri,
@@ -267,7 +279,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
-  }, [ings, overrides, manualP, manualK, steps, existing, title, photoUri, photos, servings, cake, minutes, category, mealTypes, kinds, tags, sourceUrl, draft, modelChoice, moments, presText, presPhotos, inspiration, bakeTime, temperature, notes]);
+  }, [ings, overrides, manualP, manualK, steps, stepItems, existing, title, photoUri, photos, servings, cake, minutes, category, mealTypes, kinds, tags, sourceUrl, draft, modelChoice, moments, presText, presPhotos, inspiration, bakeTime, temperature, notes]);
   // Manuelle Kennzeichnungen bleiben bei Zutatenänderungen erhalten – Widersprüche zeigt der Bereich „Ernährungskennzeichnung“
   const recipe = recipeBase;
   // automatisch passende Genussmomente (aus Rezeptart, Name und Zutaten) – im Auswahlfeld abwählbar
@@ -837,6 +849,7 @@ export function RecipeEditor({ s }: { s: Extract<SheetState, { type: 'editor' }>
               if (id) setOpenIng(undefined);
             }}
             onMoveToIngredients={stepToIng}
+            renderExtra={(it, idx) => <StepIngredients item={it} index={idx} items={stepItems} setItems={setStepItems} ingredients={recipe.ingredients} />}
             stepTestID={(idx) => `step-${idx}`}
             numTestID={(idx) => `step-num-${idx}`}
           />
@@ -996,5 +1009,41 @@ function PhotoX({ onPress, label, testID, small }: { onPress: () => void; label:
     >
       <Ionicons name="close" size={small ? 16 : 20} color={C.navy} />
     </Pressable>
+  );
+}
+
+/**
+ * Kochmodus: welche Zutaten zu diesem Schritt gehören. Startwert ist die automatische Zuordnung;
+ * die erste Änderung übernimmt sie für alle Schritte, damit sich nichts verschiebt.
+ */
+function StepIngredients({ item, index, items, setItems, ingredients }: { item: StepItem; index: number; items: StepItem[]; setItems: (f: StepItem[]) => void; ingredients: Ingredient[] }) {
+  if (!item.text.trim() || !ingredients.length) return null;
+  const filled = items.filter((x) => x.text.trim());
+  const auto = autoStepIngredients(filled.map((x) => x.text), ingredients);
+  const autoOf = (x: StepItem) => auto[filled.indexOf(x)] ?? [];
+  const chosen = new Set(item.ings ?? autoOf(item));
+  const manual = items.some((x) => x.ings);
+  const toggle = (id: string) =>
+    setItems(
+      items.map((x) => {
+        const base = x.ings ?? (x.text.trim() ? autoOf(x) : []);
+        if (x.id !== item.id) return { ...x, ings: base };
+        return { ...x, ings: base.includes(id) ? base.filter((y) => y !== id) : ingredients.filter((i) => i.id === id || base.includes(i.id)).map((i) => i.id) };
+      }),
+    );
+  return (
+    <View testID={`step-ings-${index}`} style={{ gap: 6, paddingTop: 6, paddingBottom: 4 }}>
+      <Text style={[F.tiny, { color: C.muted }]}>Zutaten für diesen Schritt im Kochmodus{manual ? ' · von dir angepasst' : ' · automatisch erkannt'}</Text>
+      <Row gap={6}>
+        {ingredients.map((i) => (
+          <Chip key={i.id} testID={`step-ing-${index}-${i.id}`} label={i.name} selected={chosen.has(i.id)} onPress={() => toggle(i.id)} />
+        ))}
+      </Row>
+      {manual && (
+        <Pressable testID={`step-ings-auto-${index}`} accessibilityRole="button" onPress={() => setItems(items.map(({ ings: _x, ...x }) => x))} style={{ minHeight: 32, justifyContent: 'center', alignSelf: 'flex-start' }}>
+          <Text style={[F.tiny, { color: C.navy, textDecorationLine: 'underline' }]}>Wieder automatisch zuordnen</Text>
+        </Pressable>
+      )}
+    </View>
   );
 }
