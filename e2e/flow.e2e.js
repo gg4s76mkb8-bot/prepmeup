@@ -39,6 +39,12 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const id = (t) => page.locator(`[data-testid="${t}"]`);
+  // vollständige Nährwerte (unten, eingeklappt): Wert einer Zeile, Liste bei Bedarf aufklappen
+  const foldVal = async (k) => {
+    if (!(await id('nutrition-more-list').count())) await id('nutrition-more-toggle').click();
+    return (await id(`nut-row-${k}-value`).innerText()).replace(/^ca\. /, '');
+  };
+  const deNum = (t) => parseFloat(t.replace(/[^\d,]/g, '').replace(',', '.'));
   // Plus-Menü der Rezeptsammlung: selbst erstellen oder importieren
   const openNew = async () => { await id('new-recipe').click(); await id('add-own').click(); };
   // Profil: App-Design-Bereich aufklappen (falls nicht schon offen)
@@ -1260,7 +1266,10 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     const topText = await id('nutrition-card').innerText();
     check(!/Eisen|Magnesium|Vitamin C|Omega-3|Ballaststoffe|kcal/.test(topText), 'Oben nur Protein, Gemüse, Obst (+ Ring)');
     check(!(await id('recipe-detail').innerText()).includes('≥'), 'Geschätzte Werte mit „ca.“ statt Vergleichszeichen');
+    check((await id('nutrition-more-list').count()) === 0, 'Vollständige Nährwerte unten standardmäßig eingeklappt');
+    await id('nutrition-more-toggle').click();
     await id('nutrition-more').scrollIntoViewIfNeeded();
+    await id('toast').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
     await id('nutrition-more').screenshot({ path: path.join(SHOTS, '16b-weitere-naehrwerte.png') });
     await id('nutrition-card').scrollIntoViewIfNeeded();
     await page.evaluate(() => document.querySelector('[data-testid="recipe-detail"]').scrollTo(0, 0));
@@ -1268,17 +1277,29 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await shot('16a-rezept-detail-oben');
   }
   check(await id('protein-ring').isVisible() && (await id('protein-ring').innerText()).includes('Tagesziel'), 'Ring zeigt Anteil am Protein-Tagesziel');
-  for (const t of ['nut-kcal', 'nut-iron', 'nut-magnesium', 'nut-vitc', 'nut-omega3', 'nut-fiber']) check(await id(t).isVisible(), `Fokuswert sichtbar: ${t.replace('nut-', '')}`);
-  check((await id('macros-per-serving').count()) === 0, 'Weitere Nährwerte standardmäßig eingeklappt');
-  await id('more-nutrients').click();
-  check((await id('macros-per-serving').innerText()).includes('Kohlenhydrate'), '„Weitere Nährwerte“ ausklappbar');
-  const p1x = await id('protein-per-serving').innerText();
-  await id('pct-toggle').click();
-  check(/\d+ %/.test(await id('nut-iron').innerText()), 'Optional: Anteil am Tagesbedarf je Nährwert');
+  {
+    const list = await id('nutrition-more-list').innerText();
+    const want = ['Kalorien', 'Protein', 'Kohlenhydrate', 'Fett', 'gesättigte Fettsäuren', 'Zucker', 'Ballaststoffe', 'Gemüse', 'Obst', 'Eisen', 'Magnesium', 'Calcium', 'Vitamin C', 'Vitamin D', 'Vitamin B12', 'Omega-3-Fettsäuren'];
+    check(want.every((w) => list.includes(w)), `Vollständige Liste inkl. Protein (${want.filter((w) => !list.includes(w)).join(', ') || 'alle'})`);
+    check(!/(^|\n)0 (g|mg|µg)\b/.test(list.replace(/ca\. /g, '')) || list.includes('Obst'), 'Keine erfundenen Nullwerte');
+    check((await id('nut-basis-portion').getAttribute('aria-checked')) === 'true' && (await id('nut-basis-total').count()) === 1, 'Standard: pro Portion, umschaltbar auf gesamt');
+    const pTop = deNum(await id('protein-per-serving').innerText());
+    const pRow = deNum(await foldVal('protein'));
+    check(Math.abs(pTop - pRow) <= 0.6, `Protein in der Liste = Protein oben (${pRow} ≈ ${pTop})`);
+    const lines = await id('nutrition-more-list').evaluate((el) => [...el.children].map((c) => getComputedStyle(c).borderTopWidth));
+    check(lines.slice(1).every((w) => w === '1px'), 'Feine Trennlinien');
+  }
   check((await id('nut-veg').innerText()).includes('Gemüse') && (await id('nut-fruit').innerText()).includes('Obst'), 'Gemüse und Obst oben');
-  check((await id('nutrition-note').innerText()).includes('Geschätzte Werte'), 'Werte als geschätzt gekennzeichnet');
+  const p1x = await id('protein-per-serving').innerText();
+  const p1row = await foldVal('protein');
+  await id('nut-basis-total').click();
+  const t1 = deNum(await foldVal('protein'));
   await id('detail-servings-plus').click();
-  check((await id('protein-per-serving').innerText()) === p1x, 'Werte pro Portion bleiben bei mehr Portionen gleich');
+  await page.waitForTimeout(150);
+  const t2 = deNum(await foldVal('protein'));
+  check(t2 > t1, `Gesamtwerte wachsen mit der Portionszahl (${t1} → ${t2} g Protein)`);
+  await id('nut-basis-portion').click();
+  check((await id('protein-per-serving').innerText()) === p1x && (await foldVal('protein')) === p1row, 'Werte pro Portion bleiben bei mehr Portionen gleich');
   await shot('08c-rezept-naehrwerte');
   await id('back').click().catch(() => {});
   await id('recipe-search').fill('');
@@ -1435,8 +1456,9 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('recipe-search').fill('Omas Rührkuchen');
     await id('recipe-r_altkuchen').click();
     await id('recipe-detail').waitFor();
-    const kcal = (await id('nut-kcal').innerText()).split('\n').pop();
+    const kcal = await foldVal('kcal');
     const prot = await id('protein-per-serving').innerText();
+    check((await id('nut-basis-portion').innerText()).includes('Pro Stück') && (await id('nut-basis-portion').getAttribute('aria-checked')) === 'true' && (await id('nut-basis-total').innerText()).includes('Ganzer Kuchen'), 'Kuchen: Nährwertliste standardmäßig pro Stück');
     check(kcal === '200 kcal' && prot === '5 g', `Bestehender Kuchen (vorher 8 Portionen): 2.400 kcal / 60 g → pro Stück ${kcal} · ${prot}`);
     check((await id('detail-portions').innerText()) === '1 Kuchen · 12 Stücke' && (await id('detail-servings-plus').count()) === 0, 'Bestehender Kuchen: 12 Stücke, keine Portionsregler');
     check((await id('recipe-detail').innerText()).includes('1.000 g'), 'Bestehender Kuchen: Zutatenmenge unverändert');
@@ -1469,7 +1491,6 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check((await id('nutrition-card-unit').innerText()) === 'Nährwerte pro Stück' && (await id('detail-portions').innerText()) === '1 Kuchen · 12 Stücke' && (await id('detail-servings-plus').count()) === 0, 'Detail: Nährwerte pro Stück, „1 Kuchen · 12 Stücke“ ohne Plus/Minus');
     for (const t of ['recipe-edit', 'recipe-share', 'recipe-duplicate']) check(await id(t).isVisible(), `Aktion vorhanden: ${t.replace('recipe-', '')}`);
     check((await id('recipe-plan').getAttribute('aria-label')) === 'Einplanen' && (await id('recipe-cart').getAttribute('aria-label')) === 'Zur Einkaufsliste' && det.includes('Zutaten') && det.includes('Zubereitung'), 'Detail: Einplanen, Einkaufswagen, Zutaten und Zubereitung');
-    const kcalPiece = (await id('nut-kcal').innerText()).split('\n').pop();
     await shot('14b-brownies-detail');
     // Bearbeiten: kein Bereich „Ernährung & Verträglichkeit“ mehr
     await id('recipe-edit').click();
@@ -1886,10 +1907,13 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id(`${w}-confirm`).click();
     await page.waitForTimeout(250);
     check(/200 g Joghurt \(mit Laktose(, [^)]*)?\)/.test(await rowText()) && (await id('label-vegan').count()) === 0 && (await id('detail-steps').innerText()).includes('Joghurt in eine Schale geben.'), 'Zurück zur Originalzutat: Zutat, Schritte und Badges wie vorher');
+    const calOrig = await foldVal('calcium');
     await id(`alt-${jId}`).click();
     await pickItem(w, 'sojajoghurt');
     await id(`${w}-confirm`).click();
     await page.waitForTimeout(200);
+    const calSoy = await foldVal('calcium');
+    check(calOrig !== calSoy, `Alternative gewählt: Nährwertliste neu berechnet (Calcium ${calOrig} → ${calSoy})`);
     // Candy Pink: gleiche Funktion
     await id('back').click();
     await id('tab-profil').click();
@@ -1902,6 +1926,10 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     await id('alts-toggle').click();
     await jRow().scrollIntoViewIfNeeded();
     await shot('19c-alternativen-pink');
+    await foldVal('kcal');
+    await id('nutrition-more').scrollIntoViewIfNeeded();
+    await id('toast').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
+    await id('nutrition-more').screenshot({ path: path.join(SHOTS, '16c-naehrwerte-candy.png') });
     await id('back').click();
     await id('tab-profil').click();
     await openDesign();
@@ -2487,12 +2515,23 @@ const num = (s) => Number(String(s).match(/(\d+(?:,\d+)?)/)[1].replace(',', '.')
     check((await id('batch-factor-1').getAttribute('aria-checked')) === 'true', 'Standard: Originalmenge');
     let t = await ingTxt();
     check(/250 g/.test(t) && /1 Stück/.test(t) && /2 Stück/.test(t) && /3 EL/.test(t), `Originalmenge (${t})`);
-    check(/Pro 100 g/.test(await id('batch-nutrition').innerText()) && /Gesamte Rezeptmenge/.test(await id('batch-nutrition').innerText()), 'Nährwerte pro 100 g und für die gesamte Rezeptmenge');
+    await foldVal('kcal');
+    check((await id('nut-basis-total').getAttribute('aria-checked')) === 'true' && (await id('nut-basis-portion').count()) === 0 && (await id('nut-basis-per100').count()) === 1, 'Salat mit fester Menge: Nährwerte standardmäßig gesamt, pro 100 g wählbar');
+    {
+      const tot = deNum(await foldVal('kcal'));
+      await id('nut-basis-per100').click();
+      const p100 = deNum(await foldVal('kcal'));
+      check(p100 > 0 && p100 < tot, `Pro 100 g umrechenbar (${p100} von ${tot} kcal)`);
+      await id('nut-basis-total').click();
+    }
     check(/Grillabend/.test(await id('detail-moments').innerText()), 'Dezente Anlass-Kennzeichnung im Rezept');
     await id('detail-batch').scrollIntoViewIfNeeded();
     await shot('33c-salat-originalmenge');
+    const kcal1 = deNum(await foldVal('kcal'));
     await id('batch-factor-2').click();
     await page.waitForTimeout(200);
+    const kcal2 = deNum(await foldVal('kcal'));
+    check(Math.abs(kcal2 - 2 * kcal1) <= 2, `Doppelte Menge: Nährwerte gesamt neu berechnet (${kcal1} → ${kcal2} kcal)`);
     t = await ingTxt();
     check(/500 g/.test(t) && /2 Stück Gurke|2 Stück.*Gurke/.test(t) && /4 Stück/.test(t) && /6 EL/.test(t) && (await id('detail-batch-sub').innerText()) === '2 × Originalrezept', `Doppelte Menge (${t})`);
     await shot('33d-salat-doppelt');

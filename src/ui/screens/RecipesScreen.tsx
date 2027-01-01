@@ -29,7 +29,8 @@ import { checkForRules, SUITABILITY_LABEL,} from '../../domain/suitability';
 import { useAllRecipes, useFamilyCtx } from '../people';
 import { Button, Card, Chip, Empty, Field, IconButton, Notice, Row, SectionTitle, Tag } from '../components';
 import { useLayout } from '../hooks';
-import { AddToEvent, BatchNutritionCard, BatchToggle, MomentTags, PresentationCard } from '../moments';
+import { NutrientFold } from '../NutrientFold';
+import { AddToEvent, BatchToggle, MomentTags, PresentationCard } from '../moments';
 import { RecipeList } from '../recipeOverview';
 import { CookButton } from '../CookMode';
 import { BatchFactor, batchFactor, batchServings, isBatch, scaleBatch } from '../../domain/quantity';
@@ -351,7 +352,6 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
           </View>
         )}
       </Card>
-      {batch && <BatchNutritionCard recipe={shown} factor={factor} />}
       {shown.steps.length > 0 && (
         <Card testID="detail-steps">
           <SectionTitle title="Zubereitung" />
@@ -377,7 +377,7 @@ export function RecipeDetail({ id, initialServings }: { id: string; initialServi
           Lagerung: {storageText(r, store.profile)}
         </Text>
       )}
-      {!batch && !r.isIdea && <NutritionFocus recipe={shown} servings={sv} need={{ protein: need.protein, kcal: need.kcal }} part="more" testID="nutrition-more" />}
+      {!r.isIdea && shown.ingredients.length > 0 && <NutrientFold recipe={{ ...shown, ingredients: scaled, servings: sv }} />}
       <Row gap={4} testID="detail-more-actions">
         <Button testID="recipe-duplicate" icon="copy-outline" label="Duplizieren" kind="ghost" small onPress={() => { const nid = store.duplicateRecipe(r.id); if (nid) { ui.showToast('Kopie angelegt'); ui.open({ type: 'editor', recipeId: nid }); } }} />
         {canPlan && fam.active && <Button testID="recipe-adapt" icon="people-outline" label="Für Personen anpassen" kind="ghost" small onPress={() => ui.open({ type: 'adapt', recipeId: r.id })} />}
