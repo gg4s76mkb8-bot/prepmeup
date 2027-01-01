@@ -74,6 +74,8 @@ const bowl = {
     await p.close();
   }
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'de-DE' });
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await ctx.route(/chatgpt\.com/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>ChatGPT</title>' }));
   // feste Uhrzeit 12:30 ⇒ Mittagessen wird vorgeschlagen
   const t0 = new Date();
   t0.setHours(12, 30, 0, 0);
@@ -136,7 +138,7 @@ const bowl = {
   await id('diary-photo').click();
   await id('meal-pick').waitFor();
   check((await id('diary-sheet').innerText()).includes('Essen fotografieren'), 'Sheet „Essen fotografieren“');
-  check(/noch nicht eingerichtet/.test(await id('meal-unavailable').innerText()), 'Ohne Server: klarer Hinweis statt simulierter Analyse');
+  check(/nicht eingerichtet[\s\S]*Kostenlos geht es mit ChatGPT/.test(await id('meal-unavailable').innerText()), 'Ohne Server: klarer Hinweis statt simulierter Analyse, kostenloser Weg über ChatGPT');
   check((await id('meal-camera').count()) === 1 && (await id('meal-gallery').count()) === 1, 'Foto aufnehmen · aus der Galerie wählen');
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), id('meal-gallery').click()]);
   await fc.setFiles([file]);
@@ -144,8 +146,8 @@ const bowl = {
   const shown = await page.waitForFunction(() => { const im = document.querySelector('[data-testid="meal-photo-0"] img'); return im && im.complete && im.naturalWidth > 0; }, null, { timeout: 8000 }).then(() => true).catch(() => false);
   check(shown, 'Foto der Mahlzeit wird angezeigt');
   check((await id('meal-gallery').innerText()).includes('Weitere Fotos derselben Mahlzeit'), 'Danach: weitere Fotos derselben Mahlzeit hinzufügen');
-  check((await id('meal-analyze').getAttribute('aria-disabled')) === 'true' || (await id('meal-analyze').isDisabled().catch(() => false)), '„Mahlzeit analysieren“ ohne KI nicht möglich');
-  check((await id('meal-pick').innerText()).includes('nicht gespeichert'), 'Datenschutz-Hinweis zur Fotoverarbeitung');
+  check((await id('meal-analyze').count()) === 0, '„Mahlzeit analysieren“ erscheint ohne KI nicht');
+  check((await id('meal-chatgpt').innerText()).includes('ChatGPT-Antwort einfügen') && (await id('meal-manual').count()) === 1, 'Drei Wege: Foto analysieren · ChatGPT-Antwort einfügen · ohne Foto zusammenstellen');
   await shot('111-foto-gewaehlt-ohne-ki');
 
   // ── von Hand zusammenstellen ──
@@ -245,6 +247,66 @@ const bowl = {
   await page.waitForTimeout(500);
   check((await protein()) < 1 && (await id('diary-eat-lunch').count()) === 1, 'Gelöscht: Summen zurück, geplantes Mittagessen wieder offen');
   check((await id('toast').innerText()).includes('Eintrag gelöscht'), 'Löschen mit „Rückgängig“');
+
+  // ── ChatGPT-Antwort einfügen (kostenlos, ohne KI in Prepmeup) ──
+  await id('diary-photo').click();
+  await id('meal-chatgpt').click();
+  await id('meal-import').waitFor();
+  check((await id('diary-sheet').innerText()).includes('Mahlzeit importieren'), 'Sheet „Mahlzeit importieren“');
+  await id('meal-import-copy').click();
+  const clip = await page.evaluate(() => navigator.clipboard.readText());
+  check(clip.startsWith('Analysiere das Foto meiner Mahlzeit') && clip.includes('Lebensmittel | Menge in g | gegart oder roh | Zubereitung | sicher/wahrscheinlich/unsicher'), '„Anweisung kopieren“ legt die hinterlegte Anweisung in die Zwischenablage');
+  const [popup] = await Promise.all([page.waitForEvent('popup', { timeout: 5000 }).catch(() => undefined), id('meal-import-open').click()]);
+  check(!!popup && /chatgpt\.com/.test(popup.url()), '„ChatGPT öffnen“');
+  if (popup) await popup.close();
+  check((await id('meal-import-go').getAttribute('aria-disabled')) === 'true', 'Leeres Feld: „Lebensmittel übernehmen“ nicht möglich');
+  await id('meal-import-text').fill('Keine Mahlzeit erkannt');
+  await id('meal-import-go').click();
+  check(/keine Mahlzeit erkannt/.test(await id('meal-error').innerText()), '„Keine Mahlzeit erkannt“: verständliche Meldung');
+  await id('meal-import-text').fill('Das sieht lecker aus! Guten Appetit.');
+  await id('meal-import-go').click();
+  check(/keine Lebensmittel mit Mengen gefunden/.test(await id('meal-error').innerText()), 'Fehlerhafte Antwort: Hinweis auf das erwartete Format');
+  const ANSWER = [
+    'Hier ist die Analyse deiner Mahlzeit:',
+    '```',
+    '| Lebensmittel | Menge in g | gegart oder roh | Zubereitung | Sicherheit |',
+    '|---|---|---|---|---|',
+    '| Reis | 180 | gegart | gekocht | sicher |',
+    '| Hähnchenbrust | 120,5 | gegart | gebraten | sicher |',
+    '| Paprika | 80 | roh | – | wahrscheinlich |',
+    '| Teriyakisauce Spezial | 40 | – | – | unsicher |',
+    '| Olivenöl (nicht sichtbar) | 10 | roh | – | unsicher |',
+    '```',
+    'Wurde das Hähnchen mit Öl gebraten?',
+  ].join('\n');
+  await page.evaluate((t) => navigator.clipboard.writeText(t), ANSWER);
+  await id('meal-import-paste').click();
+  await page.waitForTimeout(150);
+  await shot('119-chatgpt-import');
+  await id('meal-import-go').click();
+  await id('meal-review').waitFor();
+  const names = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="meal-item-"]')].map((e) => e.getAttribute('data-testid')).filter((t) => /^meal-item-[^]*$/.test(t) && !/-grams$/.test(t)));
+  check(names.join(',') === 'meal-item-Reis,meal-item-Hähnchenbrust,meal-item-Paprika,meal-item-Teriyakisauce-Spezial', `Alle Lebensmittel auf einmal übernommen, Kopfzeile/Codeblock/Frage ignoriert (${names.join(', ')})`);
+  check((await id('meal-item-Hähnchenbrust-grams').innerText()) === '121 g', 'Kommazahl „120,5“ verstanden');
+  check((await id('meal-questions').innerText()).includes('Wurde das Hähnchen mit Öl gebraten?') && (await id('meal-questions').innerText()).includes('Wurde Olivenöl verwendet?'), 'Rückfrage aus ChatGPT und „Wurde Olivenöl verwendet?“ – Öl noch nicht mitgerechnet');
+  check((await id('meal-match-Teriyakisauce-Spezial').count()) === 1 && (await id('meal-match-Reis').count()) === 0 && (await id('meal-match-Paprika').count()) === 0, 'Nur das nicht zugeordnete Lebensmittel muss geprüft werden');
+  check((await id('meal-tile-kcal-value').innerText()).startsWith('mind.'), 'Ohne Werte für die Sauce: Energie als Mindestwert, nicht erfunden');
+  check((await tile('veg')) === 'ca. 80 g', 'Gemüse aus der Antwort');
+  const kReis = num(await tile('kcal'));
+  check(kReis > 350 && kReis < 700, `Gekochter Reis mit Werten für gekochten Reis (${await tile('kcal')})`);
+  await id('meal-edit-Teriyakisauce-Spezial').count();
+  await id('meal-item-Teriyakisauce-Spezial').locator('[role="button"]').first().click();
+  await id('meal-edit-Teriyakisauce-Spezial-delete').click();
+  await id('meal-pending-edit-Olivenöl').click();
+  await id('meal-edit-Olivenöl').waitFor();
+  await id('meal-edit-Olivenöl-minus').click();
+  await page.waitForTimeout(150);
+  check((await id('meal-item-Olivenöl-grams').innerText()) === '5 g' && !(await id('meal-tile-kcal-value').innerText()).startsWith('mind.'), 'Öl bestätigt und Menge geändert; Sauce entfernt ⇒ vollständige Summe');
+  await shot('120-chatgpt-kurz-pruefen');
+  await id('meal-plan-yes').click();
+  await id('meal-save').click();
+  await page.waitForTimeout(600);
+  check((await id('diary-eat-lunch').count()) === 0 && (await id('diary-slot-lunch-text').innerText()).includes('Reis'), 'Importierte Mahlzeit eingetragen, geplantes Mittagessen verknüpft (kein Doppeleintrag)');
 
   // ── iPad + Harbor ──
   await id('diary-photo-dinner').click();

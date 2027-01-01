@@ -9,9 +9,10 @@
  *   Fotos nur auf Wunsch dauerhaft gespeichert.
  */
 import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { create } from 'zustand';
 import { uid } from '../../domain/dates';
 import { DiaryEntry, isLive, mealEntry, planDiaryId } from '../../domain/diary';
@@ -33,6 +34,8 @@ import {
   shareLabel,
   withPreparation,
 } from '../../domain/mealPhoto';
+import { CHATGPT_PROMPT, CHATGPT_URL, parseMealText } from '../../domain/mealImport';
+import { searchFoods } from '../../domain/ownAlts';
 import { SLOT_LABEL, Slot } from '../../domain/types';
 import { isMediaRef, queueUpload, savePhoto, usePhoto } from '../../media/photos';
 import { useFamily } from '../../store/family';
@@ -54,7 +57,7 @@ const QUICK: { label: string; name: string; grams: number; role: MealItem['role'
   { label: 'Sauce', name: 'Sauce', grams: 50, role: 'sauce' },
 ];
 
-type Phase = 'pick' | 'analyzing' | 'review' | 'error';
+type Phase = 'pick' | 'import' | 'analyzing' | 'review' | 'error';
 interface MealUi {
   phase: Phase;
   photos: ScanImage[];
@@ -73,9 +76,12 @@ interface MealUi {
   link?: 'plan' | 'extra';
   openItem?: string;
   showMore: boolean;
+  /** eingefügte ChatGPT-Antwort und Zeilen ohne Menge */
+  pasted: string;
+  skipped: string[];
   set: (p: Partial<MealUi>) => void;
 }
-const fresh = (): Omit<MealUi, 'set'> => ({ phase: 'pick', photos: [], saved: [], items: [], share: 1, note: '', appliedNote: '', dish: undefined, questions: [], error: undefined, keepPhotos: false, editId: undefined, link: undefined, openItem: undefined, showMore: false });
+const fresh = (): Omit<MealUi, 'set'> => ({ phase: 'pick', photos: [], saved: [], items: [], share: 1, note: '', appliedNote: '', dish: undefined, questions: [], error: undefined, keepPhotos: false, editId: undefined, link: undefined, openItem: undefined, showMore: false, pasted: '', skipped: [] });
 export const useMealUi = create<MealUi>((set) => ({ ...fresh(), set: (p) => set(p) }));
 
 /** Fotoanalyse öffnen – neu oder einen bestehenden Fotoeintrag bearbeiten */
@@ -154,6 +160,7 @@ export function MealPhotoPane() {
   const m = useMealUi();
   if (m.phase === 'analyzing') return <Analyzing />;
   if (m.phase === 'review') return <Review />;
+  if (m.phase === 'import') return <ImportPane />;
   return <Pick />;
 }
 
@@ -171,7 +178,7 @@ function Pick() {
     <View style={{ gap: S.md }} testID="meal-pick">
       <Text style={F.small}>Fotografiere deinen Teller – die KI erkennt die einzelnen Lebensmittel und schätzt die Mengen. Du prüfst kurz und trägst ein.</Text>
       {!ready && (
-        <Notice tone="warn" testID="meal-unavailable" text={!VISION_URL ? 'Die Fotoanalyse ist in dieser Version noch nicht eingerichtet. Du kannst die Mahlzeit trotzdem aus einzelnen Lebensmitteln zusammenstellen.' : 'Für die Fotoanalyse bitte anmelden – die KI-Bilderkennung läuft sicher über dein Prepmeup-Konto. Ohne Anmeldung kannst du die Mahlzeit aus einzelnen Lebensmitteln zusammenstellen.'} />
+        <Notice tone="coast" testID="meal-unavailable" text={`${!VISION_URL ? 'Die KI-Fotoanalyse ist in dieser Version nicht eingerichtet.' : 'Für die KI-Fotoanalyse in Prepmeup bitte anmelden.'} Kostenlos geht es mit ChatGPT: Foto dort analysieren lassen und die Antwort hier einfügen.`} />
       )}
       {m.error && <Notice tone="warn" testID="meal-error" text={m.error} />}
       <PhotoStrip big />
@@ -181,10 +188,9 @@ function Pick() {
           <Button kind="outline" icon="images-outline" label={has ? 'Weitere Fotos derselben Mahlzeit' : 'Aus der Galerie wählen'} onPress={() => add(false)} testID="meal-gallery" />
         </View>
       )}
-      {has && (
-        <Button big kind="accent" icon="sparkles-outline" label="Mahlzeit analysieren" disabled={!ready} onPress={() => runAnalysis()} testID="meal-analyze" />
-      )}
-      {has && <Text style={F.tiny}>Die Fotos werden nur für die Analyse verkleinert an den Prepmeup-Server gesendet und dort nicht gespeichert. Dauerhaft gespeichert werden sie nur, wenn du das beim Eintragen auswählst.</Text>}
+      {has && ready && <Button big kind="accent" icon="sparkles-outline" label="Mahlzeit analysieren" onPress={() => runAnalysis()} testID="meal-analyze" />}
+      <Button big={!ready} kind={ready ? 'outline' : 'accent'} icon="chatbubble-ellipses-outline" label="ChatGPT-Antwort einfügen" onPress={() => m.set({ phase: 'import', error: undefined })} testID="meal-chatgpt" />
+      {has && ready && <Text style={F.tiny}>Die Fotos werden nur für die Analyse verkleinert an den Prepmeup-Server gesendet und dort nicht gespeichert. Dauerhaft gespeichert werden sie nur, wenn du das beim Eintragen auswählst.</Text>}
       <Button kind="ghost" small icon="create-outline" label="Ohne Foto aus Lebensmitteln zusammenstellen" onPress={() => m.set({ phase: 'review', items: [], dish: undefined, openItem: 'new' })} testID="meal-manual" />
     </View>
   );
@@ -244,6 +250,7 @@ function Review() {
   return (
     <View style={{ gap: S.md }} testID="meal-review">
       {m.error && <Notice tone="warn" testID="meal-error" text={m.error} />}
+      {m.skipped.length > 0 && <Notice tone="warn" testID="meal-skipped" text={`Ohne Mengenangabe nicht übernommen: ${m.skipped.join(', ')}. Bei Bedarf über „+ Lebensmittel“ ergänzen.`} />}
       <PhotoStrip />
       <View style={{ gap: 2 }}>
         <Text style={F.eyebrow}>Deine Mahlzeit</Text>
@@ -298,10 +305,15 @@ function Review() {
           {pending.map((it) => (
             <View key={it.id} style={{ gap: 6 }} testID={`meal-pending-${it.name}`}>
               <Text style={[F.small, { color: C.ink }]}>
-                Nicht sichtbar, aber möglich: <Text style={{ fontFamily: FONT[700] }}>{it.name}</Text> (geschätzt ca. {it.grams} g) – wird erst nach deiner Bestätigung mitgerechnet.
+                <Text style={{ fontFamily: FONT[700] }}>Wurde {it.name} verwendet?</Text> Nicht sichtbar, geschätzt ca. {it.grams} g – wird erst nach deiner Bestätigung mitgerechnet.
               </Text>
               <Row gap={6}>
                 <Chip label="Ja, mitrechnen" onPress={() => patch(it.id, (x) => ({ ...x, pending: undefined, confidence: 'mittel', source: 'manual' }))} testID={`meal-pending-yes-${it.name}`} />
+                <Chip
+                  label="Menge ändern"
+                  onPress={() => m.set({ items: m.items.map((x) => (x.id === it.id ? { ...x, pending: undefined, source: 'manual' as const } : x)), openItem: it.id })}
+                  testID={`meal-pending-edit-${it.name}`}
+                />
                 <Chip label="Nein" onPress={() => patch(it.id, () => undefined)} testID={`meal-pending-no-${it.name}`} />
               </Row>
             </View>
@@ -414,9 +426,9 @@ function ItemRow({ it, open, onToggle, onChange }: { it: MealItem; open: boolean
           <Text style={[F.body, { fontFamily: FONT[600], color: C.navy }]} numberOfLines={1}>
             {it.name}
           </Text>
-          {(it.preparation || !it.foodId) && (
+          {(it.preparation || !it.foodId || it.confidence === 'niedrig') && (
             <Text style={F.tiny} numberOfLines={1}>
-              {[it.preparation, !it.foodId ? (it.aiPer100 ? 'Werte: KI-Schätzung' : 'keine Nährwerte hinterlegt') : undefined].filter(Boolean).join(' · ')}
+              {[it.preparation, it.confidence === 'niedrig' ? 'unsicher – bitte prüfen' : undefined, !it.foodId ? (it.aiPer100 ? 'Werte: KI-Schätzung' : 'nicht zugeordnet') : undefined].filter(Boolean).join(' · ')}
             </Text>
           )}
         </View>
@@ -425,6 +437,7 @@ function ItemRow({ it, open, onToggle, onChange }: { it: MealItem; open: boolean
         </Text>
         <Ionicons name="create-outline" size={18} color={C.navy} />
       </Pressable>
+      {!it.foodId && !it.aiPer100 && <PickFood it={it} safeId={safeId} onPick={(name) => onChange((x) => ({ ...renameItem(x, name), confidence: x.confidence }))} />}
       {open && (
         <View style={{ padding: 12, paddingTop: 0, gap: S.sm }} testID={`meal-edit-${safeId}`}>
           <Row gap={6} style={{ alignItems: 'flex-end', flexWrap: 'nowrap' }}>
@@ -460,6 +473,107 @@ function ItemRow({ it, open, onToggle, onChange }: { it: MealItem; open: boolean
     </View>
   );
 }
+/** nicht zugeordnetes Lebensmittel: passenden Tabelleneintrag wählen (nur dieses eine prüfen) */
+function PickFood({ it, safeId, onPick }: { it: MealItem; safeId: string; onPick: (name: string) => void }) {
+  const hits = useMemo(() => {
+    const words = it.name.split(/[\s,-]+/).filter((w) => w.length > 2);
+    const seen = new Set<string>();
+    return [it.name, ...words]
+      .flatMap((q) => searchFoods(q, 4))
+      .filter((f) => !seen.has(f.id) && (seen.add(f.id), true))
+      .slice(0, 4);
+  }, [it.name]);
+  return (
+    <View style={{ paddingHorizontal: 12, paddingBottom: 10, gap: 6 }} testID={`meal-match-${safeId}`}>
+      <Text style={[F.tiny, { color: C.ink }]}>
+        {hits.length ? 'Nicht eindeutig in der Lebensmitteltabelle – passenden Eintrag wählen:' : 'Nicht in der Lebensmitteltabelle – antippen und Namen ändern (z. B. allgemeiner), sonst zählen keine Nährwerte.'}
+      </Text>
+      {hits.length > 0 && (
+        <Row gap={6}>
+          {hits.map((f) => (
+            <Chip key={f.id} label={f.name} onPress={() => onPick(f.name)} testID={`meal-match-${safeId}-${f.id}`} />
+          ))}
+        </Row>
+      )}
+    </View>
+  );
+}
+
+// ───────────────────────── ChatGPT-Antwort einfügen ─────────────────────────
+
+function ImportPane() {
+  const m = useMealUi();
+  const ui = useUi();
+  const [text, setText] = useState(m.pasted);
+  const copy = async () => {
+    try {
+      await Clipboard.setStringAsync(CHATGPT_PROMPT);
+      ui.showToast('Anweisung kopiert – jetzt in ChatGPT mit dem Foto einfügen');
+    } catch {
+      ui.showToast('Kopieren nicht möglich – bitte die Anweisung unten markieren und kopieren');
+    }
+  };
+  const paste = async () => {
+    try {
+      const t = await Clipboard.getStringAsync();
+      if (t.trim()) {
+        setText(t);
+        m.set({ error: undefined });
+      }
+      else ui.showToast('Die Zwischenablage ist leer');
+    } catch {
+      ui.showToast('Zwischenablage nicht verfügbar – bitte ins Feld einfügen');
+    }
+  };
+  const addPhoto = async () => {
+    const r = await pickImages(false, MAX_PHOTOS - m.photos.length);
+    if (typeof r === 'string') return ui.showToast(r);
+    if (r.length) m.set({ photos: [...m.photos, ...r].slice(0, MAX_PHOTOS) });
+  };
+  const take = () => {
+    const r = parseMealText(text);
+    if (!text.trim()) return m.set({ error: 'Bitte zuerst die Antwort aus ChatGPT einfügen.', pasted: text });
+    if (r.noMeal) return m.set({ error: 'ChatGPT hat auf dem Foto keine Mahlzeit erkannt. Bitte den Teller von oben und gut beleuchtet fotografieren – oder die Mahlzeit ohne Foto zusammenstellen.', pasted: text });
+    if (!r.items.length)
+      return m.set({ error: 'In der Antwort wurden keine Lebensmittel mit Mengen gefunden. Bitte die ganze Antwort einfügen – eine Zeile pro Lebensmittel, z. B. „Lachsfilet | 150 | gegart | gebraten | sicher“.', pasted: text });
+    m.set({ phase: 'review', items: r.items, questions: r.questions.slice(0, 3), skipped: r.skipped, dish: undefined, error: undefined, pasted: text, openItem: undefined });
+  };
+  return (
+    <View style={{ gap: S.md }} testID="meal-import">
+      {m.error && <Notice tone="warn" testID="meal-error" text={m.error} />}
+      <View style={box}>
+        <Text style={F.h3}>1. Foto in ChatGPT analysieren</Text>
+        <Text style={F.small}>Kopiere die Anweisung und lade dein Essensfoto zusammen damit in ChatGPT hoch.</Text>
+        <Button kind="outline" icon="copy-outline" label="Anweisung kopieren" onPress={copy} testID="meal-import-copy" />
+        <Button kind="outline" icon="open-outline" label="ChatGPT öffnen" onPress={() => Linking.openURL(CHATGPT_URL).catch(() => ui.showToast('ChatGPT konnte nicht geöffnet werden'))} testID="meal-import-open" />
+      </View>
+      <View style={box}>
+        <Text style={F.h3}>2. Antwort einfügen</Text>
+        <TextInput
+          value={text}
+          onChangeText={(v) => {
+            setText(v);
+            if (m.error) m.set({ error: undefined });
+          }}
+          multiline
+          placeholder={'Lachsfilet | 150 | gegart | gebraten | sicher\nKartoffeln | 200 | gegart | gekocht | sicher'}
+          placeholderTextColor={C.placeholder}
+          style={[input, { minHeight: 150, paddingTop: 10, textAlignVertical: 'top' }]}
+          testID="meal-import-text"
+          accessibilityLabel="Antwort aus ChatGPT"
+        />
+        <Button small kind="ghost" icon="clipboard-outline" label="Aus Zwischenablage einfügen" onPress={paste} testID="meal-import-paste" />
+        <Button big kind="primary" icon="checkmark-done-outline" label="Lebensmittel übernehmen" disabled={!text.trim()} onPress={take} testID="meal-import-go" />
+      </View>
+      <PhotoStrip />
+      {m.photos.length < MAX_PHOTOS && <Button small kind="soft" icon="image-outline" label={m.photos.length ? 'Weiteres Foto hinzufügen' : 'Foto zur Mahlzeit hinzufügen (optional)'} onPress={addPhoto} testID="meal-import-photo" />}
+      <Text style={F.tiny}>Prepmeup sendet dabei nichts an eine KI: Die Antwort wird auf deinem Gerät gelesen, die Nährwerte berechnet die App aus ihrer Lebensmitteltabelle. Das Foto wird nur gespeichert, wenn du das beim Eintragen auswählst.</Text>
+      <Button small kind="ghost" icon="arrow-back" label="Zurück" onPress={() => m.set({ phase: 'pick', error: undefined, pasted: text })} testID="meal-import-back" />
+    </View>
+  );
+}
+const box = { gap: S.sm, padding: S.md, borderRadius: R.lg, backgroundColor: C.card, borderWidth: 1, borderColor: C.line } as const;
+
 const stepBtn = { width: 44, height: 44, borderRadius: 22, backgroundColor: C.coast, alignItems: 'center', justifyContent: 'center' } as const;
 const input = { minHeight: 44, borderRadius: 10, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 12, fontFamily: FONT[500], fontSize: 16, color: C.ink } as const;
 

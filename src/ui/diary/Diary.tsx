@@ -342,7 +342,7 @@ const TITLES: Record<Mode, string> = { add: 'Essen eintragen', scan: 'Barcode sc
 export function DiarySheet() {
   const d = useDiaryUi();
   const phase = useMealUi((s) => s.phase);
-  const title = d.mode === 'slot' ? SLOT_LABEL[d.slot] : (d.mode === 'amount' || d.mode === 'photo') && d.editId ? 'Eintrag bearbeiten' : d.mode === 'photo' && phase === 'review' ? 'Kurz prüfen' : d.mode ? TITLES[d.mode] : '';
+  const title = d.mode === 'slot' ? SLOT_LABEL[d.slot] : (d.mode === 'amount' || d.mode === 'photo') && d.editId ? 'Eintrag bearbeiten' : d.mode === 'photo' && phase === 'review' ? 'Kurz prüfen' : d.mode === 'photo' && phase === 'import' ? 'Mahlzeit importieren' : d.mode ? TITLES[d.mode] : '';
   return (
     <Sheet visible={!!d.mode} title={title} onClose={d.close} testID="diary-sheet" scrollKey={d.mode === 'photo' ? phase : d.mode} footer={d.mode === 'photo' ? <MealPhotoFooter /> : undefined}>
       {d.mode === 'photo' && <MealPhotoPane />}
